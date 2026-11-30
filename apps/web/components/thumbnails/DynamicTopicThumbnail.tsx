@@ -11,6 +11,8 @@ export interface DynamicTopicThumbnailProps {
   topLeftText?: string;
   eager?: boolean;
   flat?: boolean;
+  hideTopLeftBadge?: boolean;
+  hideTopRightBadge?: boolean;
 }
 
 const skillLabels: Record<DynamicTopicThumbnailProps['skill'], string> = {
@@ -29,9 +31,13 @@ export function DynamicTopicThumbnail({
   topLeftText,
   eager = false,
   flat = false,
+  hideTopLeftBadge = false,
+  hideTopRightBadge = false,
 }: DynamicTopicThumbnailProps) {
   const visual = getTopicVisual(skill, title, itemKey);
   const [imgFailed, setImgFailed] = useState(false);
+  const showTopLeft = !hideTopLeftBadge;
+  const showTopRight = !hideTopRightBadge && (skill !== 'diktat' || Boolean(badgeText));
 
   return (
     <div
@@ -62,26 +68,34 @@ export function DynamicTopicThumbnail({
           flat ? 'from-slate-950/35 via-transparent to-slate-950/15' : visual.overlayGradient
         }`}
       />
-      <div className="absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
-        <span
-          className={
-            topLeftText || flat
-              ? 'rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-bold text-slate-800'
-              : 'rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-sm'
-          }
+      {(showTopLeft || showTopRight) && (
+        <div
+          className={`absolute inset-x-3 top-3 z-20 flex items-start gap-2 ${
+            showTopLeft ? 'justify-between' : 'justify-end'
+          }`}
         >
-          {topLeftText ?? skillLabels[skill]}
-        </span>
-        {(skill !== 'diktat' || Boolean(badgeText)) && (
-          <span
-            className={`rounded-md px-2 py-0.5 text-[10px] font-bold text-white ${
-              topLeftText || flat ? 'bg-slate-900/75' : `${visual.badgeColor} backdrop-blur-sm`
-            }`}
-          >
-            {badgeText ?? 'Bài học'}
-          </span>
-        )}
-      </div>
+          {showTopLeft && (
+            <span
+              className={
+                topLeftText || flat
+                  ? 'rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-bold text-slate-800'
+                  : 'rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-sm'
+              }
+            >
+              {topLeftText ?? skillLabels[skill]}
+            </span>
+          )}
+          {showTopRight && (
+            <span
+              className={`rounded-md px-2 py-0.5 text-[10px] font-bold text-white ${
+                topLeftText || flat ? 'bg-slate-900/75' : `${visual.badgeColor} backdrop-blur-sm`
+              }`}
+            >
+              {badgeText ?? 'Bài học'}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

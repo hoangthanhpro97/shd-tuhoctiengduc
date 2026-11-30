@@ -1,15 +1,15 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { loadLocalEnv } from '../packages/db/dist/client.js';
+import { createDatabasePool, loadLocalEnv } from '../packages/db/dist/client.js';
 import { loadSeedFixtures } from '../packages/db/dist/seed/seed-preflight.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 loadLocalEnv(root);
-const connectionString = process.env.MIGRATOR_DATABASE_URL;
-if (!connectionString) throw new Error('MIGRATOR_DATABASE_URL is required');
+const connectionString = process.env.MIGRATOR_DATABASE_URL || process.env.DATABASE_URL;
+if (!connectionString) throw new Error('MIGRATOR_DATABASE_URL or DATABASE_URL is required');
 
-const pool = new pg.Pool({ connectionString });
+const pool = createDatabasePool(connectionString);
 const client = await pool.connect();
 try {
   const fixtures = loadSeedFixtures(root);

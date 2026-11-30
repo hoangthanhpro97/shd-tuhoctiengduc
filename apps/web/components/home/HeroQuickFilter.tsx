@@ -52,7 +52,7 @@ export function HeroQuickFilter({
 
   return (
     <div
-      className="mx-auto w-full max-w-7xl border-y border-slate-200/80 py-8 sm:py-10"
+      className="mx-auto w-full max-w-7xl py-6 sm:py-8"
       role="region"
       aria-label="Bộ lọc bắt đầu ôn tập"
     >

@@ -97,7 +97,7 @@ export function ProviderExamShowcase({ exams }: { exams: Exam[] }) {
     <section
       ref={libraryRef}
       id="exams"
-      className="shd-fb-scene relative overflow-hidden border-t border-slate-200/75 bg-white py-14 sm:py-16"
+      className="shd-fb-scene relative overflow-hidden bg-white py-9 sm:py-11"
       aria-labelledby="provider-showcase-heading"
     >
       {/* Gentle 3-Plane Interactive Books Framing Left & Right Margins */}
@@ -105,7 +105,7 @@ export function ProviderExamShowcase({ exams }: { exams: Exam[] }) {
 
       <div className="shd-fb-content mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <RevealOnScroll>
-          <div className="mb-9 flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-end">
+          <div className="mb-6 flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
             <h2 id="provider-showcase-heading" className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
               Đề thi <span className="text-[#da2527]">ÖSD, Goethe &amp; TELC</span>
             </h2>
@@ -205,11 +205,8 @@ export function ProviderExamShowcase({ exams }: { exams: Exam[] }) {
                       <h3 className="mt-1 line-clamp-1 text-base font-extrabold text-slate-900 transition-colors group-hover:text-[#da2527]">
                         {book.title}
                       </h3>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                        {book.description}
-                      </p>
                     </div>
-                    <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-transform group-hover:translate-x-0.5">
+                    <span className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-transform group-hover:translate-x-0.5">
                       <span>Mở bộ đề</span>
                       <ArrowRight size={13} aria-hidden="true" />
                     </span>
@@ -246,12 +243,12 @@ export function SkillSpotlightSection({ data }: { data: HomeData | null }) {
   return (
     <section
       id={activeSkill === 'listening' ? 'listening' : 'reading'}
-      className="mx-auto max-w-7xl border-t border-slate-200/75 px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
+      className="mx-auto max-w-7xl px-4 py-9 sm:px-6 sm:py-11 lg:px-8"
       aria-labelledby="skill-spotlight-heading"
     >
       <div id={activeSkill === 'listening' ? 'reading' : 'listening'} />
       <RevealOnScroll>
-        <div className="mb-8 flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 md:flex-row md:items-end">
+        <div className="mb-6 flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <h2 id="skill-spotlight-heading" className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             Luyện <span className="text-[#da2527]">Hören &amp; Lesen</span> chuyên sâu
           </h2>
@@ -319,6 +316,8 @@ export function SkillSpotlightSection({ data }: { data: HomeData | null }) {
                 topLeftText={featured.level ?? 'B1'}
                 eager
                 flat
+                hideTopLeftBadge
+                hideTopRightBadge
               />
               <div className="mt-4">
                 <h3 className="line-clamp-2 text-lg font-extrabold leading-snug text-slate-900 transition-colors group-hover:text-[#da2527] sm:text-xl">
@@ -342,12 +341,12 @@ export function SkillSpotlightSection({ data }: { data: HomeData | null }) {
             </Link>
 
             {/* Stacked Editorial List separated cleanly by thin 1px dividers */}
-            <div className="divide-y divide-slate-200/85 border-y border-slate-200/85 lg:col-span-7">
+            <div className="divide-y divide-slate-200/85 lg:col-span-7">
               {rest.map((item, idx) => (
                 <Link
                   key={item.slug ?? item.title}
                   href={item.slug ? `${routeBase}/${item.slug}` : routeBase}
-                  className="group flex items-center gap-4 py-4 transition-colors first:pt-4 last:pb-4"
+                  className="group flex items-center gap-4 py-4 transition-colors first:pt-0 last:pb-0"
                 >
                   <div className="w-28 shrink-0 sm:w-36">
                     <DynamicTopicThumbnail
@@ -357,6 +356,8 @@ export function SkillSpotlightSection({ data }: { data: HomeData | null }) {
                       badgeText={`Teil ${item.teil}`}
                       eager
                       flat
+                      hideTopLeftBadge
+                      hideTopRightBadge
                     />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -394,12 +395,12 @@ export function ProductiveAtelierSection({
   return (
     <section
       id="speaking"
-      className="mx-auto max-w-7xl border-t border-slate-200/75 px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
+      className="mx-auto max-w-7xl px-4 py-9 sm:px-6 sm:py-11 lg:px-8"
       aria-labelledby="productive-atelier-heading"
     >
       <div id="writing">
         <RevealOnScroll>
-          <div className="mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <h2 id="productive-atelier-heading" className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
               Bài mẫu <span className="text-[#da2527]">Schreiben &amp; Sprechen</span>
             </h2>
@@ -412,15 +413,12 @@ export function ProductiveAtelierSection({
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-16">
             {/* Sprechen Flat Editorial Column */}
             <div className="border-t-2 border-slate-900 pt-5">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-[#da2527]">
                     <Mic size={16} aria-hidden="true" />
                   </span>
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">Luyện nói · Sprechen</h3>
-                    <p className="text-xs text-slate-500">Hội thoại nhập vai, thuyết trình &amp; Redemittel</p>
-                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900">Luyện nói · Sprechen</h3>
                 </div>
                 <Link href="/bai-mau-sprechen" className="text-xs font-bold text-[#da2527] hover:underline">
                   Tất cả →
@@ -442,13 +440,12 @@ export function ProductiveAtelierSection({
                         badgeText={card.part}
                         eager
                         flat
+                        hideTopLeftBadge
+                        hideTopRightBadge
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <span className="text-[11px] font-bold text-slate-400">
-                        {card.provider}
-                      </span>
-                      <h4 className="mt-0.5 truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-[#da2527]">
+                      <h4 className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-[#da2527]">
                         {card.title}
                       </h4>
                     </div>
@@ -460,15 +457,12 @@ export function ProductiveAtelierSection({
 
             {/* Schreiben Flat Editorial Column */}
             <div className="border-t-2 border-slate-900 pt-5">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-[#0284c7]">
                     <PenLine size={16} aria-hidden="true" />
                   </span>
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">Luyện viết · Schreiben</h3>
-                    <p className="text-xs text-slate-500">Email trang trọng, diễn đàn &amp; dàn ý triển khai</p>
-                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900">Luyện viết · Schreiben</h3>
                 </div>
                 <Link href="/bai-mau-schreiben" className="text-xs font-bold text-[#da2527] hover:underline">
                   Tất cả →
@@ -490,13 +484,12 @@ export function ProductiveAtelierSection({
                         badgeText={card.part}
                         eager
                         flat
+                        hideTopLeftBadge
+                        hideTopRightBadge
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <span className="text-[11px] font-bold text-slate-400">
-                        {card.provider}
-                      </span>
-                      <h4 className="mt-0.5 truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-[#da2527]">
+                      <h4 className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-[#da2527]">
                         {card.title}
                       </h4>
                     </div>
@@ -549,12 +542,12 @@ export function DiktatStudioSection() {
   return (
     <section
       id="dictation"
-      className="border-t border-slate-200/75 bg-white py-14 sm:py-16"
+      className="bg-white py-9 sm:py-11"
       aria-labelledby="diktat-studio-heading"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <RevealOnScroll>
-          <div className="mb-8 flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-end">
+          <div className="mb-6 flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
             <h2 id="diktat-studio-heading" className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
               Nghe chép chính tả <span className="text-[#da2527]">Diktat</span>
             </h2>
@@ -595,14 +588,12 @@ export function DiktatStudioSection() {
                   badgeText={`Diktat · ${pkg.level}`}
                   eager
                   flat
+                  hideTopLeftBadge
                 />
                 <h3 className="mt-3.5 line-clamp-1 text-base font-extrabold text-slate-900 transition-colors group-hover:text-[#da2527]">
                   {pkg.title}
                 </h3>
-                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                  {pkg.subtitle}
-                </p>
-                <span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#da2527] transition-transform group-hover:translate-x-1">
+                <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#da2527] transition-transform group-hover:translate-x-1">
                   Bắt đầu chép câu <ArrowRight size={13} aria-hidden="true" />
                 </span>
               </Link>
@@ -665,17 +656,14 @@ const cefrRoadmapTiers: Array<{
 export function CefrLevelRoadmapSection() {
   return (
     <section
-      className="mx-auto max-w-7xl border-t border-slate-200/75 px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
+      className="mx-auto max-w-7xl px-4 py-9 sm:px-6 sm:py-11 lg:px-8"
       aria-labelledby="cefr-roadmap-heading"
     >
       <RevealOnScroll>
-        <div className="mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <h2 id="cefr-roadmap-heading" className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             Lộ trình học theo chuẩn <span className="text-[#da2527]">CEFR A1 – B2</span>
           </h2>
-          <p className="max-w-md text-xs leading-relaxed text-slate-500 sm:text-sm">
-            Đồng bộ giáo trình quốc tế và kho đề thi chính thức cho từng nấc thang mục tiêu của bạn.
-          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">

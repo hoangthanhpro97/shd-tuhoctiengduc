@@ -6,34 +6,128 @@ import crypto from 'node:crypto';
 const ROOT_DIR = process.cwd();
 const ENV_PATH = path.join(ROOT_DIR, '.env');
 
-if (!fs.existsSync(ENV_PATH)) {
-  console.error('❌ .env file not found. Please run pnpm setup:env first.');
-  process.exit(1);
-}
-
-// Parse .env manually
+// Parse .env manually when present (env vars injected by CI/Vercel take precedence)
 const env = {};
-const lines = fs.readFileSync(ENV_PATH, 'utf-8').split('\n');
-for (const line of lines) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('#')) continue;
-  const eqIdx = trimmed.indexOf('=');
-  if (eqIdx !== -1) {
-    const key = trimmed.slice(0, eqIdx).trim();
-    const val = trimmed.slice(eqIdx + 1).trim();
-    env[key] = val;
+if (fs.existsSync(ENV_PATH)) {
+  const lines = fs.readFileSync(ENV_PATH, 'utf-8').split(/\r?\n/u);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx !== -1) {
+      const key = trimmed.slice(0, eqIdx).trim();
+      const val = trimmed.slice(eqIdx + 1).trim().replace(/^(['"])(.*)\1$/u, '$2');
+      env[key] = val;
+    }
   }
 }
 
-const targetDb = process.argv.includes('--test') ? 'shd_test' : 'shd_tuhoctiengduc';
-const dbUrl = process.argv.includes('--test')
-  ? (env.TEST_DATABASE_URL || `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_test`)
-  : (env.MIGRATOR_DATABASE_URL || `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`);
+const isTestDb = process.argv.includes('--test');
+const dbUrl = isTestDb
+  ? (
+      process.env.TEST_DATABASE_URL ||
+      env.TEST_DATABASE_URL ||
+      (env.SHD_MIGRATOR_PASSWORD
+        ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_test`
+        : '')
+    )
+  : (
+      process.env.MIGRATOR_DATABASE_URL ||
+      env.MIGRATOR_DATABASE_URL ||
+      process.env.DATABASE_URL ||
+      env.DATABASE_URL ||
+      (env.SHD_MIGRATOR_PASSWORD
+        ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`
+        : '')
+    );
 
-const client = new pg.Client({ connectionString: dbUrl });
+if (!dbUrl) {
+  console.error('❌ Thiếu MIGRATOR_DATABASE_URL / DATABASE_URL (hoặc .env với SHD_MIGRATOR_PASSWORD).');
+  process.exit(1);
+}
+
+let targetDb = isTestDb ? 'shd_test' : 'shd_tuhoctiengduc';
+try {
+  targetDb = new URL(dbUrl).pathname.replace(/^\//u, '') || targetDb;
+} catch {
+  // Keep default label if connection string is non-URL
+}
+
+function resolveSslOption(connectionString) {
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+    const isLocalHost = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+    if (sslMode === 'disable') return undefined;
+    if (sslMode === 'verify-full' || sslMode === 'verify-ca') return { rejectUnauthorized: true };
+    if (sslMode === 'require' || sslMode === 'prefer' || !isLocalHost || parsed.hostname.endsWith('.neon.tech')) {
+      return { rejectUnauthorized: false };
+    }
+  } catch {
+    if (/sslmode=(require|verify-ca|verify-full)/iu.test(connectionString)) {
+      return { rejectUnauthorized: false };
+    }
+  }
+  return undefined;
+}
+
+const ssl = resolveSslOption(dbUrl);
+const client = new pg.Client({ connectionString: dbUrl, ...(ssl ? { ssl } : {}) });
+
+const SHD_NOLOGIN_ROLES = [
+  'shd_migrator_owner',
+  'shd_ledger_admin',
+  'shd_attempt_mgr',
+  'shd_auth_admin',
+  'shd_exam_admin',
+  'shd_privacy_admin',
+  'shd_grader',
+];
+
+const SHD_RUNTIME_ROLES = [
+  'shd_migrator',
+  'shd_app',
+  'shd_worker',
+  'shd_staff_api',
+  'shd_readonly',
+];
+
+async function ensureManagedDatabaseRoles() {
+  const { rows: [actor] } = await client.query('SELECT current_user AS current_user');
+  const currentUser = actor.current_user;
+  const allRoles = [...SHD_NOLOGIN_ROLES, ...SHD_RUNTIME_ROLES];
+  const existingRes = await client.query(
+    'SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])',
+    [allRoles],
+  );
+  const existing = new Set(existingRes.rows.map((r) => r.rolname));
+  const missing = allRoles.filter((r) => !existing.has(r));
+
+  if (missing.length > 0) {
+    console.log(`⏳ Khởi tạo ${missing.length} PostgreSQL role cho managed database (${missing.join(', ')})...`);
+    for (const role of missing) {
+      await client.query(`CREATE ROLE "${role}" NOLOGIN`);
+    }
+  }
+
+  if (currentUser !== 'shd_migrator') {
+    for (const role of allRoles) {
+      if (role !== currentUser) {
+        await client.query(`GRANT "${role}" TO "${currentUser}" WITH INHERIT TRUE`);
+      }
+    }
+    await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO "${currentUser}"`);
+    await client.query(
+      `GRANT USAGE, CREATE ON SCHEMA public TO ${SHD_NOLOGIN_ROLES.join(', ')}, shd_migrator`,
+    );
+    await client.query(`GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly`);
+  }
+
+  return currentUser;
+}
 
 async function runMigrations() {
-  console.log(`--- Bắt đầu áp dụng Migrations cho Database [${targetDb}] bằng role shd_migrator ---`);
+  console.log(`--- Bắt đầu áp dụng Migrations cho Database [${targetDb}] ---`);
   const drizzleDir = path.join(ROOT_DIR, 'packages', 'db', 'drizzle');
   if (!fs.existsSync(drizzleDir)) {
     console.error(`❌ Thư mục migrations không tồn tại: ${drizzleDir}`);
@@ -42,7 +136,8 @@ async function runMigrations() {
 
   try {
     await client.connect();
-    console.log(`✓ Đã kết nối tới [${targetDb}] với tư cách shd_migrator.`);
+    const currentUser = await ensureManagedDatabaseRoles();
+    console.log(`✓ Đã kết nối tới [${targetDb}] với tư cách [${currentUser}].`);
 
     // 1. Tạo bảng theo dõi migration nếu chưa có
     await client.query(`

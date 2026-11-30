@@ -214,7 +214,7 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
         {/* ================= FLAT WELCOME & CONTINUE LEARNING ZONE ================= */}
         <div
           ref={studentSceneRef}
-          className="shd-fb-scene relative w-full border-b border-slate-200/80 bg-white"
+          className="shd-fb-scene relative w-full bg-white"
         >
           <FloatingBooksBackground sceneRef={studentSceneRef} variant="student-edge" />
 
@@ -303,7 +303,7 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
 
             {/* 2. Flat Continue Learning & History Section */}
             <section className="mt-9 sm:mt-10" aria-label="Bài làm gần đây">
-              <div className="mb-5 flex items-end justify-between border-b border-slate-200 pb-3">
+              <div className="mb-4 flex items-end justify-between">
                 <h2 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                   {attempts.length > 0 ? 'Bài làm gần đây' : 'Bắt đầu lộ trình luyện tập'}
                 </h2>
@@ -421,7 +421,7 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
 
         {/* 3. Flat Banner Gia hạn miễn phí */}
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <section className="my-8" aria-label="Gia hạn học tập">
+          <section className="my-5 sm:my-6" aria-label="Gia hạn học tập">
             <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-rose-200/80 bg-[#fff8f8] p-5 sm:flex-row sm:items-center sm:p-6">
               <div>
                 <div className="flex items-center gap-2">

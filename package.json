@@ -31,10 +31,12 @@
     "web:build": "pnpm --filter @shd/web build",
     "web:start": "pnpm --filter @shd/web start",
     "web:test": "pnpm --filter @shd/web test",
+    "audio:upload-r2": "node scripts/upload-audio-to-r2.mjs",
     "screenshots": "node scripts/capture-ui-screenshots.mjs",
     "check:all": "pnpm lint && pnpm typecheck && pnpm check:deps && pnpm check:secrets && pnpm test"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@eslint/js": "^9.18.0",
     "@types/node": "^22.10.7",
     "@types/pg": "8.11.10",

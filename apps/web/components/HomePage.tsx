@@ -84,7 +84,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
           {/* ================= 1. CENTERED HERO + 3-LAYER FLOATING IMAGE GALLERY ================= */}
           <section
             ref={heroRef}
-            className="shd-fb-scene relative flex min-h-[640px] w-full items-center justify-center border-b border-slate-200/75 bg-white sm:min-h-[680px] lg:min-h-[710px]"
+            className="shd-fb-scene shd-fb-hero-scene relative z-10 flex min-h-[640px] w-full items-center justify-center bg-white sm:min-h-[680px] lg:min-h-[710px]"
             data-testid="hero-section"
           >
             {/* 3-Plane Interactive Mouse-Parallax & Autonomous Drifting Books */}
@@ -115,13 +115,13 @@ function GuestHome({ data }: { data: HomeData | null }) {
             </div>
 
             {/* Discreet accessibility pause/resume motion control centered cleanly at bottom margin */}
-            <FloatingLibraryMotionToggle className="!absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap" />
+            <FloatingLibraryMotionToggle className="!absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap" />
           </section>
 
           {/* ================= 2. FLAT FEATURES ON WHITE: TỰ HỌC TIẾNG ĐỨC CỦA SHD CÓ GÌ? ================= */}
           <section
             ref={featuresRef}
-            className="shd-fb-scene relative py-16 sm:py-20"
+            className="shd-fb-scene relative z-0 pb-10 pt-14 sm:pb-12 sm:pt-16"
             id="explore"
           >
             <FloatingBooksBackground sceneRef={featuresRef} variant="features" />
@@ -147,7 +147,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
                           key={feature.title}
                           href={feature.href}
                           data-testid="dol-feature-card"
-                          className="group flex flex-col justify-between py-1"
+                          className="group flex flex-col py-1"
                         >
                           <div>
                             <div
@@ -162,10 +162,6 @@ function GuestHome({ data }: { data: HomeData | null }) {
                               {feature.description}
                             </p>
                           </div>
-                          <span className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-transform group-hover:translate-x-1 sm:text-sm">
-                            <span>Khám phá</span>
-                            <ArrowRight size={13} aria-hidden="true" />
-                          </span>
                         </Link>
                       );
                     })}
@@ -176,7 +172,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
           </section>
 
           {/* ================= 3. QUICK GOAL FILTER ================= */}
-          <section className="px-4 pb-6 sm:px-6 lg:px-8">
+          <section className="px-4 pb-2 sm:px-6 lg:px-8">
             <HeroQuickFilter exams={data?.exams} />
           </section>
 
@@ -201,7 +197,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
           </div>
 
           {/* ================= 9. ACCOUNT REGISTRATION CTA ================= */}
-          <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8" id="contact" aria-labelledby="cta-register-heading">
+          <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-8" id="contact" aria-labelledby="cta-register-heading">
             <RevealOnScroll>
               <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-7 text-white sm:p-10 lg:p-12">
                 <div className="relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">

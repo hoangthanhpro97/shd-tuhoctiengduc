@@ -1,23 +1,44 @@
 'use client';
 
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useState, type RefObject } from 'react';
+
+if (typeof window !== 'undefined') {
+  gsap.registerPlugin(ScrollTrigger);
+}
 
 const PLANE_FACTORS = [1, 0.5, 0.25] as const;
 
-export interface FloatingParallaxOptions {
+export interface DriftSlotMeta {
+  id: string;
+  angle: number;
+  drift: number;
+  driftX: number;
+  rotDelta: number;
+  duration: number;
+  delay?: number;
+  progress: number;
+}
+
+export interface FloatingMotionEngineOptions {
   paused: boolean;
+  isHero: boolean;
+  scrollRangeY: number;
   maxOffsetX?: number;
   maxOffsetY?: number;
-  enablePointer?: boolean;
+  slots: DriftSlotMeta[];
 }
 
 export function useFloatingParallax(
   sceneRef: RefObject<HTMLElement | null>,
   backgroundRef: RefObject<HTMLDivElement | null>,
+  scrollLayerRef: RefObject<HTMLDivElement | null>,
   planeRefs: RefObject<(HTMLDivElement | null)[]>,
-  options: FloatingParallaxOptions,
+  driftRefs: RefObject<Record<string, HTMLDivElement | null>>,
+  options: FloatingMotionEngineOptions,
 ) {
-  const { paused, maxOffsetX = 95, maxOffsetY = 65, enablePointer = true } = options;
+  const { paused, isHero, scrollRangeY, maxOffsetX = 95, maxOffsetY = 65, slots } = options;
   const [prefersReduced, setPrefersReduced] = useState(false);
 
   useEffect(() => {
@@ -32,7 +53,8 @@ export function useFloatingParallax(
   useEffect(() => {
     const scene = sceneRef.current;
     const layer = backgroundRef.current;
-    if (!scene || !layer) return;
+    const scrollLayer = scrollLayerRef.current;
+    if (!scene || !layer || !scrollLayer) return;
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const fine = window.matchMedia?.('(any-pointer: fine)');
@@ -46,7 +68,61 @@ export function useFloatingParallax(
     let visible = true;
     let running = false;
 
-    const paint = () => {
+    // 1) GSAP Context: Tier 4 Autonomous Floating + Tier 1 ScrollTrigger
+    const floatTweens: gsap.core.Tween[] = [];
+    const ctx = gsap.context(() => {
+      // Autonomous floating per inner book element (x, y, rotation)
+      for (const slot of slots) {
+        const driftEl = driftRefs.current?.[slot.id];
+        if (!driftEl) continue;
+
+        const tween = gsap.fromTo(
+          driftEl,
+          {
+            x: -slot.driftX * 0.5,
+            y: -slot.drift * 0.5,
+            rotation: slot.angle - slot.rotDelta * 0.45,
+            force3D: true,
+          },
+          {
+            x: slot.driftX * 0.65,
+            y: slot.drift * 0.65,
+            rotation: slot.angle + slot.rotDelta * 0.55,
+            duration: slot.duration,
+            ease: 'sine.inOut',
+            repeat: -1,
+            yoyo: true,
+            force3D: true,
+          },
+        );
+        tween.progress(slot.progress);
+        floatTweens.push(tween);
+      }
+
+      // Scroll-driven background parallax on outer scroll-layer (y only)
+      if (!motion?.matches && !paused && scrollRangeY > 0) {
+        gsap.fromTo(
+          scrollLayer,
+          { y: isHero ? 0 : -scrollRangeY },
+          {
+            y: scrollRangeY,
+            ease: 'none',
+            force3D: true,
+            scrollTrigger: {
+              trigger: scene,
+              start: isHero ? 'top top' : 'top bottom',
+              end: 'bottom top',
+              scrub: 0.55,
+            },
+          },
+        );
+      } else {
+        gsap.set(scrollLayer, { y: 0 });
+      }
+    }, layer);
+
+    // 2) Olivier Larose Mouse Parallax on Tier 2 Motion Planes (1 : 0.5 : 0.25)
+    const paintPlanes = () => {
       const planes = planeRefs.current ?? [];
       planes.forEach((plane, index) => {
         if (!plane) return;
@@ -55,7 +131,7 @@ export function useFloatingParallax(
       });
     };
 
-    const stop = () => {
+    const stopRaf = () => {
       if (raf) window.cancelAnimationFrame(raf);
       raf = 0;
       last = 0;
@@ -65,10 +141,9 @@ export function useFloatingParallax(
 
     const tick = (now: number) => {
       raf = 0;
-      if (!running || !enablePointer || !isFinePointer()) return;
+      if (!running || !isFinePointer()) return;
       const dt = last ? Math.min(now - last, 50) : 16.67;
       last = now;
-      // Frame-rate independent lerp (~0.08 per 60Hz frame matching docs/floating-books)
       const alpha = 1 - Math.pow(0.92, dt / 16.67);
       x += (tx - x) * alpha;
       y += (ty - y) * alpha;
@@ -76,17 +151,17 @@ export function useFloatingParallax(
       if (Math.abs(tx - x) < 0.05 && Math.abs(ty - y) < 0.05) {
         x = tx;
         y = ty;
-        paint();
+        paintPlanes();
         last = 0;
         return;
       }
 
-      paint();
+      paintPlanes();
       raf = window.requestAnimationFrame(tick);
     };
 
-    const schedule = () => {
-      if (running && enablePointer && isFinePointer() && !raf) {
+    const scheduleRaf = () => {
+      if (running && isFinePointer() && !raf) {
         raf = window.requestAnimationFrame(tick);
       }
     };
@@ -95,30 +170,34 @@ export function useFloatingParallax(
       const reduced = Boolean(motion?.matches);
       running = visible && !document.hidden && !reduced && !paused;
       layer.dataset.running = String(running);
-      if (!running || !enablePointer || !isFinePointer()) {
-        stop();
+
+      if (running) {
+        for (const tween of floatTweens) tween.play();
+      } else {
+        for (const tween of floatTweens) tween.pause();
+        stopRaf();
         x = 0;
         y = 0;
         tx = 0;
         ty = 0;
-        paint();
+        paintPlanes();
       }
     };
 
     const onMove = (e: PointerEvent) => {
-      if (!running || !enablePointer || !isFinePointer() || e.pointerType === 'touch') return;
+      if (!running || !isFinePointer() || e.pointerType === 'touch') return;
       const rect = scene.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const clamp = (n: number) => Math.max(-1, Math.min(1, n));
       tx = clamp((2 * (e.clientX - rect.left)) / rect.width - 1) * maxOffsetX;
       ty = clamp((2 * (e.clientY - rect.top)) / rect.height - 1) * maxOffsetY;
-      schedule();
+      scheduleRaf();
     };
 
     const onLeave = () => {
       tx = 0;
       ty = 0;
-      schedule();
+      scheduleRaf();
     };
 
     scene.addEventListener('pointermove', onMove, { passive: true });
@@ -139,11 +218,12 @@ export function useFloatingParallax(
       observer.observe(scene);
     }
 
-    paint();
+    paintPlanes();
     sync();
 
     return () => {
-      stop();
+      stopRaf();
+      ctx.revert();
       observer?.disconnect();
       scene.removeEventListener('pointermove', onMove);
       scene.removeEventListener('pointerleave', onLeave);
@@ -152,7 +232,7 @@ export function useFloatingParallax(
       fine?.removeEventListener('change', sync);
       delete layer.dataset.running;
     };
-  }, [sceneRef, backgroundRef, planeRefs, paused, maxOffsetX, maxOffsetY, enablePointer]);
+  }, [sceneRef, backgroundRef, scrollLayerRef, planeRefs, driftRefs, paused, isHero, scrollRangeY, maxOffsetX, maxOffsetY, slots]);
 
   return { prefersReduced };
 }

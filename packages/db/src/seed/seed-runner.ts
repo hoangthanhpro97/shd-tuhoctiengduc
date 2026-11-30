@@ -13,8 +13,8 @@ loadLocalEnv(repositoryRoot);
 
 function connectionString(): string {
   const envKey = useTestDatabase ? 'TEST_DATABASE_URL' : 'MIGRATOR_DATABASE_URL';
-  const value = process.env[envKey];
-  if (!value) throw new Error(`${envKey} is required to seed the database`);
+  const value = process.env[envKey] || (!useTestDatabase ? process.env.DATABASE_URL : undefined);
+  if (!value) throw new Error(`${envKey} (or DATABASE_URL) is required to seed the database`);
   return value;
 }
 

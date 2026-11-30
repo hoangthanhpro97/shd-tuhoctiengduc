@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET, HEAD } from '../app/api/v1/media/stream/route';
 import { resolveProtectedStreamUrl } from '../components/exam-room/core/audioUtils';
 
 const testFixtureDir = path.resolve(__dirname, '../public/audio/test-fixtures');
 const testFixtureFile = path.join(testFixtureDir, 'stream-test.mp3');
 const testFixturePath = '/audio/test-fixtures/stream-test.mp3';
+const originalAudioStorageBaseUrl = process.env.AUDIO_STORAGE_BASE_URL;
 
 describe('Media Stream Protection API & Utils', () => {
   beforeAll(() => {
@@ -14,6 +15,15 @@ describe('Media Stream Protection API & Utils', () => {
       fs.mkdirSync(testFixtureDir, { recursive: true });
     }
     fs.writeFileSync(testFixtureFile, Buffer.alloc(2048, 0x41));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (originalAudioStorageBaseUrl === undefined) {
+      delete process.env.AUDIO_STORAGE_BASE_URL;
+    } else {
+      process.env.AUDIO_STORAGE_BASE_URL = originalAudioStorageBaseUrl;
+    }
   });
 
   afterAll(async () => {
@@ -98,5 +108,40 @@ describe('Media Stream Protection API & Utils', () => {
     expect(res.headers.get('Content-Type')).toBe('application/octet-stream');
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=86400, immutable');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('proxies from AUDIO_STORAGE_BASE_URL when configured, stripping /audio/ prefix and forcing octet-stream', async () => {
+    process.env.AUDIO_STORAGE_BASE_URL = 'https://pub-demo-bucket.r2.dev/';
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      expect(String(input)).toBe('https://pub-demo-bucket.r2.dev/osd-b1/test-01-teil-1.mp3');
+      return new Response(Uint8Array.from([1, 2, 3, 4]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/mpeg',
+          'Content-Length': '4',
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const req = new Request('http://localhost:3000/api/v1/media/stream?path=%2Faudio%2Fosd-b1%2Ftest-01-teil-1.mp3');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(res.headers.get('Content-Length')).toBe('4');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('returns 404 when AUDIO_STORAGE_BASE_URL returns 404', async () => {
+    process.env.AUDIO_STORAGE_BASE_URL = 'https://pub-demo-bucket.r2.dev';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+
+    const req = new Request(`http://localhost:3000/api/v1/media/stream?path=${encodeURIComponent(testFixturePath)}`);
+    const res = await GET(req);
+    expect(res.status).toBe(404);
   });
 });

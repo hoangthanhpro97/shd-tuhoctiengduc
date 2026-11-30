@@ -14,22 +14,16 @@ import {
   type RefObject,
 } from 'react';
 import { BookArtCover, type BookArtItem } from './BookArtCover';
-import { useFloatingParallax } from './useFloatingParallax';
+import { useFloatingParallax, type DriftSlotMeta } from './useFloatingParallax';
 
-export interface FloatingBookSlot {
-  id: string;
+export interface FloatingBookSlot extends DriftSlotMeta {
   plane: 0 | 1 | 2;
   item: BookArtItem;
   x: number;
   y: number;
   scale: number;
-  angle: number;
   opacity: number;
   blur: number;
-  duration: number;
-  delay: number;
-  drift: number;
-  driftX: number;
 }
 
 export type FloatingBooksVariant = 'hero' | 'features' | 'library' | 'roadmap' | 'student-edge';
@@ -88,8 +82,8 @@ export function FloatingLibraryMotionToggle({ className = '' }: { className?: st
   );
 }
 
-/* Balanced 360° surrounding composition (top, left, right, corners, lower transition)
-   following docs/floating-books slot symmetry without obscuring centered typography. */
+/* Balanced 360° surrounding composition with tuned GSAP autonomous motion
+ * (vertical 15–30px, horizontal 10–25px, rotation 3–8deg, duration 4–9s). */
 const HERO_SLOTS: FloatingBookSlot[] = [
   // Plane 0: Near (100% mouse parallax, largest, crispest)
   {
@@ -102,10 +96,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: -12,
     opacity: 0.92,
     blur: 0,
-    duration: 6.8,
-    delay: -1.1,
-    drift: 16,
-    driftX: 6,
+    duration: 4.8,
+    delay: 0,
+    drift: 24,
+    driftX: 18,
+    rotDelta: 6.5,
+    progress: 0.14,
   },
   {
     id: 'hero-near-goethe-b2',
@@ -117,10 +113,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: 11,
     opacity: 0.92,
     blur: 0,
-    duration: 7.7,
-    delay: -2.4,
-    drift: 18,
-    driftX: 7,
+    duration: 5.5,
+    delay: 0,
+    drift: 26,
+    driftX: 20,
+    rotDelta: 7.0,
+    progress: 0.42,
   },
   {
     id: 'hero-near-menschen-a1',
@@ -132,10 +130,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: 10,
     opacity: 0.88,
     blur: 0,
-    duration: 8.5,
-    delay: -3.5,
-    drift: 16,
-    driftX: 6,
+    duration: 6.1,
+    delay: 0,
+    drift: 24,
+    driftX: 16,
+    rotDelta: 5.5,
+    progress: 0.71,
   },
   // Plane 1: Middle (50% mouse parallax, mid size, subtle blur)
   {
@@ -148,10 +148,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: -11,
     opacity: 0.68,
     blur: 0.5,
-    duration: 9.2,
-    delay: -1.8,
-    drift: 14,
-    driftX: 5,
+    duration: 6.6,
+    delay: 0,
+    drift: 20,
+    driftX: 15,
+    rotDelta: 5.0,
+    progress: 0.28,
   },
   {
     id: 'hero-mid-netzwerk-b1',
@@ -163,10 +165,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: -7,
     opacity: 0.58,
     blur: 0.6,
-    duration: 10.1,
-    delay: -4.2,
-    drift: 12,
-    driftX: 5,
+    duration: 7.2,
+    delay: 0,
+    drift: 18,
+    driftX: 14,
+    rotDelta: 4.5,
+    progress: 0.58,
   },
   {
     id: 'hero-mid-schritte-a2',
@@ -178,10 +182,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: -9,
     opacity: 0.62,
     blur: 0.6,
-    duration: 8.9,
-    delay: -0.9,
-    drift: 14,
-    driftX: 5,
+    duration: 6.4,
+    delay: 0,
+    drift: 20,
+    driftX: 16,
+    rotDelta: 5.5,
+    progress: 0.83,
   },
   // Plane 2: Far (25% mouse parallax, small scale, low opacity, depth blur)
   {
@@ -194,10 +200,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: 12,
     opacity: 0.36,
     blur: 1.5,
-    duration: 11.4,
-    delay: -5.1,
-    drift: 11,
-    driftX: 4,
+    duration: 7.9,
+    delay: 0,
+    drift: 16,
+    driftX: 12,
+    rotDelta: 4.0,
+    progress: 0.19,
   },
   {
     id: 'hero-far-osd-b2',
@@ -209,10 +217,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: -13,
     opacity: 0.36,
     blur: 1.5,
-    duration: 12.1,
-    delay: -2.9,
-    drift: 11,
-    driftX: 4,
+    duration: 8.5,
+    delay: 0,
+    drift: 17,
+    driftX: 12,
+    rotDelta: 4.2,
+    progress: 0.51,
   },
   {
     id: 'hero-far-goethe-b1',
@@ -224,10 +234,12 @@ const HERO_SLOTS: FloatingBookSlot[] = [
     angle: 8,
     opacity: 0.32,
     blur: 1.5,
-    duration: 10.8,
-    delay: -6.3,
-    drift: 10,
-    driftX: 4,
+    duration: 7.5,
+    delay: 0,
+    drift: 16,
+    driftX: 11,
+    rotDelta: 3.8,
+    progress: 0.76,
   },
 ];
 
@@ -242,10 +254,12 @@ const FEATURES_SLOTS: FloatingBookSlot[] = [
     angle: -10,
     opacity: 0.42,
     blur: 0.6,
-    duration: 9.4,
-    delay: -1.4,
-    drift: 13,
-    driftX: 5,
+    duration: 6.4,
+    delay: 0,
+    drift: 20,
+    driftX: 14,
+    rotDelta: 5.0,
+    progress: 0.22,
   },
   {
     id: 'feat-near-netzwerk',
@@ -257,10 +271,12 @@ const FEATURES_SLOTS: FloatingBookSlot[] = [
     angle: 9,
     opacity: 0.48,
     blur: 0.2,
-    duration: 8.6,
-    delay: -3.2,
-    drift: 14,
-    driftX: 5,
+    duration: 5.6,
+    delay: 0,
+    drift: 22,
+    driftX: 16,
+    rotDelta: 5.5,
+    progress: 0.64,
   },
   {
     id: 'feat-far-osd-b1',
@@ -272,10 +288,12 @@ const FEATURES_SLOTS: FloatingBookSlot[] = [
     angle: -8,
     opacity: 0.28,
     blur: 1.3,
-    duration: 11.2,
-    delay: -2.1,
-    drift: 10,
-    driftX: 4,
+    duration: 7.8,
+    delay: 0,
+    drift: 16,
+    driftX: 11,
+    rotDelta: 4.0,
+    progress: 0.41,
   },
 ];
 
@@ -290,10 +308,12 @@ const LIBRARY_SLOTS: FloatingBookSlot[] = [
     angle: -11,
     opacity: 0.40,
     blur: 0.7,
-    duration: 9.8,
-    delay: -2.0,
-    drift: 12,
-    driftX: 4,
+    duration: 6.8,
+    delay: 0,
+    drift: 20,
+    driftX: 14,
+    rotDelta: 4.8,
+    progress: 0.35,
   },
   {
     id: 'lib-near-goethe-b2',
@@ -305,10 +325,12 @@ const LIBRARY_SLOTS: FloatingBookSlot[] = [
     angle: 10,
     opacity: 0.44,
     blur: 0.3,
-    duration: 8.8,
-    delay: -4.0,
-    drift: 13,
-    driftX: 5,
+    duration: 5.8,
+    delay: 0,
+    drift: 22,
+    driftX: 15,
+    rotDelta: 5.5,
+    progress: 0.72,
   },
   {
     id: 'lib-far-osd-b2',
@@ -320,10 +342,12 @@ const LIBRARY_SLOTS: FloatingBookSlot[] = [
     angle: 12,
     opacity: 0.26,
     blur: 1.4,
-    duration: 11.6,
-    delay: -1.5,
-    drift: 10,
-    driftX: 4,
+    duration: 8.1,
+    delay: 0,
+    drift: 16,
+    driftX: 12,
+    rotDelta: 4.0,
+    progress: 0.15,
   },
 ];
 
@@ -338,10 +362,12 @@ const ROADMAP_SLOTS: FloatingBookSlot[] = [
     angle: -12,
     opacity: 0.36,
     blur: 0.8,
-    duration: 9.6,
-    delay: -1.9,
-    drift: 12,
-    driftX: 4,
+    duration: 6.9,
+    delay: 0,
+    drift: 18,
+    driftX: 13,
+    rotDelta: 4.5,
+    progress: 0.48,
   },
   {
     id: 'road-far-menschen',
@@ -353,10 +379,12 @@ const ROADMAP_SLOTS: FloatingBookSlot[] = [
     angle: 10,
     opacity: 0.28,
     blur: 1.4,
-    duration: 11.4,
-    delay: -3.7,
-    drift: 10,
-    driftX: 4,
+    duration: 8.2,
+    delay: 0,
+    drift: 16,
+    driftX: 12,
+    rotDelta: 4.0,
+    progress: 0.81,
   },
 ];
 
@@ -371,10 +399,12 @@ const STUDENT_EDGE_SLOTS: FloatingBookSlot[] = [
     angle: -8,
     opacity: 0.48,
     blur: 0.2,
-    duration: 8.5,
-    delay: -1.2,
-    drift: 13,
-    driftX: 5,
+    duration: 5.7,
+    delay: 0,
+    drift: 22,
+    driftX: 15,
+    rotDelta: 5.5,
+    progress: 0.24,
   },
   {
     id: 'stu-mid-goethe',
@@ -386,10 +416,12 @@ const STUDENT_EDGE_SLOTS: FloatingBookSlot[] = [
     angle: 9,
     opacity: 0.38,
     blur: 0.7,
-    duration: 9.9,
-    delay: -3.1,
-    drift: 11,
-    driftX: 4,
+    duration: 6.7,
+    delay: 0,
+    drift: 18,
+    driftX: 13,
+    rotDelta: 4.5,
+    progress: 0.59,
   },
   {
     id: 'stu-far-osd',
@@ -401,10 +433,12 @@ const STUDENT_EDGE_SLOTS: FloatingBookSlot[] = [
     angle: -10,
     opacity: 0.30,
     blur: 1.3,
-    duration: 11.5,
-    delay: -2.4,
-    drift: 10,
-    driftX: 4,
+    duration: 8.0,
+    delay: 0,
+    drift: 16,
+    driftX: 11,
+    rotDelta: 4.0,
+    progress: 0.12,
   },
 ];
 
@@ -414,6 +448,14 @@ const SLOTS_BY_VARIANT: Record<FloatingBooksVariant, FloatingBookSlot[]> = {
   library: LIBRARY_SLOTS,
   roadmap: ROADMAP_SLOTS,
   'student-edge': STUDENT_EDGE_SLOTS,
+};
+
+const SCROLL_SPAN_BY_VARIANT: Record<FloatingBooksVariant, number> = {
+  hero: 42,
+  features: 44,
+  library: 44,
+  roadmap: 36,
+  'student-edge': 32,
 };
 
 export function FloatingBooksBackground({
@@ -427,17 +469,22 @@ export function FloatingBooksBackground({
 }) {
   const { paused } = useContext(FloatingMotionContext);
   const backgroundRef = useRef<HTMLDivElement>(null);
+  const scrollLayerRef = useRef<HTMLDivElement>(null);
   const planeRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const driftRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const isHero = variant === 'hero';
-  useFloatingParallax(sceneRef, backgroundRef, planeRefs, {
+  const slots = SLOTS_BY_VARIANT[variant];
+
+  useFloatingParallax(sceneRef, backgroundRef, scrollLayerRef, planeRefs, driftRefs, {
     paused,
+    isHero,
+    scrollRangeY: SCROLL_SPAN_BY_VARIANT[variant],
     maxOffsetX: isHero ? 95 : 46,
     maxOffsetY: isHero ? 65 : 32,
-    enablePointer: true,
+    slots,
   });
 
-  const slots = SLOTS_BY_VARIANT[variant];
   const slotsByPlane: Record<0 | 1 | 2, FloatingBookSlot[]> = {
     0: slots.filter((s) => s.plane === 0),
     1: slots.filter((s) => s.plane === 1),
@@ -449,49 +496,61 @@ export function FloatingBooksBackground({
       ref={backgroundRef}
       aria-hidden="true"
       data-testid={isHero ? 'floating-books-bg' : `floating-books-${variant}`}
-      className={`shd-fb-background ${!isHero ? 'hidden min-[1360px]:block' : ''} ${className}`}
+      className={`shd-fb-background ${isHero ? 'is-hero-bg' : 'hidden min-[1360px]:block'} ${className}`}
     >
-      {/* Far -> Middle -> Near planes for natural depth */}
-      {([2, 1, 0] as const).map((planeIndex) => (
+      <div className="shd-fb-stage">
+        {/* Tier 1: Outer Scroll-Driven Layer (GSAP ScrollTrigger y only) */}
         <div
-          key={planeIndex}
-          data-plane={planeIndex}
-          ref={(el) => {
-            planeRefs.current[planeIndex] = el;
-          }}
-          className="shd-fb-plane"
+          ref={scrollLayerRef}
+          data-scroll-layer={variant}
+          className="shd-fb-scroll-layer"
         >
-          {slotsByPlane[planeIndex].map((slot) => {
-            const style = {
-              '--x': `${slot.x}%`,
-              '--y': `${slot.y}%`,
-              '--scale': slot.scale,
-              '--angle': `${slot.angle}deg`,
-              '--opacity': slot.opacity,
-              '--blur': `${slot.blur}px`,
-              '--duration': `${slot.duration}s`,
-              '--delay': `${slot.delay}s`,
-              '--drift': `${slot.drift}px`,
-              '--drift-x': `${slot.driftX}px`,
-            } as CSSProperties;
+          {/* Tier 2: Far -> Middle -> Near Mouse Parallax Planes (1 : 0.5 : 0.25) */}
+          {([2, 1, 0] as const).map((planeIndex) => (
+            <div
+              key={planeIndex}
+              data-plane={planeIndex}
+              ref={(el) => {
+                planeRefs.current[planeIndex] = el;
+              }}
+              className="shd-fb-plane"
+            >
+              {/* Tier 3: Static Book Position & Scale Wrapper */}
+              {slotsByPlane[planeIndex].map((slot) => {
+                const style = {
+                  '--x': `${slot.x}%`,
+                  '--y': `${slot.y}%`,
+                  '--scale': slot.scale,
+                  '--opacity': slot.opacity,
+                  '--blur': `${slot.blur}px`,
+                } as CSSProperties;
 
-            return (
-              <div
-                key={slot.id}
-                data-depth={slot.plane}
-                style={style}
-                className="shd-fb-book"
-              >
-                <div className="shd-fb-drift">
-                  <BookArtCover item={slot.item} compact eager />
-                </div>
-              </div>
-            );
-          })}
+                return (
+                  <div
+                    key={slot.id}
+                    data-depth={slot.plane}
+                    style={style}
+                    className="shd-fb-book"
+                  >
+                    {/* Tier 4: Inner Book Autonomous GSAP Float (x, y, rotation) */}
+                    <div
+                      ref={(el) => {
+                        driftRefs.current[slot.id] = el;
+                      }}
+                      data-drift-book={slot.id}
+                      className="shd-fb-drift"
+                    >
+                      <BookArtCover item={slot.item} compact eager />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
 
-      {/* Gradient Protection Mask (centered spotlight vs gutter margins) */}
+      {/* Gradient Protection Mask spanning full container including feathered tail */}
       <div className={isHero ? 'shd-fb-mask' : 'shd-fb-mask-edges'} />
     </div>
   );

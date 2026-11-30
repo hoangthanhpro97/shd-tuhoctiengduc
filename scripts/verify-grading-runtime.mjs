@@ -1,14 +1,15 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
-import { loadLocalEnv } from '../packages/db/dist/client.js';
+import { createDatabasePool, loadLocalEnv } from '../packages/db/dist/client.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 loadLocalEnv(root);
-const app = new pg.Client({ connectionString: process.env.DATABASE_URL });
-const worker = new pg.Client({ connectionString: process.env.WORKER_DATABASE_URL });
-await app.connect();
-await worker.connect();
+const appUrl = process.env.DATABASE_URL;
+const workerUrl = process.env.WORKER_DATABASE_URL || appUrl;
+if (!appUrl || !workerUrl) throw new Error('DATABASE_URL is required');
+
+const app = createDatabasePool(appUrl);
+const worker = workerUrl === appUrl ? app : createDatabasePool(workerUrl);
 try {
   const visitor = await app.query(`SELECT create_visitor('runtime-verification-visitor') AS id`);
   const version = await app.query(`SELECT id FROM exam_versions WHERE status = 'published' ORDER BY id LIMIT 1`);
@@ -19,6 +20,6 @@ try {
   if (!data || !Array.isArray(data.sections)) throw new Error('Invalid grading snapshot');
   console.log(`Runtime grading boundary passed for attempt ${attempt.rows[0].id}: ${data.sections.length} sections.`);
 } finally {
+  if (worker !== app) await worker.end();
   await app.end();
-  await worker.end();
 }
