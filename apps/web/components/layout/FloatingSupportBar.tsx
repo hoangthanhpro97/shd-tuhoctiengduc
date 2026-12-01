@@ -3,8 +3,13 @@
 import { ArrowUp, Star } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { shouldShowPromoBanners } from '../../lib/banner-visibility';
+import {
+  DEFAULT_FLOATING_SUPPORT,
+  fetchPublicSiteSettings,
+  type FloatingSupportConfig,
+} from '../../lib/public-site-settings';
 
 type RailModuleConfig = {
   id: string;
@@ -148,74 +153,115 @@ const railModules: RailModuleConfig[] = [
   },
 ];
 
+function splitLabelLines(label: string, defaultLines: string[]): string[] {
+  const defaultJoined = defaultLines.join(' ');
+  if (label.trim() === defaultJoined) return defaultLines;
+  const words = label.trim().split(/\s+/u);
+  if (words.length <= 2) return [label.trim()];
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+}
+
 export function FloatingSupportBar() {
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   const pathname = usePathname();
-  if (!shouldShowPromoBanners(pathname)) return null;
+  const [config, setConfig] = useState<FloatingSupportConfig>(DEFAULT_FLOATING_SUPPORT);
+  const allowed = shouldShowPromoBanners(pathname);
+
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    void fetchPublicSiteSettings().then((settings) => {
+      if (active) {
+        setConfig(settings.floatingSupportBar);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [allowed]);
+
+  if (!allowed || !config.isActive) return null;
+
+  const dynamicModules = railModules.map((mod) => {
+    if (mod.id === 'rail-review') {
+      return { ...mod, label: config.primaryLabel, href: config.primaryHref, lines: splitLabelLines(config.primaryLabel, mod.lines) };
+    }
+    if (mod.id === 'rail-vocational') {
+      return { ...mod, label: config.secondaryLabel, href: config.secondaryHref, lines: splitLabelLines(config.secondaryLabel, mod.lines) };
+    }
+    return { ...mod, label: config.tertiaryLabel, href: config.tertiaryHref, lines: splitLabelLines(config.tertiaryLabel, mod.lines) };
+  });
 
   return (
     <aside aria-label="Hỗ trợ học viên trực tuyến" className="select-none">
       {/* Upper Feature Rail: Docked on Right Margin */}
-      <div className="fixed bottom-[152px] right-0 z-40 flex flex-col items-end gap-1.5 sm:bottom-auto sm:top-[29%] sm:gap-3">
-        {railModules.map((mod) => (
-          <Link
-            key={mod.id}
-            href={mod.href}
-            aria-label={mod.label}
-            className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
-            style={{ animationDelay: mod.bobDelay }}
-          >
-            {/* Fanned mini preview cards peeking behind the main front block */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-1 top-0 z-0 flex h-[26px] items-end justify-center -space-x-1 sm:h-[42px]"
+      {config.showModules && (
+        <div className="fixed bottom-[152px] right-0 z-40 flex flex-col items-end gap-1.5 sm:bottom-auto sm:top-[29%] sm:gap-3">
+          {dynamicModules.map((mod) => (
+            <Link
+              key={mod.id}
+              href={mod.href}
+              aria-label={mod.label}
+              className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
+              style={{ animationDelay: mod.bobDelay }}
             >
-              {mod.renderPeek()}
-            </div>
-
-            {/* Colored outer rim + crisp white tray creating stacked card depth */}
-            <div className="relative z-10">
+              {/* Fanned mini preview cards peeking behind the main front block */}
               <div
                 aria-hidden="true"
-                className={`shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border bg-white/75 sm:rounded-l-[15px] ${mod.rimClass}`}
-              />
-              <div className="shd-rail-tray relative rounded-l-[9px] bg-white p-[2.5px] pr-0.5 shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80 sm:rounded-l-[14px] sm:p-[4px] sm:pr-0.5">
-                <span
-                  className={`flex flex-col items-center justify-center rounded-l-[7px] rounded-r px-1 py-1 text-center font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 ${mod.boxClass} ${mod.frontClass} ${mod.textClass}`}
-                >
-                  {mod.lines.map((line) => (
-                    <span key={line} className="whitespace-nowrap">
-                      {line}
-                    </span>
-                  ))}
-                </span>
+                className="pointer-events-none absolute inset-x-1 top-0 z-0 flex h-[26px] items-end justify-center -space-x-1 sm:h-[42px]"
+              >
+                {mod.renderPeek()}
               </div>
-            </div>
-          </Link>
-        ))}
-      </div>
+
+              {/* Colored outer rim + crisp white tray creating stacked card depth */}
+              <div className="relative z-10">
+                <div
+                  aria-hidden="true"
+                  className={`shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border bg-white/75 sm:rounded-l-[15px] ${mod.rimClass}`}
+                />
+                <div className="shd-rail-tray relative rounded-l-[9px] bg-white p-[2.5px] pr-0.5 shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80 sm:rounded-l-[14px] sm:p-[4px] sm:pr-0.5">
+                  <span
+                    className={`flex flex-col items-center justify-center rounded-l-[7px] rounded-r px-1 py-1 text-center font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 ${mod.boxClass} ${mod.frontClass} ${mod.textClass}`}
+                  >
+                    {mod.lines.map((line) => (
+                      <span key={line} className="whitespace-nowrap">
+                        {line}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* Bottom-Right Contact & Scroll Utility Cluster */}
       <div className="fixed bottom-24 right-2 z-40 flex flex-row items-center gap-1.5 sm:bottom-6 sm:right-3 sm:flex-col sm:items-end sm:gap-2.5">
-        <a
-          href="https://www.messenger.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#006AFF] to-[#00B2FF] text-white shadow-[0_6px_18px_-4px_rgba(0,106,255,0.48)] ring-2 ring-white transition-all duration-200 hover:scale-105 sm:h-10 sm:w-10"
-          title="Chat Messenger với SHD"
-          aria-label="Chat Messenger với SHD"
-        >
-          <MessengerIcon />
-        </a>
-        <a
-          href="https://zalo.me"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-[9px] font-black text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] ring-2 ring-white transition-all duration-200 hover:scale-105 hover:bg-blue-700 sm:h-10 sm:w-10 sm:text-[11px]"
-          title="Chat Zalo với Cố vấn Học thuật SHD"
-        >
-          Zalo
-        </a>
+        {config.showMessenger && (
+          <a
+            href={config.messengerHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#006AFF] to-[#00B2FF] text-white shadow-[0_6px_18px_-4px_rgba(0,106,255,0.48)] ring-2 ring-white transition-all duration-200 hover:scale-105 sm:h-10 sm:w-10"
+            title="Chat Messenger với SHD"
+            aria-label="Chat Messenger với SHD"
+          >
+            <MessengerIcon />
+          </a>
+        )}
+        {config.showZalo && (
+          <a
+            href={config.zaloHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-[9px] font-black text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] ring-2 ring-white transition-all duration-200 hover:scale-105 hover:bg-blue-700 sm:h-10 sm:w-10 sm:text-[11px]"
+            title="Chat Zalo với Cố vấn Học thuật SHD"
+          >
+            Zalo
+          </a>
+        )}
         <button
           type="button"
           onClick={scrollToTop}

@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --shd-red: #da2527;
+  --shd-red-dark: #b81e20;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}

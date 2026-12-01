@@ -1,0 +1,91 @@
+import 'server-only';
+import { getAdminPool } from './db';
+
+export type AdminAuditAction =
+  | 'VIEW_LEAD_PHONE'
+  | 'SYNC_LEAD_CRM'
+  | 'UPDATE_SITE_SETTING'
+  | 'ADMIN_LOGIN';
+
+export interface AdminAuditRecord {
+  id: string;
+  actorEmail: string;
+  actorRole: string;
+  action: AdminAuditAction;
+  targetType: string;
+  targetId: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function recordAdminAuditLog(input: {
+  actorEmail: string;
+  actorRole: string;
+  action: AdminAuditAction;
+  targetType: string;
+  targetId: string;
+  metadata?: Record<string, unknown>;
+}): Promise<AdminAuditRecord> {
+  const res = await getAdminPool().query<{
+    id: string;
+    actor_email: string;
+    actor_role: string;
+    action: AdminAuditAction;
+    target_type: string;
+    target_id: string;
+    metadata: Record<string, unknown>;
+    created_at: Date | string;
+  }>(
+    `INSERT INTO admin_audit_logs (actor_email, actor_role, action, target_type, target_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     RETURNING id, actor_email, actor_role, action, target_type, target_id, metadata, created_at`,
+    [
+      input.actorEmail,
+      input.actorRole,
+      input.action,
+      input.targetType,
+      input.targetId,
+      JSON.stringify(input.metadata ?? {}),
+    ],
+  );
+  const row = res.rows[0]!;
+  return {
+    id: row.id,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role,
+    action: row.action,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    metadata: row.metadata ?? {},
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+export async function listAdminAuditLogs(limit = 30): Promise<AdminAuditRecord[]> {
+  const res = await getAdminPool().query<{
+    id: string;
+    actor_email: string;
+    actor_role: string;
+    action: AdminAuditAction;
+    target_type: string;
+    target_id: string;
+    metadata: Record<string, unknown>;
+    created_at: Date | string;
+  }>(
+    `SELECT id, actor_email, actor_role, action, target_type, target_id, metadata, created_at
+       FROM admin_audit_logs
+      ORDER BY created_at DESC
+      LIMIT $1`,
+    [limit],
+  );
+  return res.rows.map((row) => ({
+    id: row.id,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role,
+    action: row.action,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    metadata: row.metadata ?? {},
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
+}

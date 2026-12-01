@@ -847,3 +847,81 @@ export const appSettings = pgTable('app_settings', {
   description: text('description'),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
+
+// ==============================================================================
+// PHÂN HỆ 6: CỔNG QUẢN TRỊ ĐỘC LẬP apps/admin & CẤU HÌNH BANNER ĐỘNG (3 BẢNG)
+// ==============================================================================
+
+// 44. site_settings
+export const siteSettings = pgTable('site_settings', {
+  key: varchar('key', { length: 100 }).primaryKey(),
+  value: jsonb('value').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedBy: varchar('updated_by', { length: 120 }),
+});
+
+// 45. admin_audit_logs
+export const adminAuditLogs = pgTable(
+  'admin_audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorEmail: varchar('actor_email', { length: 160 }).notNull(),
+    actorRole: varchar('actor_role', { length: 40 }).notNull(),
+    action: varchar('action', { length: 80 }).notNull(),
+    targetType: varchar('target_type', { length: 60 }).notNull(),
+    targetId: varchar('target_id', { length: 120 }).notNull(),
+    metadata: jsonb('metadata').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_admin_audit_logs_role',
+      sql`${table.actorRole} IN ('super_admin', 'teacher', 'consultant', 'system')`
+    ),
+    check(
+      'chk_admin_audit_logs_action',
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN')`
+    ),
+  ]
+);
+
+// 46. admin_demo_leads
+export const adminDemoLeads = pgTable(
+  'admin_demo_leads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fullName: varchar('full_name', { length: 160 }).notNull(),
+    email: varchar('email', { length: 160 }),
+    phoneMasked: varchar('phone_masked', { length: 40 }).notNull(),
+    phonePlain: varchar('phone_plain', { length: 40 }).notNull(),
+    audienceType: varchar('audience_type', { length: 40 }).notNull(),
+    guardianStatus: varchar('guardian_status', { length: 40 }).notNull().default('not_required'),
+    targetProgram: varchar('target_program', { length: 120 }).notNull(),
+    examSlug: varchar('exam_slug', { length: 120 }).notNull(),
+    lesenScore: numeric('lesen_score', { precision: 5, scale: 2 }),
+    hoerenScore: numeric('hoeren_score', { precision: 5, scale: 2 }),
+    leadTier: varchar('lead_tier', { length: 24 }).notNull().default('warm'),
+    crmSyncStatus: varchar('crm_sync_status', { length: 24 }).notNull().default('pending'),
+    crmSyncedAt: timestamp('crm_synced_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_admin_demo_leads_audience_type',
+      sql`${table.audienceType} IN ('student_under18', 'university', 'worker')`
+    ),
+    check(
+      'chk_admin_demo_leads_guardian_status',
+      sql`${table.guardianStatus} IN ('not_required', 'pending', 'approved')`
+    ),
+    check(
+      'chk_admin_demo_leads_lead_tier',
+      sql`${table.leadTier} IN ('hot', 'warm', 'nurture')`
+    ),
+    check(
+      'chk_admin_demo_leads_crm_sync_status',
+      sql`${table.crmSyncStatus} IN ('pending', 'synced')`
+    ),
+  ]
+);
