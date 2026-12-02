@@ -1,4 +1,9 @@
-import type { GradingPersistenceRecord, GradingRepository, GradingSnapshot } from '@shd/core';
+import type {
+  GradingPersistenceRecord,
+  GradingQuestionSnapshot,
+  GradingRepository,
+  GradingSnapshot,
+} from '@shd/core';
 import type pg from 'pg';
 
 type SnapshotRow = { load_grading_snapshot: unknown };
@@ -74,11 +79,17 @@ function normalizeSnapshot(value: Record<string, unknown>): GradingSnapshot {
             sectionId: String(row.sourceSectionId),
             sourceSectionId: String(row.sourceSectionId),
             skill: String(row.skill),
+            questionType: item.questionType == null ? undefined : String(item.questionType),
             order: Number(item.order),
             part: Number(item.part),
             points: Number(item.points),
             selectedOption: item.selectedOption == null ? null : String(item.selectedOption),
             correctOption: String(item.correctOption),
+            acceptedAnswers: Array.isArray(item.acceptedAnswers) ? item.acceptedAnswers.map(String) : undefined,
+            normalizeRule:
+              item.normalizeRule && typeof item.normalizeRule === 'object' && !Array.isArray(item.normalizeRule)
+                ? (item.normalizeRule as GradingQuestionSnapshot['normalizeRule'])
+                : undefined,
             citation: item.citation == null ? undefined : String(item.citation),
             trapExplanationVi: item.trapExplanationVi == null ? undefined : String(item.trapExplanationVi),
             tags: Array.isArray(item.tags) ? item.tags.map(String) : [],

@@ -1,10 +1,29 @@
 import { z } from 'zod';
 import { ScoringPolicySchema } from './exam.js';
 
+export const NormalizeRuleSchema = z
+  .object({
+    caseInsensitive: z.boolean().optional(),
+    trimWhitespace: z.boolean().optional(),
+    trimHyphen: z.boolean().optional(),
+    normalizeTimeOrNumber: z.boolean().optional(),
+  })
+  .strict();
+
+const FlexibleSelectedOptionSchema = z.preprocess((value) => {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => String(item).trim()).filter(Boolean);
+    return items.length > 0 ? items.join(',') : null;
+  }
+  return value;
+}, z.string().min(1).max(500).nullable());
+
 export const QuestionKeyDetailSchema = z
   .object({
     questionId: z.string().min(1),
     correctOption: z.string().min(1),
+    acceptedAnswers: z.array(z.string().min(1)).optional(),
+    normalizeRule: NormalizeRuleSchema.optional(),
     points: z.number().finite().positive(),
     citation: z.string().min(1),
     trapExplanationVi: z.string().min(1),
@@ -23,7 +42,7 @@ export const ServerExamKeyPayloadSchema = z
 export const SubmitAttemptAnswerSchema = z
   .object({
     questionId: z.string().min(1),
-    selectedOption: z.string().min(1).nullable(),
+    selectedOption: FlexibleSelectedOptionSchema,
   })
   .strict();
 
@@ -48,7 +67,7 @@ export const SubmitAttemptPayloadSchema = z
 export const SaveAnswerPayloadSchema = z
   .object({
     questionId: z.string().min(1),
-    selectedOption: z.string().min(1).nullable(),
+    selectedOption: FlexibleSelectedOptionSchema,
     revision: z.number().int().nonnegative(),
     timeSpentSeconds: z.number().finite().nonnegative().default(0),
   })
@@ -209,6 +228,7 @@ export const AttemptResultPublicPayloadSchema = z
     }
   });
 
+export type NormalizeRule = z.infer<typeof NormalizeRuleSchema>;
 export type QuestionKeyDetail = z.infer<typeof QuestionKeyDetailSchema>;
 export type ServerExamKeyPayload = z.infer<typeof ServerExamKeyPayloadSchema>;
 export type SubmitAttemptAnswer = z.infer<typeof SubmitAttemptAnswerSchema>;

@@ -1,4 +1,5 @@
 import type { AttemptResultPayload } from '@shd/contracts';
+import { isAnswerCorrect } from './matching.js';
 import type {
   GradingQuestionSnapshot,
   GradingSectionSnapshot,
@@ -41,7 +42,7 @@ function round(value: number, decimals = 2): number {
 }
 
 function scoreQuestion(question: GradingQuestionSnapshot): ScoredQuestion {
-  const isCorrect = question.selectedOption !== null && question.selectedOption === question.correctOption;
+  const isCorrect = isAnswerCorrect(question);
   return {
     databaseQuestionId: question.databaseQuestionId,
     questionId: question.questionId,
@@ -51,7 +52,7 @@ function scoreQuestion(question: GradingQuestionSnapshot): ScoredQuestion {
     correctOption: question.correctOption,
     points: question.points,
     isCorrect,
-    earnedPoints: isCorrect ? question.points : 0,
+    earnedPoints: isCorrect ? round(question.points) : 0,
   };
 }
 
@@ -76,9 +77,14 @@ export function scoreAttempt(input: ScoreAttemptInput): ScoreAttemptOutput {
   });
 
   const requiredSkills = new Set(input.sections.map((section) => section.skill));
-  const requiredSkillsPassed = [...requiredSkills].every((skill) => scoredQuestions
-    .filter((question) => question.skill === skill)
-    .reduce((sum, question) => sum + question.earnedPoints, 0) >= input.minPassingScorePerSkill);
+  const requiredSkillsPassed = [...requiredSkills].every(
+    (skill) =>
+      round(
+        scoredQuestions
+          .filter((question) => question.skill === skill)
+          .reduce((sum, question) => sum + question.earnedPoints, 0),
+      ) >= input.minPassingScorePerSkill,
+  );
   const isPassed = percentage >= input.passingPercentage && requiredSkillsPassed;
   const benchmarkStatusCode = isPassed
     ? 'pass'

@@ -231,6 +231,7 @@ export const stimuli = pgTable(
     title: varchar('title', { length: 255 }),
     contentText: text('content_text'),
     assetId: uuid('asset_id').references(() => assets.id, { onDelete: 'restrict' }),
+    metadata: jsonb('metadata').notNull().default({}),
   },
   (table) => [
     check(
@@ -265,6 +266,7 @@ export const questions = pgTable(
     partNumber: integer('part_number').notNull().default(1),
     promptText: text('prompt_text').notNull(),
     points: numeric('points', { precision: 8, scale: 2 }).notNull().default('1.00'),
+    metadata: jsonb('metadata').notNull().default({}),
   },
   (table) => [
     unique('uq_questions_version_section_order').on(table.versionId, table.sectionId, table.questionOrder),
@@ -297,6 +299,8 @@ export const answerKeys = pgTable('answer_keys', {
     .unique()
     .references(() => questions.id, { onDelete: 'restrict' }),
   correctOptionLabel: text('correct_option_label').notNull(),
+  acceptedAnswers: jsonb('accepted_answers').$type<string[]>().notNull().default([]),
+  normalizeRule: jsonb('normalize_rule').$type<Record<string, unknown>>().notNull().default({}),
   scoringNotes: text('scoring_notes'),
   citation: text('citation').notNull(),
   trapExplanationVi: text('trap_explanation_vi').notNull(),

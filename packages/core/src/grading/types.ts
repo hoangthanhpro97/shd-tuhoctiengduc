@@ -1,4 +1,4 @@
-import type { AttemptResultPayload, SubmitAttemptPayload } from '@shd/contracts';
+import type { AttemptResultPayload, NormalizeRule, SubmitAttemptPayload } from '@shd/contracts';
 
 export type GradingSubmissionType = 'manual' | 'timeout';
 
@@ -8,11 +8,14 @@ export interface GradingQuestionSnapshot {
   sectionId: string;
   sourceSectionId: string;
   skill: string;
+  questionType?: string | undefined;
   order: number;
   part: number;
   points: number;
   selectedOption: string | null;
   correctOption: string;
+  acceptedAnswers?: string[] | undefined;
+  normalizeRule?: NormalizeRule | undefined;
   citation?: string | undefined;
   trapExplanationVi?: string | undefined;
   tags?: string[] | undefined;

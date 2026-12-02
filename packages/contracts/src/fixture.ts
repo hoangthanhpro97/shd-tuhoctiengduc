@@ -5,7 +5,9 @@ import {
   ExamPublicPayloadSchema,
   ExamSectionSchema,
   PublicQuestionSchema,
+  QuestionDisplayModeSchema,
   QuestionOptionSchema,
+  StimulusTableMatrixSchema,
   type ExamSection,
   type PublicQuestion,
   type QuestionType,
@@ -22,6 +24,11 @@ const RawQuestionSchema = z.object({
   taskType: z.string().min(1).optional(),
   sourcePage: z.number().int().positive().optional(),
   publicExplanation: z.string().min(1).optional(),
+  maxLength: z.number().int().positive().optional(),
+  displayMode: QuestionDisplayModeSchema.optional(),
+  tableRowLabel: z.string().min(1).optional(),
+  entityColumn: z.string().min(1).optional(),
+  exampleAnswer: z.string().min(1).optional(),
 }).strict();
 
 const RawStimulusSchema = z.object({
@@ -29,6 +36,8 @@ const RawStimulusSchema = z.object({
   title: z.string().min(1).optional(),
   content: z.string().min(1).optional(),
   audioUrl: z.string().min(1).optional(),
+  audioIncludesRepetition: z.boolean().optional(),
+  tableMatrix: StimulusTableMatrixSchema.optional(),
   dialogueTranscript: z.unknown().optional(),
   annotations: z.unknown().optional(),
 }).strict();
@@ -38,6 +47,7 @@ const RawPartSchema = z.object({
   title: z.string().min(1),
   durationMinutes: z.number().int().positive().optional(),
   totalQuestions: z.number().int().nonnegative().optional(),
+  tableMatrix: StimulusTableMatrixSchema.optional(),
   stimulus: RawStimulusSchema.optional(),
   questions: z.array(RawQuestionSchema),
 }).strict();
@@ -48,6 +58,7 @@ const RawSectionSchema = z.object({
   title: z.string().min(1),
   durationMinutes: z.number().int().positive(),
   totalQuestions: z.number().int().nonnegative(),
+  tableMatrix: StimulusTableMatrixSchema.optional(),
   stimulus: RawStimulusSchema.optional(),
   questions: z.array(RawQuestionSchema).optional(),
   parts: z.array(RawPartSchema).min(1).optional(),
@@ -85,24 +96,35 @@ function normalizeQuestion(question: z.infer<typeof RawQuestionSchema>, part = 1
   const declaredType = (question.taskType ?? question.questionType ?? '').toLowerCase();
   let questionType: QuestionType = 'multiple_choice';
   // Bundled cloze choices remain single-choice; never publish a free-text answer as an option.
-  if ((question.options.length === 0 && /short_text|fill|blank|cloze/.test(declaredType))
+  if (declaredType === 'fill_in_blank' || (question.options.length === 0 && /fill|blank/.test(declaredType))) {
+    questionType = 'fill_in_blank';
+  } else if ((question.options.length === 0 && /short_text|cloze/.test(declaredType))
     || (question.options.length > 0 && question.options.every((option) => option.id === 'TEXT'))) {
     questionType = 'short_text';
-  } else if (/binary|true_false/.test(declaredType)
+  } else if (/multi(?:ple)?_select/.test(declaredType)) {
+    questionType = 'multiple_select';
+  } else if (/binary|binary_opinion|true_false/.test(declaredType)
     || (question.options.length === 2 && question.options.every((option) => /^(richtig|falsch|ja|nein)$/i.test(option.text.trim())))) {
     questionType = 'binary';
-  } else if (/match|zuordnung/.test(declaredType)
+  } else if (declaredType === 'dropdown_select'
+    || /match|zuordnung/.test(declaredType)
     || (question.options.length > 3 && question.options.every((option) => /^[a-j0]$/i.test(option.id)))) {
     questionType = 'matching';
   }
+  const isFreeText = questionType === 'short_text' || questionType === 'fill_in_blank';
   return PublicQuestionSchema.parse({
     id: question.id,
     order: question.order,
     part: question.part ?? part,
     prompt: question.prompt,
-    options: questionType === 'short_text' ? [] : question.options,
+    options: isFreeText ? [] : question.options,
     questionType,
     publicExplanation: question.order <= 2 ? question.publicExplanation : undefined,
+    maxLength: question.maxLength,
+    displayMode: question.displayMode,
+    tableRowLabel: question.tableRowLabel,
+    entityColumn: question.entityColumn,
+    exampleAnswer: question.exampleAnswer,
   });
 }
 
@@ -116,6 +138,7 @@ export function normalizeExamFixture(input: unknown): ParsedExamFixture {
       title: section.title,
       durationMinutes: section.durationMinutes,
       totalQuestions: section.totalQuestions,
+      tableMatrix: section.tableMatrix,
       stimulus: normalizeStimulus(section.stimulus),
       questions: section.questions!.map((question) => normalizeQuestion(question)),
     })];
@@ -125,6 +148,7 @@ export function normalizeExamFixture(input: unknown): ParsedExamFixture {
       title: part.title,
       durationMinutes: part.durationMinutes ?? Math.max(1, Math.ceil(section.durationMinutes / section.parts!.length)),
       totalQuestions: part.totalQuestions ?? part.questions.length,
+      tableMatrix: part.tableMatrix ?? section.tableMatrix,
       stimulus: normalizeStimulus(part.stimulus ?? section.stimulus),
       questions: part.questions.map((question) => normalizeQuestion(question, part.part)),
     }));
@@ -153,7 +177,16 @@ export function normalizeExamFixture(input: unknown): ParsedExamFixture {
   for (const question of questionById.values()) {
     const key = keyById.get(question.id);
     if (!key) throw new Error(`Missing server grading key for question ${question.id}`);
-    if (question.questionType !== 'short_text' && !question.options.some((option) => option.id === key.correctOption)) {
+    if (question.questionType === 'multiple_select') {
+      const selected = key.correctOption.split(/[,|;]/u).map((s) => s.trim()).filter(Boolean);
+      if (selected.length === 0 || !selected.every((opt) => question.options.some((o) => o.id === opt))) {
+        throw new Error(`Correct option not found for multiple_select question ${question.id}: ${key.correctOption}`);
+      }
+    } else if (
+      question.questionType !== 'short_text'
+      && question.questionType !== 'fill_in_blank'
+      && !question.options.some((option) => option.id === key.correctOption)
+    ) {
       throw new Error(`Correct option not found for question ${question.id}: ${key.correctOption}`);
     }
   }

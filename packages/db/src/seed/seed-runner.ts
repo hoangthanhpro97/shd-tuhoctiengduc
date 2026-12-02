@@ -9,6 +9,7 @@ import type { SeedMode } from './seed-types.js';
 const repositoryRoot = resolve(fileURLToPath(new URL('../../../../', import.meta.url)));
 const useTestDatabase = process.argv.includes('--test');
 const seedMode: SeedMode = process.argv.includes('--draft') ? 'draft' : 'published';
+const replacePublished = process.argv.includes('--replace-published');
 loadLocalEnv(repositoryRoot);
 
 function connectionString(): string {
@@ -46,19 +47,33 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
      RETURNING id`,
     [standard.id, level.id, metadata.examId, metadata.slug, metadata.providerFormat, metadata.title, metadata.disclaimer, metadata.totalDurationMinutes * 60, metadata.passPercentage, JSON.stringify({ cefrLevel: metadata.cefrLevel, providerFormat: metadata.providerFormat, slug: metadata.slug, scoringPolicy: { ...policy, passPercentage: metadata.passPercentage }, sourceFile: fixture.fileName })],
   );
-  const existingVersion = await client.query<{ id: string; status: string; content_hash: string | null }>(
-    `SELECT id, status, content_hash FROM exam_versions WHERE exam_id = $1 AND version_number = 1`, [exam.id],
+  const versionsRes = await client.query<{
+    id: string;
+    version_number: number;
+    status: string;
+    content_hash: string | null;
+  }>(
+    `SELECT id, version_number, status, content_hash FROM exam_versions WHERE exam_id = $1 ORDER BY version_number DESC`,
+    [exam.id],
   );
-  if (existingVersion.rows[0]?.status === 'published' && existingVersion.rows[0].content_hash !== fixture.contentHash) {
-    throw new Error(`${fixture.fileName}: published version hash changed; create a new version instead`);
+  const publishedVersion = versionsRes.rows.find((row) => row.status === 'published');
+  if (publishedVersion?.content_hash === fixture.contentHash) return;
+  if (publishedVersion && publishedVersion.content_hash !== fixture.contentHash) {
+    if (!replacePublished) {
+      throw new Error(`${fixture.fileName}: published version hash changed; create a new version instead`);
+    }
+    await client.query(`UPDATE exam_versions SET status = 'archived' WHERE id = $1`, [publishedVersion.id]);
   }
-  if (existingVersion.rows[0]?.status === 'published') return;
+  const draftVersion = versionsRes.rows.find((row) => row.status === 'draft');
+  const nextVersionNumber = draftVersion
+    ? draftVersion.version_number
+    : (versionsRes.rows[0]?.version_number ?? 0) + 1;
   const version = await one<{ id: string }>(client,
     `INSERT INTO exam_versions (exam_id, version_number, status, content_hash)
-     VALUES ($1, 1, 'draft', $2)
+     VALUES ($1, $2, 'draft', $3)
      ON CONFLICT (exam_id, version_number) DO UPDATE SET content_hash = EXCLUDED.content_hash
      RETURNING id`,
-    [exam.id, fixture.contentHash],
+    [exam.id, nextVersionNumber, fixture.contentHash],
   );
   const skillIds = new Map<string, string>();
   const questionTypes = new Map<string, string>();
@@ -74,8 +89,9 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
        ON CONFLICT (version_id, source_section_id) DO UPDATE SET skill_id = EXCLUDED.skill_id, section_order = EXCLUDED.section_order, title = EXCLUDED.title, instructions = EXCLUDED.instructions, time_limit_seconds = EXCLUDED.time_limit_seconds RETURNING id`,
       [version.id, existingSkill, section.sectionId, sectionIndex + 1, section.title, null, section.durationMinutes * 60],
     );
+    const effectiveTableMatrix = section.stimulus?.tableMatrix ?? section.tableMatrix;
     let stimulusId: string | null = null;
-    if (section.stimulus) {
+    if (section.stimulus || effectiveTableMatrix) {
       let assetId: string | null = null;
       const assetPath = getStimulusAssetPath(section.stimulus);
       if (assetPath) {
@@ -83,10 +99,24 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
           `INSERT INTO assets (asset_type, storage_path, mime_type) VALUES ('audio_mp3', $1, 'audio/mpeg') ON CONFLICT (storage_path) DO UPDATE SET mime_type = EXCLUDED.mime_type RETURNING id`, [assetPath],
         )).id;
       }
+      const stimulusMetadata = {
+        ...(section.stimulus?.audioIncludesRepetition !== undefined
+          ? { audioIncludesRepetition: section.stimulus.audioIncludesRepetition }
+          : {}),
+        ...(effectiveTableMatrix !== undefined ? { tableMatrix: effectiveTableMatrix } : {}),
+      };
       stimulusId = (await one<{ id: string }>(client,
-        `INSERT INTO stimuli (section_id, part_number, stimulus_type, title, content_text, asset_id, dialogue_transcript) VALUES ($1, 1, $2, $3, $4, $5, $6)
-         ON CONFLICT (section_id, part_number) DO UPDATE SET stimulus_type = EXCLUDED.stimulus_type, title = EXCLUDED.title, content_text = EXCLUDED.content_text, asset_id = EXCLUDED.asset_id, dialogue_transcript = EXCLUDED.dialogue_transcript RETURNING id`,
-        [sectionRow.id, section.stimulus.type, section.stimulus.title ?? null, getStimulusContent(section.stimulus), assetId, section.stimulus.dialogueTranscript ? JSON.stringify(section.stimulus.dialogueTranscript) : null],
+        `INSERT INTO stimuli (section_id, part_number, stimulus_type, title, content_text, asset_id, dialogue_transcript, metadata) VALUES ($1, 1, $2, $3, $4, $5, $6, $7::jsonb)
+         ON CONFLICT (section_id, part_number) DO UPDATE SET stimulus_type = EXCLUDED.stimulus_type, title = EXCLUDED.title, content_text = EXCLUDED.content_text, asset_id = EXCLUDED.asset_id, dialogue_transcript = EXCLUDED.dialogue_transcript, metadata = EXCLUDED.metadata RETURNING id`,
+        [
+          sectionRow.id,
+          section.stimulus?.type ?? 'passage',
+          section.stimulus?.title ?? null,
+          getStimulusContent(section.stimulus),
+          assetId,
+          section.stimulus?.dialogueTranscript ? JSON.stringify(section.stimulus.dialogueTranscript) : null,
+          JSON.stringify(stimulusMetadata),
+        ],
       )).id;
     }
     for (const question of section.questions) {
@@ -97,11 +127,27 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
       questionTypes.set(typeCode, typeId);
       const key = keyMap.get(question.id);
       if (!key) throw new Error(`${fixture.fileName}: missing key for ${question.id}`);
+      const questionMetadata = {
+        ...(question.maxLength !== undefined ? { maxLength: question.maxLength } : {}),
+        ...(question.displayMode !== undefined ? { displayMode: question.displayMode } : {}),
+        ...(question.tableRowLabel !== undefined ? { tableRowLabel: question.tableRowLabel } : {}),
+        ...(question.entityColumn !== undefined ? { entityColumn: question.entityColumn } : {}),
+        ...(question.exampleAnswer !== undefined ? { exampleAnswer: question.exampleAnswer } : {}),
+      };
       const questionRow = await one<{ id: string }>(client,
-        `INSERT INTO questions (version_id, section_id, source_question_id, stimulus_id, type_id, question_order, part_number, prompt_text, points) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (version_id, source_question_id) DO UPDATE SET section_id = EXCLUDED.section_id, stimulus_id = EXCLUDED.stimulus_id, type_id = EXCLUDED.type_id, question_order = EXCLUDED.question_order, part_number = EXCLUDED.part_number, prompt_text = EXCLUDED.prompt_text, points = EXCLUDED.points RETURNING id`,
-        [version.id, sectionRow.id, question.id, stimulusId, typeId, question.order, question.part, question.prompt, getQuestionPoints(key)],
+        `INSERT INTO questions (version_id, section_id, source_question_id, stimulus_id, type_id, question_order, part_number, prompt_text, points, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+         ON CONFLICT (version_id, source_question_id) DO UPDATE SET section_id = EXCLUDED.section_id, stimulus_id = EXCLUDED.stimulus_id, type_id = EXCLUDED.type_id, question_order = EXCLUDED.question_order, part_number = EXCLUDED.part_number, prompt_text = EXCLUDED.prompt_text, points = EXCLUDED.points, metadata = EXCLUDED.metadata RETURNING id`,
+        [version.id, sectionRow.id, question.id, stimulusId, typeId, question.order, question.part, question.prompt, getQuestionPoints(key), JSON.stringify(questionMetadata)],
       );
+      const optionLabels = question.options.map((option) => option.id);
+      if (optionLabels.length === 0) {
+        await client.query(`DELETE FROM question_options WHERE question_id = $1`, [questionRow.id]);
+      } else {
+        await client.query(
+          `DELETE FROM question_options WHERE question_id = $1 AND NOT (option_label = ANY($2::text[]))`,
+          [questionRow.id, optionLabels],
+        );
+      }
       for (const [optionIndex, option] of question.options.entries()) {
         await client.query(
           `INSERT INTO question_options (question_id, option_label, content_text, option_order) VALUES ($1, $2, $3, $4)
@@ -110,9 +156,18 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
         );
       }
       await client.query(
-        `INSERT INTO answer_keys (question_id, correct_option_label, scoring_notes, citation, trap_explanation_vi, tags) VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (question_id) DO UPDATE SET correct_option_label = EXCLUDED.correct_option_label, scoring_notes = EXCLUDED.scoring_notes, citation = EXCLUDED.citation, trap_explanation_vi = EXCLUDED.trap_explanation_vi, tags = EXCLUDED.tags`,
-        [questionRow.id, key.correctOption, key.trapExplanationVi, key.citation, key.trapExplanationVi, JSON.stringify(key.tags)],
+        `INSERT INTO answer_keys (question_id, correct_option_label, accepted_answers, normalize_rule, scoring_notes, citation, trap_explanation_vi, tags) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $8)
+         ON CONFLICT (question_id) DO UPDATE SET correct_option_label = EXCLUDED.correct_option_label, accepted_answers = EXCLUDED.accepted_answers, normalize_rule = EXCLUDED.normalize_rule, scoring_notes = EXCLUDED.scoring_notes, citation = EXCLUDED.citation, trap_explanation_vi = EXCLUDED.trap_explanation_vi, tags = EXCLUDED.tags`,
+        [
+          questionRow.id,
+          key.correctOption,
+          JSON.stringify(key.acceptedAnswers ?? []),
+          JSON.stringify(key.normalizeRule ?? {}),
+          key.trapExplanationVi,
+          key.citation,
+          key.trapExplanationVi,
+          JSON.stringify(key.tags),
+        ],
       );
       if (question.publicExplanation) {
         await client.query(

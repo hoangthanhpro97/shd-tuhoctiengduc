@@ -54,8 +54,11 @@ export async function getPublicExamBySlug(slug: string) {
            'title', st.title,
            'content', st.content_text,
            'audioUrl', a.storage_path,
-           'dialogueTranscript', st.dialogue_transcript
+           'dialogueTranscript', st.dialogue_transcript,
+           'audioIncludesRepetition', st.metadata -> 'audioIncludesRepetition',
+           'tableMatrix', st.metadata -> 'tableMatrix'
          )) END,
+         'tableMatrix', CASE WHEN st.id IS NULL THEN NULL ELSE st.metadata -> 'tableMatrix' END,
          'questions', (
            SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
              'id', q.source_question_id,
@@ -67,6 +70,11 @@ export async function getPublicExamBySlug(slug: string) {
                 SELECT jsonb_agg(jsonb_build_object('id', qo.option_label, 'text', qo.content_text) ORDER BY qo.option_order)
                 FROM question_options qo WHERE qo.question_id = q.id
               ), '[]'::jsonb),
+             'maxLength', q.metadata -> 'maxLength',
+             'displayMode', q.metadata -> 'displayMode',
+             'tableRowLabel', q.metadata -> 'tableRowLabel',
+             'entityColumn', q.metadata -> 'entityColumn',
+             'exampleAnswer', q.metadata -> 'exampleAnswer',
              'publicExplanation', CASE WHEN ex.is_public_preview THEN ex.explanation_text ELSE NULL END
            )) ORDER BY q.question_order)
             FROM questions q
