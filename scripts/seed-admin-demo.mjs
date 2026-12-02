@@ -366,6 +366,187 @@ const DEMO_LEADS = [
   },
 ];
 
+const DEFAULT_GIFT_CODES = [
+  {
+    code: 'SHD-DEMO-2026',
+    description: 'Mã trải nghiệm nền tảng Tự Học Tiếng Đức SHD 2026 (7 ngày Pro)',
+    daysGranted: 7,
+    maxUses: 500,
+    expiresAt: '2027-12-31T23:59:59.000Z',
+    isActive: true,
+    createdBy: 'seed-admin-demo',
+  },
+  {
+    code: 'SHD-EVENT-B1',
+    description: 'Mã sự kiện luyện thi ÖSD & Goethe B1 dành cho học viên SHD',
+    daysGranted: 14,
+    maxUses: 200,
+    expiresAt: '2027-06-30T23:59:59.000Z',
+    isActive: true,
+    createdBy: 'seed-admin-demo',
+  },
+  {
+    code: 'SHD-EXPIRED',
+    description: 'Mã mẫu hết hạn phục vụ kiểm thử luồng 410 Gone',
+    daysGranted: 7,
+    maxUses: 100,
+    expiresAt: '2025-01-01T00:00:00.000Z',
+    isActive: true,
+    createdBy: 'seed-admin-demo',
+  },
+];
+
+const DEMO_B2_DRAFT = {
+  id: '20000000-0000-4000-8000-000000000001',
+  examCode: 'osd-b2-cms-demo-01',
+  slug: 'osd-b2-cms-demo-01',
+  title: 'ÖSD B2 Modelltest CMS Demo 01 (Soạn thảo B2)',
+  cefrLevel: 'B2',
+  providerFormat: 'ÖSD',
+  workflowStatus: 'draft',
+  seoPublicQuestionOrders: [1, 2],
+  createdBy: 'giangvien@shd.edu.vn',
+  updatedBy: 'giangvien@shd.edu.vn',
+  payload: {
+    examMetadata: {
+      examId: 'osd-b2-cms-demo-01',
+      slug: 'osd-b2-cms-demo-01',
+      title: 'ÖSD B2 Modelltest CMS Demo 01 (Soạn thảo B2)',
+      cefrLevel: 'B2',
+      providerFormat: 'ÖSD B2',
+      disclaimer: 'Bản nháp mẫu ÖSD B2 phục vụ demo Trình soạn đề No-Code & Kiểm duyệt 4 bước.',
+      totalDurationMinutes: 120,
+      passPercentage: 60,
+      scoringPolicy: {
+        lesenMaxPoints: 20,
+        hoerenMaxPoints: 20,
+        minPassingScorePerSkill: 12,
+      },
+    },
+    sections: [
+      {
+        sectionId: 'lesen-b2-cms-demo',
+        skill: 'Lesen',
+        title: 'Lesen – Phần đọc mẫu ÖSD B2 (MC & Fill-in-Blank)',
+        durationMinutes: 90,
+        totalQuestions: 3,
+        stimulus: {
+          type: 'text',
+          title: 'Duale Ausbildung in Deutschland: Chancen für junge Fachkräfte',
+          content:
+            'Immer mehr Unternehmen in Deutschland bieten duale Ausbildungen an. Die Ausbildung dauert in der Regel drei Jahre. Viele Lernende arbeiten im Durchschnitt 38 bis 40 Stunden pro Woche und besuchen parallel die Berufsschule.',
+        },
+        questions: [
+          {
+            id: 'OSD_B2_CMS_DEMO_L_Q01',
+            order: 1,
+            part: 1,
+            questionType: 'multiple_choice',
+            prompt: 'Welche Aussage über die duale Ausbildung entspricht dem Text?',
+            options: [
+              { id: 'A', text: 'Sie verbindet betriebliche Praxis mit dem Besuch der Berufsschule.' },
+              { id: 'B', text: 'Sie dauert höchstens ein halbes Jahr ohne Praxisphase.' },
+              { id: 'C', text: 'Sie richtet sich ausschließlich an promovierte Akademiker.' },
+            ],
+            publicExplanation:
+              'Câu 1 kiểm tra khả năng đọc hiểu ý chính: đoạn văn nêu rõ học viên vừa làm việc vừa học tại Berufsschule.',
+          },
+          {
+            id: 'OSD_B2_CMS_DEMO_L_Q02',
+            order: 2,
+            part: 3,
+            questionType: 'fill_in_blank',
+            displayMode: 'suffix',
+            maxLength: 3,
+            exampleAnswer: 'ung',
+            prompt: 'Ergänzen Sie das fehlende Wortende: Die Ausbild___ dauert meistens drei Jahre.',
+            options: [],
+            publicExplanation:
+              'Hậu tố danh từ hóa chuẩn của "ausbilden" là "-ung" (die Ausbildung). Hệ thống hỗ trợ bỏ dấu gạch nối tự động.',
+          },
+          {
+            id: 'OSD_B2_CMS_DEMO_L_Q03',
+            order: 3,
+            part: 4,
+            questionType: 'fill_in_blank',
+            displayMode: 'inline',
+            maxLength: 20,
+            prompt: 'Ergänzen Sie die passende Präposition: Viele Lernende arbeiten ___ Durchschnitt 40 Stunden.',
+            options: [],
+          },
+        ],
+      },
+      {
+        sectionId: 'hoeren-b2-cms-demo',
+        skill: 'Hoeren',
+        title: 'Hören – Phần nghe mẫu ÖSD B2 (Multiple Select)',
+        durationMinutes: 30,
+        totalQuestions: 1,
+        stimulus: {
+          type: 'audio',
+          title: 'Radiobeitrag: Erfolgreich Deutsch lernen im Berufsalltag',
+          audioUrl: '/audio/osd-b2/test-01-teil-1.mp3',
+          audioIncludesRepetition: true,
+        },
+        questions: [
+          {
+            id: 'OSD_B2_CMS_DEMO_H_Q01',
+            order: 1,
+            part: 2,
+            questionType: 'multiple_select',
+            prompt: 'Welche zwei Lernstrategien empfiehlt die Expertin besonders? (Chọn 2 đáp án)',
+            options: [
+              { id: 'A', text: 'Kurze Hörtexte täglich aktiv wiederholen' },
+              { id: 'B', text: 'Grammatikregeln ausschließlich isoliert auswendig lernen' },
+              { id: 'C', text: 'Fachbegriffe direkt im beruflichen Kontext anwenden' },
+              { id: 'D', text: 'Vor der B2-Prüfung komplett auf das Sprechen verzichten' },
+            ],
+            publicExplanation:
+              'Trong đoạn nghe, chuyên gia đề cao việc nghe lặp lại hằng ngày (A) và dùng từ vựng trong công việc (C).',
+          },
+        ],
+      },
+    ],
+    serverGradingKeys: [
+      {
+        questionId: 'OSD_B2_CMS_DEMO_L_Q01',
+        correctOption: 'A',
+        points: 1,
+        citation: 'Đoạn 1: "...arbeiten... und besuchen parallel die Berufsschule"',
+        trapExplanationVi: 'Bẫy loại trừ: B sai về thời gian (3 năm) và C sai đối tượng.',
+        tags: ['Lesen', 'multiple_choice', 'B2'],
+      },
+      {
+        questionId: 'OSD_B2_CMS_DEMO_L_Q02',
+        correctOption: 'ung',
+        normalizeRule: { trimWhitespace: true, caseInsensitive: true, trimHyphen: true },
+        points: 0.25,
+        citation: 'Câu 2: "Die Ausbildung"',
+        trapExplanationVi: 'Dạng điền đuôi từ ÖSD B2 (0.25 điểm): nhập "-ung" hay "ung" đều được tính đúng.',
+        tags: ['Lesen', 'fill_in_blank', 'suffix'],
+      },
+      {
+        questionId: 'OSD_B2_CMS_DEMO_L_Q03',
+        correctOption: 'im',
+        acceptedAnswers: ['im', 'pro'],
+        normalizeRule: { trimWhitespace: true, caseInsensitive: true },
+        points: 0.5,
+        citation: 'Câu 3: "...im Durchschnitt..."',
+        trapExplanationVi: 'Dạng nhiều đáp án chấp nhận (0.5 điểm): chấp nhận cả "im" hoặc "pro".',
+        tags: ['Lesen', 'fill_in_blank', 'acceptedAnswers'],
+      },
+      {
+        questionId: 'OSD_B2_CMS_DEMO_H_Q01',
+        correctOption: 'A,C',
+        points: 1,
+        citation: 'Audio Hören Teil 1 (00:45 - 01:30)',
+        trapExplanationVi: 'Câu multiple_select yêu cầu chọn đúng tập hợp A và C (không phân biệt thứ tự).',
+        tags: ['Hoeren', 'multiple_select', 'B2'],
+      },
+    ],
+  },
+};
+
 function maskPhone(phone) {
   return `${phone.slice(0, 3)}****${phone.slice(-3)}`;
 }
@@ -456,8 +637,51 @@ async function main() {
       );
     }
 
+    for (const gc of DEFAULT_GIFT_CODES) {
+      await client.query(
+        `INSERT INTO gift_codes (code, description, days_granted, max_uses, expires_at, is_active, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (code) DO UPDATE SET
+           description = EXCLUDED.description,
+           days_granted = EXCLUDED.days_granted,
+           max_uses = EXCLUDED.max_uses,
+           expires_at = EXCLUDED.expires_at,
+           is_active = EXCLUDED.is_active,
+           updated_at = now()`,
+        [gc.code, gc.description, gc.daysGranted, gc.maxUses, gc.expiresAt, gc.isActive, gc.createdBy],
+      );
+    }
+
+    await client.query(
+      `INSERT INTO admin_exam_drafts (
+         id, exam_code, slug, title, cefr_level, provider_format, workflow_status,
+         payload, seo_public_question_orders, created_by, updated_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11)
+       ON CONFLICT (exam_code) DO UPDATE SET
+         title = EXCLUDED.title,
+         cefr_level = EXCLUDED.cefr_level,
+         provider_format = EXCLUDED.provider_format,
+         payload = EXCLUDED.payload,
+         updated_at = now()`,
+      [
+        DEMO_B2_DRAFT.id,
+        DEMO_B2_DRAFT.examCode,
+        DEMO_B2_DRAFT.slug,
+        DEMO_B2_DRAFT.title,
+        DEMO_B2_DRAFT.cefrLevel,
+        DEMO_B2_DRAFT.providerFormat,
+        DEMO_B2_DRAFT.workflowStatus,
+        JSON.stringify(DEMO_B2_DRAFT.payload),
+        JSON.stringify(DEMO_B2_DRAFT.seoPublicQuestionOrders),
+        DEMO_B2_DRAFT.createdBy,
+        DEMO_B2_DRAFT.updatedBy,
+      ],
+    );
+
     await client.query('COMMIT');
-    console.log(`✅ Đã seed ${DEFAULT_SITE_SETTINGS.length} site_settings và ${DEMO_LEADS.length} admin_demo_leads.`);
+    console.log(
+      `✅ Đã seed ${DEFAULT_SITE_SETTINGS.length} site_settings, ${DEMO_LEADS.length} admin_demo_leads, ${DEFAULT_GIFT_CODES.length} gift_codes và 1 bản nháp mẫu ÖSD B2.`,
+    );
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

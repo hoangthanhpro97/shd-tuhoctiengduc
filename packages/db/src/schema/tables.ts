@@ -853,7 +853,7 @@ export const appSettings = pgTable('app_settings', {
 });
 
 // ==============================================================================
-// PHÂN HỆ 6: CỔNG QUẢN TRỊ ĐỘC LẬP apps/admin & CẤU HÌNH BANNER ĐỘNG (3 BẢNG)
+// PHÂN HỆ 6: CỔNG QUẢN TRỊ ĐỘC LẬP apps/admin & CẤU HÌNH BANNER ĐỘNG (5 BẢNG)
 // ==============================================================================
 
 // 44. site_settings
@@ -885,7 +885,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'PRESIGN_MEDIA_UPLOAD', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );
@@ -927,5 +927,59 @@ export const adminDemoLeads = pgTable(
       'chk_admin_demo_leads_crm_sync_status',
       sql`${table.crmSyncStatus} IN ('pending', 'synced')`
     ),
+  ]
+);
+
+// 47. admin_exam_drafts
+export const adminExamDrafts = pgTable(
+  'admin_exam_drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    examCode: varchar('exam_code', { length: 120 }).notNull().unique(),
+    slug: varchar('slug', { length: 140 }).notNull().unique(),
+    title: varchar('title', { length: 240 }).notNull(),
+    cefrLevel: varchar('cefr_level', { length: 10 }).notNull(),
+    providerFormat: varchar('provider_format', { length: 30 }).notNull(),
+    workflowStatus: varchar('workflow_status', { length: 30 }).notNull().default('draft'),
+    payload: jsonb('payload').notNull(),
+    seoPublicQuestionOrders: jsonb('seo_public_question_orders').$type<number[]>().notNull().default([1, 2]),
+    aiCheckReport: jsonb('ai_check_report').$type<Record<string, unknown>>().notNull().default({}),
+    reviewNotes: text('review_notes'),
+    publishedExamId: uuid('published_exam_id').references(() => exams.id, { onDelete: 'set null' }),
+    publishedVersionId: uuid('published_version_id').references(() => examVersions.id, { onDelete: 'set null' }),
+    createdBy: varchar('created_by', { length: 160 }).notNull(),
+    updatedBy: varchar('updated_by', { length: 160 }).notNull(),
+    approvedBy: varchar('approved_by', { length: 160 }),
+    publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_admin_exam_drafts_cefr_level', sql`${table.cefrLevel} IN ('A1', 'A2', 'B1', 'B2')`),
+    check('chk_admin_exam_drafts_provider_format', sql`${table.providerFormat} IN ('ÖSD', 'Goethe', 'TELC')`),
+    check(
+      'chk_admin_exam_drafts_workflow_status',
+      sql`${table.workflowStatus} IN ('draft', 'ai_checked', 'teacher_approved', 'published')`
+    ),
+  ]
+);
+
+// 48. gift_codes
+export const giftCodes = pgTable(
+  'gift_codes',
+  {
+    code: varchar('code', { length: 50 }).primaryKey(),
+    description: varchar('description', { length: 240 }).notNull().default(''),
+    daysGranted: integer('days_granted').notNull(),
+    maxUses: integer('max_uses').notNull().default(100),
+    usedCount: integer('used_count').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }),
+    isActive: boolean('is_active').notNull().default(true),
+    createdBy: varchar('created_by', { length: 160 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_gift_codes_uppercase', sql`${table.code} = upper(btrim(${table.code})) AND length(${table.code}) >= 3`),
   ]
 );

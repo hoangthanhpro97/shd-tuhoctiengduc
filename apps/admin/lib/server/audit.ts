@@ -5,7 +5,16 @@ export type AdminAuditAction =
   | 'VIEW_LEAD_PHONE'
   | 'SYNC_LEAD_CRM'
   | 'UPDATE_SITE_SETTING'
-  | 'ADMIN_LOGIN';
+  | 'ADMIN_LOGIN'
+  | 'PRESIGN_MEDIA_UPLOAD'
+  | 'CREATE_EXAM_DRAFT'
+  | 'UPDATE_EXAM_DRAFT'
+  | 'DELETE_EXAM_DRAFT'
+  | 'AI_CHECK_EXAM_DRAFT'
+  | 'APPROVE_EXAM_DRAFT'
+  | 'PUBLISH_EXAM_DRAFT'
+  | 'CREATE_GIFT_CODE'
+  | 'UPDATE_GIFT_CODE';
 
 export interface AdminAuditRecord {
   id: string;

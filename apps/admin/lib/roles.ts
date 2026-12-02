@@ -1,6 +1,6 @@
 export type AdminRole = 'super_admin' | 'teacher' | 'consultant';
 
-export type AdminRouteKey = 'dashboard' | 'leads' | 'settings' | 'exams';
+export type AdminRouteKey = 'dashboard' | 'leads' | 'settings' | 'exams' | 'gift-codes';
 
 export interface AdminUser {
   email: string;
@@ -18,28 +18,32 @@ export interface RoleDefinition {
   canViewFullPhoneDirectly: boolean;
   canSyncCrm: boolean;
   canEditSettings: boolean;
+  canManageGiftCodes: boolean;
+  canPublishExams: boolean;
 }
 
 export const ADMIN_ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
   super_admin: {
     role: 'super_admin',
     label: 'Quản trị viên',
-    description: 'Toàn quyền Dashboard, Lead CRM, Cấu hình Banner, Ngân hàng Đề, xem SĐT & toàn bộ Audit Log.',
+    description: 'Toàn quyền Dashboard, Lead CRM, Cấu hình Banner, Soạn/Xuất bản Đề, Upload Audio R2 & Gift Code.',
     defaultUser: {
       email: 'admin@shd.edu.vn',
       name: 'Nguyễn Quản Trị',
       role: 'super_admin',
     },
-    allowedRoutes: ['dashboard', 'leads', 'settings', 'exams'],
+    allowedRoutes: ['dashboard', 'leads', 'settings', 'exams', 'gift-codes'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: true,
     canSyncCrm: true,
     canEditSettings: true,
+    canManageGiftCodes: true,
+    canPublishExams: true,
   },
   teacher: {
     role: 'teacher',
     label: 'Giảng viên',
-    description: 'Xem KPI học thuật, câu hỏi hay sai và danh sách Ngân hàng Đề. Bị chặn Lead & Cài đặt hệ thống.',
+    description: 'Xem KPI học thuật, soạn/kiểm định/duyệt đề thi B1 & B2 và upload audio. Bị chặn Lead, Banner & Gift Code.',
     defaultUser: {
       email: 'giangvien@shd.edu.vn',
       name: 'ThS. Trần Học Thuật',
@@ -50,21 +54,25 @@ export const ADMIN_ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,
     canEditSettings: false,
+    canManageGiftCodes: false,
+    canPublishExams: false,
   },
   consultant: {
     role: 'consultant',
     label: 'Tư vấn viên',
-    description: 'Xem KPI chuyển đổi & xử lý Lead CRM. SĐT mặc định che ẩn, mở khóa SĐT sẽ ghi Audit Log.',
+    description: 'Xem KPI, xử lý Lead CRM và tra cứu Gift Code cấp cho học viên. Bị chặn chỉnh sửa hệ thống & Ngân hàng Đề.',
     defaultUser: {
       email: 'tuvan@shd.edu.vn',
       name: 'Lê Tư Vấn SHD',
       role: 'consultant',
     },
-    allowedRoutes: ['dashboard', 'leads'],
+    allowedRoutes: ['dashboard', 'leads', 'gift-codes'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: false,
     canSyncCrm: true,
     canEditSettings: false,
+    canManageGiftCodes: false,
+    canPublishExams: false,
   },
 };
 

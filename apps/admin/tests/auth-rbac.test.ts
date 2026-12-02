@@ -11,14 +11,17 @@ describe('@shd/admin RBAC and HMAC session', () => {
     expect(canAccessRoute('super_admin', 'leads')).toBe(true);
     expect(canAccessRoute('super_admin', 'settings')).toBe(true);
     expect(canAccessRoute('super_admin', 'exams')).toBe(true);
+    expect(canAccessRoute('super_admin', 'gift-codes')).toBe(true);
 
     expect(canAccessRoute('teacher', 'dashboard')).toBe(true);
     expect(canAccessRoute('teacher', 'exams')).toBe(true);
     expect(canAccessRoute('teacher', 'leads')).toBe(false);
     expect(canAccessRoute('teacher', 'settings')).toBe(false);
+    expect(canAccessRoute('teacher', 'gift-codes')).toBe(false);
 
     expect(canAccessRoute('consultant', 'dashboard')).toBe(true);
     expect(canAccessRoute('consultant', 'leads')).toBe(true);
+    expect(canAccessRoute('consultant', 'gift-codes')).toBe(true);
     expect(canAccessRoute('consultant', 'settings')).toBe(false);
     expect(canAccessRoute('consultant', 'exams')).toBe(false);
   });

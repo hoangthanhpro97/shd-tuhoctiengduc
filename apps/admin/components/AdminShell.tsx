@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   ExternalLink,
+  Gift,
   LogOut,
   Menu,
   SlidersHorizontal,
@@ -32,6 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', href: '/', label: 'Dashboard KPI & Phễu', icon: BarChart3 },
   { key: 'leads', href: '/leads', label: 'Khách hàng & CRM', icon: Users },
   { key: 'exams', href: '/exams', label: 'Ngân hàng Đề', icon: BookOpen },
+  { key: 'gift-codes', href: '/gift-codes', label: 'Mã quà tặng (Gift Codes)', icon: Gift },
   { key: 'settings', href: '/settings', label: 'Cấu hình Banner', icon: SlidersHorizontal },
 ];
 

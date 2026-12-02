@@ -2,6 +2,7 @@ import { AdminShell } from '../../components/AdminShell';
 import { ExamsCatalogClient } from '../../components/ExamsCatalogClient';
 import { ForbiddenScreen } from '../../components/ForbiddenScreen';
 import { requireAdminPageAccess } from '../../lib/server/auth';
+import { listAdminExamDrafts } from '../../lib/server/exam-drafts-service';
 import { getAdminExamCatalog } from '../../lib/server/exams-catalog-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
 
@@ -19,11 +20,15 @@ export default async function AdminExamsPage() {
     );
   }
 
-  const catalog = await getAdminExamCatalog();
+  const [catalog, drafts] = await Promise.all([getAdminExamCatalog(), listAdminExamDrafts()]);
 
   return (
     <AdminShell user={user} {...shellConfig}>
-      <ExamsCatalogClient catalog={catalog} />
+      <ExamsCatalogClient
+        catalog={catalog}
+        initialDrafts={drafts}
+        userRole={user.role}
+      />
     </AdminShell>
   );
 }
