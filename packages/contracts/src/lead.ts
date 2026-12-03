@@ -4,6 +4,11 @@ export const VietnamesePhoneNumberSchema = z
   .string()
   .regex(/^(03|05|07|08|09)\d{8}$/, 'Phone number must be a valid 10-digit Vietnamese mobile number');
 
+const OptionalVietnamesePhoneNumberSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  VietnamesePhoneNumberSchema.optional(),
+);
+
 export const AgeGroupSchema = z.enum(['student_under18', 'university', 'worker', 'parent']);
 
 export const UnlockResultPayloadSchema = z
@@ -13,7 +18,7 @@ export const UnlockResultPayloadSchema = z
     birthYear: z.number().int().min(1900).max(new Date().getFullYear()),
     ageGroup: AgeGroupSchema,
     learningTarget: z.string().trim().min(1),
-    parentPhoneNumber: VietnamesePhoneNumberSchema.optional(),
+    parentPhoneNumber: OptionalVietnamesePhoneNumberSchema,
   })
   .strict()
   .superRefine((payload, context) => {

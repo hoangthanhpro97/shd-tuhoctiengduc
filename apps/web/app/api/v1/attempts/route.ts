@@ -17,13 +17,6 @@ export async function POST(request: import('next/server').NextRequest) {
   try {
     const body = StartAttemptSchema.parse(await request.json());
     const tokenHash = await ensureVisitor(request, response);
-    if (body.sectionFilter !== 'all') {
-      const local = await createLocalAttempt({ slug: body.slug, mode: body.mode, sectionFilter: body.sectionFilter, ownerTokenHash: tokenHash });
-      if (!local) return problemResponse(404, 'CONTENT_NOT_PUBLISHED', 'Published exam not found.');
-      const result = NextResponse.json({ ...parseStartResponse(local.state), sectionFilter: body.sectionFilter }, { status: 201, headers: { 'cache-control': 'no-store', 'x-shd-runtime': 'local-fixture' } });
-      for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
-      return result;
-    }
     try {
       const version = await getAppPool().query<{ id: string }>(
         `SELECT ev.id FROM exam_versions ev JOIN exams e ON e.id = ev.exam_id WHERE e.slug = ANY($1::text[]) AND ev.status = 'published' ORDER BY array_position($1::text[], e.slug), ev.version_number DESC LIMIT 1`,
@@ -31,7 +24,7 @@ export async function POST(request: import('next/server').NextRequest) {
       );
       const versionId = version.rows[0]?.id;
       if (!versionId) throw new Error('CONTENT_NOT_PUBLISHED');
-      const state = await startAttempt(tokenHash, versionId, body.mode);
+      const state = await startAttempt(tokenHash, versionId, body.mode, body.sectionFilter);
       const payload = parseStartResponse(state);
       const result = NextResponse.json(payload, { status: 201, headers: { 'cache-control': 'no-store' } });
       for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
@@ -65,6 +58,7 @@ export async function GET(request: import('next/server').NextRequest) {
       title: string;
       status: 'in_progress' | 'submitted' | 'graded';
       mode: 'exam' | 'practice';
+      section_filter: 'lesen' | 'hoeren' | 'all';
       answered_count: number;
       total_questions: number;
       started_at: string;
@@ -74,8 +68,16 @@ export async function GET(request: import('next/server').NextRequest) {
               e.title,
               ea.status,
               ea.mode,
+              ea.section_filter,
               (SELECT count(*)::int FROM attempt_answers aa WHERE aa.attempt_id = ea.id AND aa.selected_option_label IS NOT NULL) AS answered_count,
-              (SELECT count(*)::int FROM questions q WHERE q.version_id = ea.version_id) AS total_questions,
+              (
+                SELECT count(*)::int
+                FROM questions q
+                JOIN sections s ON s.id = q.section_id
+                JOIN skills sk ON sk.id = s.skill_id
+                WHERE q.version_id = ea.version_id
+                  AND (ea.section_filter = 'all' OR lower(sk.code) = ea.section_filter)
+              ) AS total_questions,
               ea.started_at
          FROM exam_attempts ea
          JOIN visitors v ON v.id = ea.visitor_id
@@ -92,6 +94,7 @@ export async function GET(request: import('next/server').NextRequest) {
       title: row.title,
       status: row.status,
       mode: row.mode,
+      sectionFilter: row.section_filter,
       answeredCount: Number(row.answered_count),
       totalQuestions: Number(row.total_questions),
       startedAt: new Date(row.started_at).toISOString(),

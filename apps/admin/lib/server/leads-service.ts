@@ -72,6 +72,8 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
       guardian_status: string | null;
       goal_code: string;
       exam_slug: string | null;
+      lesen_score: string | null;
+      hoeren_score: string | null;
       lead_temperature: 'hot' | 'warm' | 'nurture';
       crm_synced_at: Date | string | null;
       created_at: Date | string;
@@ -84,8 +86,24 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
          g.verification_status AS guardian_status,
          lg.code AS goal_code,
          e.slug AS exam_slug,
+         (
+           SELECT SUM(rss.score)
+           FROM results r
+           JOIN result_section_scores rss ON rss.result_id = r.id
+           JOIN sections s ON s.id = rss.section_id
+           JOIN skills sk ON sk.id = s.skill_id
+           WHERE r.attempt_id = ea.id AND sk.code = 'Lesen'
+         ) AS lesen_score,
+         (
+           SELECT SUM(rss.score)
+           FROM results r
+           JOIN result_section_scores rss ON rss.result_id = r.id
+           JOIN sections s ON s.id = rss.section_id
+           JOIN skills sk ON sk.id = s.skill_id
+           WHERE r.attempt_id = ea.id AND sk.code = 'Hoeren'
+         ) AS hoeren_score,
          ld.lead_temperature,
-         cl.last_synced_at AS crm_synced_at,
+         cl.synced_at AS crm_synced_at,
          ld.created_at
        FROM leads ld
        JOIN learners lr ON lr.id = ld.learner_id
@@ -94,7 +112,7 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
        LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
        LEFT JOIN exam_versions ev ON ev.id = ea.version_id
        LEFT JOIN exams e ON e.id = ev.exam_id
-       LEFT JOIN crm_links cl ON cl.lead_id = ld.id
+       LEFT JOIN crm_links cl ON cl.learner_id = lr.id
        ORDER BY ld.created_at DESC
        LIMIT 50`,
     );
@@ -119,8 +137,8 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
           : 'not_required',
       targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
       examSlug: row.exam_slug ?? 'osd-b1-mock-01',
-      lesenScore: null,
-      hoerenScore: null,
+      lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
+      hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
       leadTier: row.lead_temperature,
       crmSyncStatus: row.crm_synced_at ? 'synced' : 'pending',
       crmSyncedAt: row.crm_synced_at ? new Date(row.crm_synced_at).toISOString() : null,
@@ -264,8 +282,8 @@ export async function syncLeadToOneCenterCrm(
   let fullName = res.rows[0]?.full_name ?? 'Học viên';
 
   if (!syncedAt) {
-    const liveRes = await pool.query<{ id: string; full_name: string }>(
-      `SELECT ld.id, lr.full_name
+    const liveRes = await pool.query<{ id: string; learner_id: string; full_name: string }>(
+      `SELECT ld.id, ld.learner_id, lr.full_name
          FROM leads ld
          JOIN learners lr ON lr.id = ld.learner_id
         WHERE ld.id = $1`,
@@ -276,12 +294,12 @@ export async function syncLeadToOneCenterCrm(
     fullName = liveRes.rows[0].full_name;
     syncedAt = new Date().toISOString();
     await pool.query(
-      `INSERT INTO crm_links (lead_id, external_crm_id, sync_status, last_synced_at)
+      `INSERT INTO crm_links (learner_id, one_center_student_id, crm_status, synced_at)
        VALUES ($1, $2, 'synced', now())
-       ON CONFLICT (lead_id) DO UPDATE SET
-         sync_status = 'synced',
-         last_synced_at = now()`,
-      [leadId, `OC-DEMO-${leadId.slice(0, 8).toUpperCase()}`],
+       ON CONFLICT (learner_id) DO UPDATE SET
+         crm_status = 'synced',
+         synced_at = now()`,
+      [liveRes.rows[0].learner_id, `OC-DEMO-${leadId.slice(0, 8).toUpperCase()}`],
     );
   }
 

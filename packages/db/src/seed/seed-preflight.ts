@@ -9,10 +9,12 @@ export function getExamFixturesDirectory(repositoryRoot = process.cwd()): string
 }
 
 const canonicalSeedFiles = new Set([
+  // 15 ÖSD B1 exams (60 questions each)
   'b1-osd-mock-01.json',
-  'osd-b1-test-02.json',
-  'osd-b1-test-03.json',
-  'osd-b1-test-04.json',
+  ...Array.from({ length: 14 }, (_, index) => `osd-b1-test-${String(index + 2).padStart(2, '0')}.json`),
+  // 12 Goethe B1 exams (60 questions each)
+  ...Array.from({ length: 12 }, (_, index) => `goethe-b1-test-${String(index + 1).padStart(2, '0')}.json`),
+  // Existing 4 ÖSD B2 exams (preserved unchanged)
   'b2-osd-mock-01.json',
   'osd-b2-test-02.json',
   'osd-b2-test-03.json',

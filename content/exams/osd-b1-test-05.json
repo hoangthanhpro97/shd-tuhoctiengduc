@@ -989,7 +989,8 @@
               "text": "Auf Gleis 6."
             }
           ],
-          "taskType": "multiple_choice"
+          "taskType": "multiple_choice",
+          "publicExplanation": "Đáp án a đúng (Hören 2 a). Tàu Regional-Express từ Salzburg hôm nay đến tại đường ray số 4 (Auf Gleis 4)."
         },
         {
           "id": "OSD_B1_T5_H_Q03",

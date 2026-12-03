@@ -16,6 +16,7 @@ export function AuthModal({ onClose, onAuthenticated, message }: { onClose: () =
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legalNotice, setLegalNotice] = useState<'terms' | 'privacy' | null>(null);
 
   useEffect(() => {
     function closeOnEscape(event: KeyboardEvent) {
@@ -66,7 +67,34 @@ export function AuthModal({ onClose, onAuthenticated, message }: { onClose: () =
         <label className="auth-field"><span>Email của bạn</span><input autoFocus type="email" value={email} onChange={(event) => setEmail(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') continueWithEmail(); }} placeholder="you@example.com" /></label>
         {error && <p className="form-error">{error}</p>}
         <button className="button button-primary auth-submit" type="button" onClick={continueWithEmail}>Tiếp tục <span>→</span></button>
-        <p className="auth-legal">Bằng việc tiếp tục, bạn đồng ý với <a href="#terms">Điều khoản sử dụng</a> và <a href="#privacy">Chính sách bảo mật</a> của SHD Education.</p>
+        <p className="auth-legal">
+          Bằng việc tiếp tục, bạn đồng ý với{' '}
+          <button
+            type="button"
+            className="font-semibold underline decoration-slate-400 underline-offset-2 hover:text-[#da2527]"
+            onClick={() => setLegalNotice((current) => (current === 'terms' ? null : 'terms'))}
+          >
+            Điều khoản sử dụng
+          </button>{' '}
+          và{' '}
+          <button
+            type="button"
+            className="font-semibold underline decoration-slate-400 underline-offset-2 hover:text-[#da2527]"
+            onClick={() => setLegalNotice((current) => (current === 'privacy' ? null : 'privacy'))}
+          >
+            Chính sách bảo mật
+          </button>{' '}
+          của SHD Education.
+        </p>
+        {legalNotice && (
+          <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+            {legalNotice === 'terms' ? (
+              <p>Tài khoản học viên được sử dụng cho mục đích ôn luyện ÖSD/Goethe cá nhân, lưu lịch sử làm bài và xem phân tích đáp án trên hệ thống SHD Education.</p>
+            ) : (
+              <p>Thông tin cá nhân và số điện thoại chỉ dùng để xác thực mở khóa kết quả, lưu tiến độ học tập và tư vấn lộ trình khi bạn đồng ý.</p>
+            )}
+          </div>
+        )}
       </> : <>
         <button className="auth-back" type="button" onClick={() => setStep('login')}><ArrowLeft size={15} /> Quay lại</button>
         <div className="auth-heading"><p className="eyebrow">Tài khoản của bạn</p><h2 id="auth-title">Thiết lập mật khẩu</h2><p>Email <strong>{email}</strong> đã sẵn sàng. Tạo mật khẩu để đăng nhập nhanh hơn lần sau.</p></div>

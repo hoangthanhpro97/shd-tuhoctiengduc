@@ -995,7 +995,8 @@
               "text": "Keine Verspätung."
             }
           ],
-          "taskType": "multiple_choice"
+          "taskType": "multiple_choice",
+          "publicExplanation": "Đáp án a đúng (Hören 2 a). Tàu InterCity đi Frankfurt bị trễ khoảng 25 phút (Etwa 25 Minuten)."
         },
         {
           "id": "OSD_B1_T8_H_Q03",

@@ -968,7 +968,8 @@
             }
           ],
           "taskType": "binary",
-          "sourcePage": 158
+          "sourcePage": 158,
+          "publicExplanation": "Đáp án Falsch đúng theo khóa đáp án gốc của Modelltest 10 (Hören 1 Falsch)."
         },
         {
           "id": "OSD_B1_T10_H_Q02",
@@ -990,7 +991,8 @@
             }
           ],
           "taskType": "multiple_choice",
-          "sourcePage": 158
+          "sourcePage": 158,
+          "publicExplanation": "Đáp án c đúng theo khóa đáp án gốc của Modelltest 10 (Hören 2 c: ein Foto)."
         },
         {
           "id": "OSD_B1_T10_H_Q03",

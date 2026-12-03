@@ -2,7 +2,7 @@
 
 import { Bell, BookOpen, CheckCheck, ChevronDown, Clock, Flame, Menu, Search, Sparkles, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import copy from '../content/ui-copy.vi.json';
 import { AuthModal } from './auth/AuthModal';
@@ -74,7 +74,7 @@ const initialNotifications: NotificationItem[] = [
     title: 'Bài thi ÖSD B1 đang làm dở',
     description: 'ÖSD B1 · Modelltest 01 (Lesen Teil 1) đang ở 24%. Bấm để tiếp tục làm bài.',
     time: '2 giờ trước',
-    href: '/lam-bai/local-osd-b1-mock-01-exam-lesen-1794838978263-eeef8e?auth=1',
+    href: '/de-thi/osd-b1-mock-01',
     unread: true,
     tone: 'lesson',
   },
@@ -106,9 +106,11 @@ export function SiteHeader() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
   const [authOpen, setAuthOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const accountRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname() ?? '/';
+  const router = useRouter();
 
   const unreadCount = notifications.filter((item) => item.unread).length;
   const markAllRead = () => setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })));
@@ -146,7 +148,27 @@ export function SiteHeader() {
       <a href="/" className="brand" onClick={navigate}><img className="brand-logo" src="/logo-shd-tu-hoc-tieng-duc.png" alt={copy.brand} /></a>
       <nav className="nav text-[15px] font-semibold text-slate-700 lg:text-base" aria-label="Điều hướng chính"><a className={`nav-home ${pathname === '/' ? 'text-[#da2527]' : ''}`} href="/" onClick={navigate}>Trang chủ</a>{menuItems.map((item) => { const active = pathname.startsWith(item.href); return <div className="relative" key={item.label} onMouseEnter={() => item.kind && setActiveMenu(item.label)} onMouseLeave={() => item.kind && setActiveMenu(null)}><a className={`${active ? 'text-[#da2527]' : ''}`} href={item.href} onClick={navigate}>{item.label}{item.kind && <ChevronDown className="ml-1 inline" size={12} />}</a>{item.kind && activeMenu === item.label && <MegaMenu kind={item.kind} onNavigate={navigate} pathname={pathname} />}</div>; })}</nav>
       <div className="header-right flex items-center gap-3">
-      <label className="search"><Search size={15} aria-hidden="true" /><span className="sr-only">Tìm kiếm</span><input placeholder="Tìm kiếm bài học" aria-label="Tìm kiếm bài học" /></label>
+      <form
+        className="search"
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = searchQuery.trim();
+          navigate();
+          router.push(trimmed ? `/de-thi?q=${encodeURIComponent(trimmed)}` : '/de-thi');
+        }}
+      >
+        <button type="submit" aria-label="Tìm kiếm bài học" className="inline-flex shrink-0 items-center text-slate-400 transition-colors hover:text-[#da2527]">
+          <Search size={15} aria-hidden="true" />
+        </button>
+        <span className="sr-only">Tìm kiếm</span>
+        <input
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder="Tìm kiếm bài học"
+          aria-label="Tìm kiếm bài học"
+        />
+      </form>
       <div className="header-actions">{ready && user ? <>
         <div className="relative" ref={notificationsRef}>
           <button

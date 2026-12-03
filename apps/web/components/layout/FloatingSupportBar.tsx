@@ -2,7 +2,7 @@
 
 import { ArrowUp, Star } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { shouldShowPromoBanners } from '../../lib/banner-visibility';
 import {
@@ -165,6 +165,7 @@ function splitLabelLines(label: string, defaultLines: string[]): string[] {
 export function FloatingSupportBar() {
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   const pathname = usePathname();
+  const router = useRouter();
   const [config, setConfig] = useState<FloatingSupportConfig>(DEFAULT_FLOATING_SUPPORT);
   const allowed = shouldShowPromoBanners(pathname);
 
@@ -203,6 +204,16 @@ export function FloatingSupportBar() {
               key={mod.id}
               href={mod.href}
               aria-label={mod.label}
+              onClick={(event) => {
+                if (!mod.href.startsWith('#')) return;
+                event.preventDefault();
+                const target = document.getElementById(mod.href.slice(1));
+                if (target) {
+                  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } else {
+                  router.push('/tai-khoan-pro');
+                }
+              }}
               className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
               style={{ animationDelay: mod.bobDelay }}
             >

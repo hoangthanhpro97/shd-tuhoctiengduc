@@ -120,6 +120,11 @@ describe('Contracts Package', () => {
     };
 
     expect(() => UnlockResultPayloadSchema.parse(base)).toThrow();
+    expect(() => UnlockResultPayloadSchema.parse({ ...base, parentPhoneNumber: '' })).toThrow();
     expect(UnlockResultPayloadSchema.parse({ ...base, parentPhoneNumber: '0987654321' })).toMatchObject(base);
+    expect(UnlockResultPayloadSchema.parse({ ...base, ageGroup: 'university', parentPhoneNumber: '' })).toMatchObject({
+      fullName: 'Demo Learner',
+      ageGroup: 'university',
+    });
   });
 });

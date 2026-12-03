@@ -188,7 +188,7 @@ export const sections = pgTable('sections', {
     .references(() => skills.id, { onDelete: 'restrict' }),
   sourceSectionId: varchar('source_section_id', { length: 128 }).notNull(),
   sectionOrder: integer('section_order').notNull(),
-  title: varchar('title', { length: 128 }).notNull(),
+  title: text('title').notNull(),
   instructions: text('instructions'),
   timeLimitSeconds: integer('time_limit_seconds'),
 }, (table) => [
@@ -228,7 +228,7 @@ export const stimuli = pgTable(
     dialogueTranscript: jsonb('dialogue_transcript'),
     partNumber: integer('part_number').notNull().default(1),
     stimulusType: varchar('stimulus_type', { length: 16 }).notNull(),
-    title: varchar('title', { length: 255 }),
+    title: text('title'),
     contentText: text('content_text'),
     assetId: uuid('asset_id').references(() => assets.id, { onDelete: 'restrict' }),
     metadata: jsonb('metadata').notNull().default({}),
@@ -376,6 +376,7 @@ export const examAttempts = pgTable(
       .references(() => visitors.id, { onDelete: 'restrict' }),
     learnerId: uuid('learner_id').references(() => learners.id, { onDelete: 'restrict' }),
     mode: varchar('mode', { length: 16 }).notNull().default('exam'),
+    sectionFilter: varchar('section_filter', { length: 16 }).notNull().default('all'),
     status: varchar('status', { length: 32 }).notNull().default('in_progress'),
     startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
@@ -384,6 +385,7 @@ export const examAttempts = pgTable(
   },
   (table) => [
     check('chk_exam_attempts_mode', sql`${table.mode} IN ('exam', 'practice')`),
+    check('chk_exam_attempts_section_filter', sql`${table.sectionFilter} IN ('all', 'lesen', 'hoeren')`),
     check('chk_exam_attempts_status', sql`${table.status} IN ('in_progress', 'submitted', 'graded')`),
     check(
       'chk_exam_attempts_submission_type',

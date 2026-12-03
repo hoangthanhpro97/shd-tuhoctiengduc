@@ -971,7 +971,8 @@
               "text": "Falsch"
             }
           ],
-          "taskType": "binary"
+          "taskType": "binary",
+          "publicExplanation": "Đáp án Falsch đúng theo khóa đáp án gốc của Modelltest 9 (Hören 1 Falsch)."
         },
         {
           "id": "OSD_B1_T9_H_Q02",
@@ -992,7 +993,8 @@
               "text": "Obst."
             }
           ],
-          "taskType": "multiple_choice"
+          "taskType": "multiple_choice",
+          "publicExplanation": "Đáp án c đúng theo khóa đáp án gốc của Modelltest 9 (Hören 2 c: Obst)."
         },
         {
           "id": "OSD_B1_T9_H_Q03",

@@ -3,7 +3,7 @@ import { discoverExamFixtureFiles, loadSeedFixtures } from '../src/seed/seed-pre
 
 describe('seed preflight', () => {
   it('discovers every canonical exam fixture', () => {
-    expect(discoverExamFixtureFiles()).toHaveLength(8);
+    expect(discoverExamFixtureFiles()).toHaveLength(31);
   });
 
   it('loads all fixtures with policy-aligned points and unique IDs', () => {
@@ -14,8 +14,8 @@ describe('seed preflight', () => {
     );
     const keyCount = fixtures.reduce((total, fixture) => total + fixture.serverPayload.keys.length, 0);
 
-    expect(fixtures).toHaveLength(8);
-    expect(questionCount).toBe(298);
-    expect(keyCount).toBe(298);
+    expect(fixtures).toHaveLength(31);
+    expect(questionCount).toBe(1678);
+    expect(keyCount).toBe(1678);
   });
 });

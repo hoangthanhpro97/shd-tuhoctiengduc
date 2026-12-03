@@ -6,7 +6,7 @@ import { AcademicBookCover } from '../../../components/common/AcademicBookCover'
 import { LessonThumbnail } from '../../../components/common/LessonThumbnail';
 
 const recentLessons = [
-  { title: 'ÖSD B1 · Modelltest 01', type: 'Đề mô phỏng', progress: 42, href: '/lam-bai/local-osd-b1-mock-01-exam-lesen-1794838978263-eeef8e?auth=1', tone: 'book' as const },
+  { title: 'ÖSD B1 · Modelltest 01', type: 'Đề mô phỏng', progress: 42, href: '/de-thi/osd-b1-mock-01', tone: 'book' as const },
   { title: 'Kurze Alltagsansagen', type: 'Hören · B1', progress: 68, href: '/luyen-nghe/osd-b1-mock-01-hoeren-1', tone: 'audio' as const },
   { title: 'Am Arbeitsplatz', type: 'Diktat · A2', progress: 25, href: '/chep-chinh-ta/diktat-a2-am-arbeitsplatz', tone: 'dictation' as const },
 ];

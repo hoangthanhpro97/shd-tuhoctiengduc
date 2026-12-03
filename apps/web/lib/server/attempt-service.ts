@@ -2,10 +2,17 @@ import 'server-only';
 import { AttemptModeSchema, AttemptStatePayloadSchema, AttemptStartResponseSchema, SaveAnswerPayloadSchema, type AttemptMode } from '@shd/contracts';
 import { getAppPool } from './db';
 
-export async function startAttempt(tokenHash: string, versionId: string, mode: AttemptMode = 'exam') {
+export type AttemptSectionFilter = 'lesen' | 'hoeren' | 'all';
+
+export async function startAttempt(
+  tokenHash: string,
+  versionId: string,
+  mode: AttemptMode = 'exam',
+  sectionFilter: AttemptSectionFilter = 'all',
+) {
   const result = await getAppPool().query<{ start_attempt: string }>(
-    `SELECT start_attempt($1, $2, $3) AS start_attempt`,
-    [tokenHash, versionId, AttemptModeSchema.parse(mode)],
+    `SELECT start_attempt($1, $2, $3, $4) AS start_attempt`,
+    [tokenHash, versionId, AttemptModeSchema.parse(mode), sectionFilter],
   );
   const attemptId = result.rows[0]?.start_attempt;
   if (!attemptId) throw new Error('Attempt could not be created');

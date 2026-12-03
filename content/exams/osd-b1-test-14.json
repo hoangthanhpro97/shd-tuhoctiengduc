@@ -931,7 +931,8 @@
               "text": "Falsch"
             }
           ],
-          "taskType": "binary"
+          "taskType": "binary",
+          "publicExplanation": "Đáp án Falsch đúng theo khóa đáp án gốc của Modelltest 14 (Hören 1 Falsch)."
         },
         {
           "id": "OSD_B1_T14_H_Q02",
@@ -952,7 +953,8 @@
               "text": "Option c"
             }
           ],
-          "taskType": "multiple_choice"
+          "taskType": "multiple_choice",
+          "publicExplanation": "Đáp án a đúng theo khóa đáp án gốc của Modelltest 14 (Hören 2 a)."
         },
         {
           "id": "OSD_B1_T14_H_Q03",
