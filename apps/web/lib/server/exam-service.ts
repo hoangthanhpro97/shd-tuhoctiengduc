@@ -1,6 +1,6 @@
 import 'server-only';
-import { ExamPublicPayloadSchema } from '@shd/contracts';
-import { getExamBySlug } from './exam-content-loader';
+import { ExamPublicPayloadSchema, type ExamPublicPayload } from '@shd/contracts';
+import { getExamBySlug, type PublicExamSummary } from './exam-content-loader';
 import { getAppPool } from './db';
 import { examSlugCandidates } from '../../data/exam-book-sets';
 
@@ -15,17 +15,74 @@ type ExamRow = {
   total_duration_minutes: number;
   pass_percentage: number;
   scoring_policy: Record<string, unknown>;
+  source?: string | null;
   sections: unknown;
+};
+
+type ExamCatalogRow = {
+  exam_code: string;
+  slug: string;
+  title: string;
+  provider_format: string;
+  cefr_level: ExamPublicPayload['examMetadata']['cefrLevel'];
+  duration_minutes: number;
+  pass_percentage: number;
+  source: string | null;
+  section_count: number;
+  question_count: number;
 };
 
 const syntheticExamPattern = /synthetic|demo/i;
 
-function isPublicExamRow(row: Pick<ExamRow, 'slug' | 'title' | 'provider_format'>) {
+function isPublicExamRow(row: Pick<ExamRow, 'slug' | 'title' | 'provider_format' | 'source'>) {
   const searchable = `${row.slug} ${row.title} ${row.provider_format}`
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/gu, '')
     .toLowerCase();
-  return (searchable.includes('osd') || searchable.includes('oesd') || searchable.includes('goethe')) && !syntheticExamPattern.test(searchable);
+  const supportedProvider =
+    searchable.includes('osd') ||
+    searchable.includes('oesd') ||
+    searchable.includes('goethe') ||
+    searchable.includes('telc') ||
+    row.source === 'cms_admin';
+  return supportedProvider && !syntheticExamPattern.test(searchable);
+}
+
+export async function listPublishedExamsFromDatabase(): Promise<PublicExamSummary[]> {
+  try {
+    const result = await getAppPool().query<ExamCatalogRow>(
+      `SELECT
+         e.code AS exam_code,
+         e.slug,
+         e.title,
+         e.provider_format,
+         l.code AS cefr_level,
+         ROUND(e.time_limit_seconds / 60.0)::int AS duration_minutes,
+         e.passing_percentage::float AS pass_percentage,
+         e.benchmark_scale_config ->> 'source' AS source,
+         COALESCE((SELECT count(*)::int FROM sections s WHERE s.version_id = ev.id), 0) AS section_count,
+         COALESCE((SELECT count(*)::int FROM questions q WHERE q.version_id = ev.id), 0) AS question_count
+       FROM exams e
+       JOIN levels l ON l.id = e.level_id
+       JOIN exam_versions ev ON ev.exam_id = e.id AND ev.status = 'published'
+       WHERE e.is_active = true`,
+    );
+
+    return result.rows.filter(isPublicExamRow).map((row) => ({
+      examId: row.exam_code,
+      slug: row.slug,
+      title: row.title,
+      providerFormat: row.provider_format,
+      cefrLevel: row.cefr_level,
+      durationMinutes: Number(row.duration_minutes) || 60,
+      passPercentage: Number(row.pass_percentage) || 60,
+      questionCount: Number(row.question_count) || 0,
+      sectionCount: Number(row.section_count) || 0,
+    }));
+  } catch (error) {
+    console.warn('Unable to query published exam catalog from DB, falling back to static JSON:', error instanceof Error ? error.message : error);
+    return [];
+  }
 }
 
 export async function getPublicExamBySlug(slug: string) {
@@ -43,6 +100,7 @@ export async function getPublicExamBySlug(slug: string) {
        ROUND(e.time_limit_seconds / 60.0)::int AS total_duration_minutes,
        e.passing_percentage::float AS pass_percentage,
        e.benchmark_scale_config -> 'scoringPolicy' AS scoring_policy,
+       e.benchmark_scale_config ->> 'source' AS source,
        COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
          'sectionId', s.source_section_id,
          'skill', sk.code,
@@ -56,7 +114,8 @@ export async function getPublicExamBySlug(slug: string) {
            'audioUrl', a.storage_path,
            'dialogueTranscript', st.dialogue_transcript,
            'audioIncludesRepetition', st.metadata -> 'audioIncludesRepetition',
-           'tableMatrix', st.metadata -> 'tableMatrix'
+           'tableMatrix', st.metadata -> 'tableMatrix',
+           'annotations', st.metadata -> 'annotations'
          )) END,
          'tableMatrix', CASE WHEN st.id IS NULL THEN NULL ELSE st.metadata -> 'tableMatrix' END,
          'questions', (
@@ -99,6 +158,8 @@ export async function getPublicExamBySlug(slug: string) {
       if (!row) return getExamBySlug(slug);
      if (!isPublicExamRow(row)) return null;
     const scoringPolicy = row.scoring_policy ?? {};
+    const lesenMaxPoints = Number(scoringPolicy.lesenMaxPoints ?? 0);
+    const hoerenMaxPoints = Number(scoringPolicy.hoerenMaxPoints ?? 0);
     return ExamPublicPayloadSchema.parse({
     examMetadata: {
       examId: row.exam_code,
@@ -110,8 +171,8 @@ export async function getPublicExamBySlug(slug: string) {
       totalDurationMinutes: row.total_duration_minutes,
       passPercentage: row.pass_percentage,
       scoringPolicy: {
-        lesenMaxPoints: Number(scoringPolicy.lesenMaxPoints ?? 0),
-        hoerenMaxPoints: Number(scoringPolicy.hoerenMaxPoints ?? 0),
+        lesenMaxPoints: lesenMaxPoints > 0 ? lesenMaxPoints : 1,
+        hoerenMaxPoints: hoerenMaxPoints > 0 ? hoerenMaxPoints : 1,
         minPassingScorePerSkill: Number(scoringPolicy.minPassingScorePerSkill ?? 0),
       },
     },

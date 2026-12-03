@@ -65,8 +65,36 @@ function ComingSoonCard({ level }: { level: 'A1' | 'A2' }) {
   );
 }
 
+function StandaloneOsdExamCard({ exam }: { exam: PublicExamSummary }) {
+  return (
+    <Link href={`/de-thi/${exam.slug}`} className="group block min-w-0">
+      <ExamBookCover
+        className="rounded-2xl"
+        level={exam.cefrLevel === 'C1' ? 'B2' : exam.cefrLevel}
+        provider="osd"
+        simulationNumber={testNumber(exam.slug)}
+        stageClassName={exam.cefrLevel === 'B2' ? 'bg-rose-100/75' : 'bg-sky-100/80'}
+        title={exam.title}
+      />
+      <div className="mt-3 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="line-clamp-2 text-sm font-extrabold text-slate-900 transition-colors group-hover:text-[#da2527]">{exam.title}</h4>
+          <p className="mt-0.5 text-xs text-slate-500">{exam.questionCount} câu · {exam.durationMinutes} phút</p>
+        </div>
+        <span className="shrink-0 pt-0.5 text-xs font-bold text-[#da2527]">Làm bài <span aria-hidden="true">→</span></span>
+      </div>
+    </Link>
+  );
+}
+
 export function OsdAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: PublicExamSummary[] }) {
   const { user } = useAuth();
+  const matchedOsdSlugs = useMemo(
+    () => new Set(examBookSets.flatMap((set) => set.examSlugs.map(sourceExamSlug))),
+    [],
+  );
+  const extraB1 = useMemo(() => b1.filter((exam) => !matchedOsdSlugs.has(exam.slug)), [b1, matchedOsdSlugs]);
+  const extraB2 = useMemo(() => b2.filter((exam) => !matchedOsdSlugs.has(exam.slug)), [b2, matchedOsdSlugs]);
   const recent = useMemo(() => {
     const bySlug = new Map([...b1, ...b2].map((exam) => [exam.slug, exam]));
     return recentSlugs.map((slug) => bySlug.get(slug)).filter((exam): exam is PublicExamSummary => Boolean(exam));
@@ -109,8 +137,8 @@ export function OsdAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Publi
 
       <section className="mx-auto max-w-6xl px-4">
         <h2 id="osd-catalog" className="mb-6 flex scroll-mt-24 items-center gap-3 border-b border-slate-200 pb-3 text-2xl font-extrabold text-slate-900"><span className="h-7 w-1.5 rounded-full bg-[#0284c7]" />Bài test từ ÖSD Zertifikat</h2>
-        <section id="b1" className="scroll-mt-24"><LevelHeading level="B1" title="ÖSD Zertifikat B1 (ZB1)" /><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{examBookSets.filter((set) => set.level === 'B1').map((bookSet) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={bookSet.examSlugs.map((slug) => b1.find((exam) => exam.slug === sourceExamSlug(slug))).filter((exam): exam is PublicExamSummary => Boolean(exam))} />)}</div></section>
-        <section id="b2" className="mt-10 scroll-mt-24"><LevelHeading level="B2" title="ÖSD Zertifikat B2 (ZB2)" /><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{examBookSets.filter((set) => set.level === 'B2').map((bookSet) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={bookSet.examSlugs.map((slug) => b2.find((exam) => exam.slug === sourceExamSlug(slug))).filter((exam): exam is PublicExamSummary => Boolean(exam))} />)}</div></section>
+        <section id="b1" className="scroll-mt-24"><LevelHeading level="B1" title="ÖSD Zertifikat B1 (ZB1)" /><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{examBookSets.filter((set) => set.level === 'B1').map((bookSet) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={bookSet.examSlugs.map((slug) => b1.find((exam) => exam.slug === sourceExamSlug(slug))).filter((exam): exam is PublicExamSummary => Boolean(exam))} />)}{extraB1.map((exam) => <StandaloneOsdExamCard key={exam.slug} exam={exam} />)}</div></section>
+        <section id="b2" className="mt-10 scroll-mt-24"><LevelHeading level="B2" title="ÖSD Zertifikat B2 (ZB2)" /><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{examBookSets.filter((set) => set.level === 'B2').map((bookSet) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={bookSet.examSlugs.map((slug) => b2.find((exam) => exam.slug === sourceExamSlug(slug))).filter((exam): exam is PublicExamSummary => Boolean(exam))} />)}{extraB2.map((exam) => <StandaloneOsdExamCard key={exam.slug} exam={exam} />)}</div></section>
         <section id="a1" className="mt-10 scroll-mt-24"><LevelHeading level="A1" title="ÖSD Zertifikat A1 (ZA1)" comingSoon /><ComingSoonCard level="A1" /></section>
         <section id="a2" className="mt-10 mb-16 scroll-mt-24"><LevelHeading level="A2" title="ÖSD Zertifikat A2 (ZA2)" comingSoon /><ComingSoonCard level="A2" /></section>
       </section>

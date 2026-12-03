@@ -74,13 +74,21 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
     }
     window.open(`/de-thi/${bookSet?.slug ?? requestedSlug}/de-va-dap-an?skill=lesen&print=1`, '_blank', 'noopener,noreferrer');
   };
-  const provider = bookSet?.provider ?? (exam.examMetadata.providerFormat.toLowerCase().includes('goethe') ? 'goethe' : 'osd');
+  const lowerProvider = exam.examMetadata.providerFormat.toLowerCase();
+  const provider: 'osd' | 'goethe' | 'telc' = bookSet?.provider ?? (lowerProvider.includes('goethe') ? 'goethe' : lowerProvider.includes('telc') ? 'telc' : 'osd');
   const isGoethe = provider === 'goethe';
-  const setsToShow = relatedBookSets?.length ? relatedBookSets : (isGoethe ? (bookSet ? [bookSet] : []) : examBookSets);
+  const isTelc = provider === 'telc';
+  const setsToShow = relatedBookSets?.length ? relatedBookSets : (isGoethe ? (bookSet ? [bookSet] : []) : isTelc ? [] : examBookSets);
   const testCount = tests.length || bookSet?.examSlugs.length || 1;
+  const providerTitle = isGoethe ? 'Goethe-Zertifikat' : isTelc ? 'telc Deutsch' : 'ÖSD Zertifikat';
+  const providerHref = isGoethe ? '/de-thi/goethe' : isTelc ? '/de-thi/telc' : '/de-thi/osd';
+  const providerBreadCrumb = isGoethe ? 'Goethe Online-Test' : isTelc ? 'telc Online-Test' : 'ÖSD Online-Test';
+  const providerBadgeColor = isGoethe ? 'text-[#16a34a]' : isTelc ? 'text-[#da2527]' : 'text-[#0284c7]';
   const academicDescription = isGoethe
     ? `${title} với ${testCount} đề thi Goethe Lesen & Hören được thiết kế chuẩn định dạng Viện Goethe dưới dạng bài thi thử Online-Test kèm Answer Key, giải thích chi tiết bằng phương pháp độc quyền SHD Kontext-Methode, danh sách từ vựng trọng tâm (Wortschatz) và Free PDF Download.`
-    : `${title} với ${testCount} đề thi ÖSD Lesen & Hören được thiết kế chuẩn định dạng Viện Khảo thí ÖSD Áo dưới dạng bài thi thử Online-Test kèm Answer Key, giải thích chi tiết bằng phương pháp độc quyền SHD Kontext-Methode, danh sách từ vựng trọng tâm (Wortschatz) và Free PDF Download.`;
+    : isTelc
+      ? `${title} với ${testCount} đề thi telc Deutsch Lesen & Hören được thiết kế chuẩn định dạng telc gGmbH dưới dạng bài thi thử Online-Test kèm Answer Key và giải thích chi tiết.`
+      : `${title} với ${testCount} đề thi ÖSD Lesen & Hören được thiết kế chuẩn định dạng Viện Khảo thí ÖSD Áo dưới dạng bài thi thử Online-Test kèm Answer Key, giải thích chi tiết bằng phương pháp độc quyền SHD Kontext-Methode, danh sách từ vựng trọng tâm (Wortschatz) và Free PDF Download.`;
 
   return (
     <main className="min-h-screen overflow-x-clip bg-gradient-to-b from-[#fde8e8]/70 via-[#fef2f2]/45 to-white pb-16">
@@ -90,7 +98,7 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
           <span aria-hidden="true">&gt;</span>
           <Link href="/de-thi" className="hover:text-[#da2527]">ÖSD &amp; Goethe Online-Test</Link>
           <span aria-hidden="true">&gt;</span>
-          <Link href={isGoethe ? '/de-thi/goethe' : '/de-thi/osd'} className="hover:text-[#da2527]">{isGoethe ? 'Goethe Online-Test' : 'ÖSD Online-Test'}</Link>
+          <Link href={providerHref} className="hover:text-[#da2527]">{providerBreadCrumb}</Link>
           <span aria-hidden="true">&gt;</span>
           <span className="min-w-0 truncate font-bold text-slate-900" aria-current="page">{title}</span>
         </nav>
@@ -113,7 +121,7 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
                 </div>
               </div>
               <div className="min-w-0">
-                <p className={`text-[11px] font-extrabold uppercase tracking-[0.16em] ${isGoethe ? 'text-[#16a34a]' : 'text-[#0284c7]'}`}>{isGoethe ? 'Goethe-Zertifikat' : 'ÖSD Zertifikat'} {exam.examMetadata.cefrLevel}</p>
+                <p className={`text-[11px] font-extrabold uppercase tracking-[0.16em] ${providerBadgeColor}`}>{providerTitle} {exam.examMetadata.cefrLevel}</p>
                 <h1 className="mt-1 text-2xl font-black leading-tight tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
                 <p className="mt-3 text-xs font-bold leading-relaxed text-slate-600 sm:text-sm">{testCount} bài test · 2 kỹ năng Lesen &amp; Hören · {exam.examMetadata.passPercentage}% đạt</p>
                 <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -149,12 +157,14 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
           </aside>
         </div>
       </div>
-      <section className="mx-auto mt-14 mb-16 max-w-6xl px-4" aria-labelledby="related-books-title">
-        <h2 id="related-books-title" className="mb-6 text-xl font-extrabold text-slate-900 sm:text-2xl">Sách cùng bộ {isGoethe ? 'Goethe-Zertifikat' : 'ÖSD Zertifikat'}</h2>
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {setsToShow.map((set) => <RelatedBookCard key={set.slug} bookSet={set} />)}
-        </div>
-      </section>
+      {setsToShow.length > 0 && (
+        <section className="mx-auto mt-14 mb-16 max-w-6xl px-4" aria-labelledby="related-books-title">
+          <h2 id="related-books-title" className="mb-6 text-xl font-extrabold text-slate-900 sm:text-2xl">Sách cùng bộ {providerTitle}</h2>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {setsToShow.map((set) => <RelatedBookCard key={set.slug} bookSet={set} />)}
+          </div>
+        </section>
+      )}
       {authOpen && <AuthModal message={pdfMessage ? 'Đăng ký miễn phí để tải trọn bộ đề PDF & danh sách từ vựng' : undefined} onClose={() => { setAuthOpen(false); setPdfMessage(false); }} />}
     </main>
   );

@@ -377,7 +377,13 @@ function parseFixtureForPublish(rawPayload: Record<string, unknown>): ParsedExam
     let lesenPts = 0;
     let hoerenPts = 0;
     for (const s of sections) {
-      const qs = Array.isArray(s.questions) ? (s.questions as Array<Record<string, unknown>>) : [];
+      const qs = Array.isArray(s.parts)
+        ? (s.parts as Array<Record<string, unknown>>).flatMap((p) =>
+            Array.isArray(p.questions) ? (p.questions as Array<Record<string, unknown>>) : [],
+          )
+        : Array.isArray(s.questions)
+          ? (s.questions as Array<Record<string, unknown>>)
+          : [];
       for (const q of qs) {
         const pts = keyMap.get(String(q.id)) ?? 0;
         if (s.skill === 'Lesen') lesenPts += pts;
@@ -470,15 +476,22 @@ export async function publishAdminExamDraft(
     const policy = metadata.scoringPolicy;
     const contentHash = createHash('sha256').update(JSON.stringify(rawDraft.payload)).digest('hex');
 
-    const slugConflict = await client.query<{ id: string }>(
-      `SELECT id FROM exams WHERE slug = $1 AND code <> $2`,
-      [rawDraft.slug, rawDraft.exam_code],
+    const slugMatchRes = await client.query<{ id: string; code: string; slug: string }>(
+      `SELECT id, code, slug FROM exams WHERE slug = $1`,
+      [rawDraft.slug],
     );
-    if (slugConflict.rows.length > 0) {
+    const codeMatchRes = await client.query<{ id: string; code: string; slug: string }>(
+      `SELECT id, code, slug FROM exams WHERE code = $1`,
+      [rawDraft.exam_code],
+    );
+    const slugMatch = slugMatchRes.rows[0] ?? null;
+    const codeMatch = codeMatchRes.rows[0] ?? null;
+
+    if (slugMatch && codeMatch && slugMatch.id !== codeMatch.id) {
       throw new CmsDraftError(
         409,
         'SLUG_CONFLICT',
-        `Slug '${rawDraft.slug}' đã thuộc về một đề thi khác trên Neon DB.`,
+        `Slug '${rawDraft.slug}' và mã đề '${rawDraft.exam_code}' đang trỏ tới 2 đề thi khác nhau trên Neon DB.`,
       );
     }
 
@@ -503,50 +516,79 @@ export async function publishAdminExamDraft(
       [rawDraft.cefr_level, `CEFR ${rawDraft.cefr_level}`, rankOrder],
     );
 
-    const exam = await queryOne<{ id: string }>(
-      client,
-      `INSERT INTO exams (
-         standard_id, level_id, code, slug, provider_format, title, description,
-         time_limit_seconds, passing_percentage, benchmark_scale_config,
-         audio_pause_allowed, audio_max_plays, public_explanation_count, is_active
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, false, 2, 2, true)
-       ON CONFLICT (code) DO UPDATE SET
-         standard_id = EXCLUDED.standard_id,
-         level_id = EXCLUDED.level_id,
-         slug = EXCLUDED.slug,
-         provider_format = EXCLUDED.provider_format,
-         title = EXCLUDED.title,
-         description = EXCLUDED.description,
-         time_limit_seconds = EXCLUDED.time_limit_seconds,
-         passing_percentage = EXCLUDED.passing_percentage,
-         benchmark_scale_config = EXCLUDED.benchmark_scale_config,
-         is_active = true
-       RETURNING id`,
-      [
-        standard.id,
-        level.id,
-        rawDraft.exam_code,
-        rawDraft.slug,
-        metadata.providerFormat,
-        rawDraft.title,
-        metadata.disclaimer,
-        metadata.totalDurationMinutes * 60,
-        metadata.passPercentage,
-        JSON.stringify({
-          cefrLevel: rawDraft.cefr_level,
-          providerFormat: metadata.providerFormat,
-          slug: rawDraft.slug,
-          scoringPolicy: { ...policy, passPercentage: metadata.passPercentage },
-          source: 'cms_admin',
-          draftId: rawDraft.id,
-        }),
-      ],
-    );
+    const existingExamId =
+      rawDraft.published_exam_id ?? slugMatch?.id ?? codeMatch?.id ?? null;
+    const benchmarkConfig = JSON.stringify({
+      cefrLevel: rawDraft.cefr_level,
+      providerFormat: metadata.providerFormat,
+      slug: rawDraft.slug,
+      scoringPolicy: { ...policy, passPercentage: metadata.passPercentage },
+      source: 'cms_admin',
+      draftId: rawDraft.id,
+    });
 
-    await client.query(
-      `UPDATE exam_versions SET status = 'archived' WHERE exam_id = $1 AND status = 'published'`,
+    const exam = existingExamId
+      ? await queryOne<{ id: string }>(
+          client,
+          `UPDATE exams
+              SET standard_id = $2,
+                  level_id = $3,
+                  code = $4,
+                  slug = $5,
+                  provider_format = $6,
+                  title = $7,
+                  description = $8,
+                  time_limit_seconds = $9,
+                  passing_percentage = $10,
+                  benchmark_scale_config = $11::jsonb,
+                  is_active = true
+            WHERE id = $1
+            RETURNING id`,
+          [
+            existingExamId,
+            standard.id,
+            level.id,
+            rawDraft.exam_code,
+            rawDraft.slug,
+            metadata.providerFormat,
+            rawDraft.title,
+            metadata.disclaimer,
+            metadata.totalDurationMinutes * 60,
+            metadata.passPercentage,
+            benchmarkConfig,
+          ],
+        )
+      : await queryOne<{ id: string }>(
+          client,
+          `INSERT INTO exams (
+             standard_id, level_id, code, slug, provider_format, title, description,
+             time_limit_seconds, passing_percentage, benchmark_scale_config,
+             audio_pause_allowed, audio_max_plays, public_explanation_count, is_active
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, false, 2, 2, true)
+           RETURNING id`,
+          [
+            standard.id,
+            level.id,
+            rawDraft.exam_code,
+            rawDraft.slug,
+            metadata.providerFormat,
+            rawDraft.title,
+            metadata.disclaimer,
+            metadata.totalDurationMinutes * 60,
+            metadata.passPercentage,
+            benchmarkConfig,
+          ],
+        );
+
+    const archivedRes = await client.query<{ id: string; version_number: number }>(
+      `UPDATE exam_versions
+          SET status = 'archived'
+        WHERE exam_id = $1 AND status = 'published'
+        RETURNING id, version_number`,
       [exam.id],
     );
+    const previousVersionIds = archivedRes.rows.map((r) => r.id);
+    const previousVersions = archivedRes.rows.map((r) => r.version_number);
     const maxVersionRow = await queryOne<{ next_ver: number }>(
       client,
       `SELECT COALESCE(MAX(version_number), 0)::int + 1 AS next_ver FROM exam_versions WHERE exam_id = $1`,
@@ -616,6 +658,9 @@ export async function publishAdminExamDraft(
             ? { audioIncludesRepetition: section.stimulus.audioIncludesRepetition }
             : {}),
           ...(effectiveTableMatrix !== undefined ? { tableMatrix: effectiveTableMatrix } : {}),
+          ...(section.stimulus?.annotations !== undefined
+            ? { annotations: section.stimulus.annotations }
+            : {}),
         };
         stimulusId = (
           await queryOne<{ id: string }>(
@@ -757,7 +802,15 @@ export async function publishAdminExamDraft(
         actor.email,
         actor.role,
         id,
-        JSON.stringify({ examId: exam.id, versionId: version.id, slug: rawDraft.slug }),
+        JSON.stringify({
+          examId: exam.id,
+          versionId: version.id,
+          newVersionNumber: maxVersionRow.next_ver,
+          previousVersionIds,
+          previousVersions,
+          archivedCount: previousVersionIds.length,
+          slug: rawDraft.slug,
+        }),
       ],
     );
 

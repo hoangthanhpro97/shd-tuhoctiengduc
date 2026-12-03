@@ -57,8 +57,7 @@ function GoetheB2PreviewCard() {
 export function GoetheAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: PublicExamSummary[] }) {
   const [authOpen, setAuthOpen] = useState(false);
   const b1BookSets = buildGoetheBookSets(b1);
-  const b2BookSets = buildGoetheBookSets(b2);
-  const recent = [...b1].slice(0, 6);
+  const recent = [...b1, ...b2].slice(0, 6);
 
   return (
     <main className="bg-white">
@@ -88,7 +87,7 @@ export function GoetheAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Pu
       <nav className="mx-auto mt-12 mb-7 flex max-w-6xl flex-wrap items-center gap-2.5 px-4" aria-label="Phân loại cấp độ Goethe">
         <Link href="#goethe-exam-catalog" className="rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white">Tất cả cấp độ</Link>
         <Link href="#b1" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#16a34a] hover:text-[#16a34a]">Goethe B1 ({b1.length})</Link>
-        <Link href="#b2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#16a34a] hover:text-[#16a34a]">Goethe B2 · Sắp ra mắt</Link>
+        <Link href="#b2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#16a34a] hover:text-[#16a34a]">{b2.length ? `Goethe B2 (${b2.length})` : 'Goethe B2 · Sắp ra mắt'}</Link>
       </nav>
 
       <section className="mx-auto max-w-6xl px-4 pb-16">
@@ -109,15 +108,27 @@ export function GoetheAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Pu
           </div>
         </section>
         <section id="b2" className="mt-10 scroll-mt-24">
-          <LevelHeading level="B2" title="Goethe-Zertifikat B2" comingSoon={!b2BookSets.length} />
-          {b2BookSets.length > 0 ? (
+          <LevelHeading level="B2" title="Goethe-Zertifikat B2" comingSoon={b2.length === 0} />
+          {b2.length > 0 ? (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {b2BookSets.map((bookSet) => (
-                <ExamBookSetCard
-                  key={bookSet.slug}
-                  bookSet={bookSet}
-                  exams={bookSet.examSlugs.map((slug) => b2.find((exam) => exam.slug === slug)).filter((exam): exam is PublicExamSummary => Boolean(exam))}
-                />
+              {b2.map((exam) => (
+                <Link key={exam.slug} href={`/de-thi/${exam.slug}`} className="group block min-w-0">
+                  <ExamBookCover
+                    className="rounded-2xl"
+                    level="B2"
+                    provider="goethe"
+                    simulationNumber={testNumber(exam.slug)}
+                    stageClassName="bg-emerald-100/80"
+                    title={exam.title}
+                  />
+                  <div className="mt-3 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="line-clamp-2 text-sm font-extrabold text-slate-900 transition-colors group-hover:text-[#da2527]">{exam.title}</h4>
+                      <p className="mt-0.5 text-xs text-slate-500">{exam.questionCount} câu · {exam.durationMinutes} phút</p>
+                    </div>
+                    <span className="shrink-0 pt-0.5 text-xs font-bold text-[#da2527]">Làm bài <span aria-hidden="true">→</span></span>
+                  </div>
+                </Link>
               ))}
             </div>
           ) : (

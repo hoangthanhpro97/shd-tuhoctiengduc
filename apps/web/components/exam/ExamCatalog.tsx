@@ -21,7 +21,7 @@ export type PublicExamListItem = {
   passPercentage: number;
   questionCount: number;
   sectionCount: number;
-  provider: 'osd' | 'goethe';
+  provider: 'osd' | 'goethe' | 'telc';
 };
 
 type PreviewProvider = 'goethe' | 'telc';
@@ -40,10 +40,47 @@ function testNumber(slug: string) {
   return (slug.match(/(?:-|_)(\d+)$/)?.[1] ?? '01').padStart(2, '0');
 }
 
+function isStandardCatalogSlug(slug: string) {
+  return /^(?:osd-b[12]-(?:test|mock)|b2-osd-mock|goethe-b[12]-test)-\d+$/i.test(slug);
+}
+
 function displayTitle(exam: PublicExamListItem) {
-  return exam.provider === 'goethe'
-    ? `Goethe ${exam.cefrLevel} · Modellsatz ${testNumber(exam.slug)}`
-    : `ÖSD ${exam.cefrLevel} · Modelltest ${testNumber(exam.slug)}`;
+  if (!isStandardCatalogSlug(exam.slug)) {
+    return exam.title;
+  }
+  if (exam.provider === 'goethe') return `Goethe ${exam.cefrLevel} · Modellsatz ${testNumber(exam.slug)}`;
+  if (exam.provider === 'telc') return `telc ${exam.cefrLevel} · Modelltest ${testNumber(exam.slug)}`;
+  return `ÖSD ${exam.cefrLevel} · Modelltest ${testNumber(exam.slug)}`;
+}
+
+function StandaloneExamCard({ exam }: { exam: PublicExamListItem }) {
+  const stageClassName =
+    exam.provider === 'goethe'
+      ? 'bg-emerald-100/80'
+      : exam.provider === 'telc'
+        ? 'bg-amber-100/80'
+        : exam.cefrLevel === 'B2'
+          ? 'bg-rose-100/75'
+          : 'bg-sky-100/80';
+  return (
+    <Link href={`/de-thi/${exam.slug}`} className="group block min-w-0">
+      <ExamBookCover
+        className="rounded-2xl"
+        level={exam.cefrLevel === 'C1' ? 'B2' : exam.cefrLevel}
+        provider={exam.provider}
+        simulationNumber={testNumber(exam.slug)}
+        stageClassName={stageClassName}
+        title={exam.title}
+      />
+      <div className="mt-3 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="line-clamp-2 text-sm font-extrabold text-slate-900 transition-colors group-hover:text-[#da2527]">{exam.title}</h4>
+          <p className="mt-0.5 text-xs text-slate-500">{exam.questionCount} câu · {exam.durationMinutes} phút</p>
+        </div>
+        <span className="shrink-0 pt-0.5 text-xs font-bold text-[#da2527]">Làm bài <span aria-hidden="true">→</span></span>
+      </div>
+    </Link>
+  );
 }
 
 function DolFeature({
@@ -142,12 +179,17 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
   const sorted = [...filteredExams].sort((a, b) => levelOrder[a.cefrLevel] - levelOrder[b.cefrLevel] || Number(testNumber(a.slug)) - Number(testNumber(b.slug)));
   const osdExams = sorted.filter((exam) => exam.provider === 'osd');
   const goetheExams = sorted.filter((exam) => exam.provider === 'goethe');
+  const telcExams = sorted.filter((exam) => exam.provider === 'telc');
   const b1 = osdExams.filter((exam) => exam.cefrLevel === 'B1');
   const b2 = osdExams.filter((exam) => exam.cefrLevel === 'B2');
   const goetheB1 = goetheExams.filter((exam) => exam.cefrLevel === 'B1');
+  const goetheB2 = goetheExams.filter((exam) => exam.cefrLevel === 'B2');
   const goetheB1Sets = buildGoetheBookSets(goetheB1);
   const examsBySlug = new Map(sorted.map((exam) => [exam.slug, exam]));
   const recentExams = recentExamSlugs.map((slug) => examsBySlug.get(slug)).filter((exam): exam is PublicExamListItem => Boolean(exam));
+  const matchedOsdSlugs = new Set(examBookSets.flatMap((set) => set.examSlugs.map(sourceExamSlug)));
+  const extraOsdB1 = b1.filter((exam) => !matchedOsdSlugs.has(exam.slug));
+  const extraOsdB2 = b2.filter((exam) => !matchedOsdSlugs.has(exam.slug));
   const osdB1Cards = examBookSets
     .filter((set) => set.level === 'B1')
     .map((bookSet) => ({
@@ -254,8 +296,8 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
             <Link href="#osd" className="rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white">Tất cả ({sorted.length})</Link>
             <Link href="#osd-b1" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B1 ({b1.length})</Link>
             <Link href="#osd-b2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B2 ({b2.length})</Link>
-            <Link href="#goethe" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#16a34a] hover:text-[#16a34a]">{goetheB1.length ? `Goethe B1 (${goetheB1.length})` : 'Goethe · Sắp ra mắt'}</Link>
-            <Link href="#telc" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">telc · Sắp ra mắt</Link>
+            <Link href="#goethe" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#16a34a] hover:text-[#16a34a]">{goetheExams.length ? `Goethe (${goetheExams.length})` : 'Goethe · Sắp ra mắt'}</Link>
+            <Link href="#telc" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">{telcExams.length ? `telc (${telcExams.length})` : 'telc · Sắp ra mắt'}</Link>
           </nav>
           <SectionHeading
             title="Bài test từ ÖSD Zertifikat"
@@ -263,16 +305,22 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
             tone="osd"
             trailing={<Link className="group inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-colors hover:text-[#b81e20] sm:text-sm" href="/de-thi/osd"><span>Xem thêm</span><span className="transition-transform group-hover:translate-x-0.5">→</span></Link>}
           />
-          {osdB1Cards.length > 0 && (
+          {(osdB1Cards.length > 0 || extraOsdB1.length > 0) && (
             <div id="osd-b1" className="scroll-mt-24">
               <LevelHeading level="B1" title="ÖSD Zertifikat B1 (ZB1)" />
-              <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">{osdB1Cards.map(({ bookSet, matchedExams }) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={matchedExams} />)}</div>
+              <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+                {osdB1Cards.map(({ bookSet, matchedExams }) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={matchedExams} />)}
+                {extraOsdB1.map((exam) => <StandaloneExamCard key={exam.slug} exam={exam} />)}
+              </div>
             </div>
           )}
-          {osdB2Cards.length > 0 && (
+          {(osdB2Cards.length > 0 || extraOsdB2.length > 0) && (
             <div id="osd-b2" className="mt-8 scroll-mt-24">
               <LevelHeading level="B2" title="ÖSD Zertifikat B2 (ZB2)" />
-              <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">{osdB2Cards.map(({ bookSet, matchedExams }) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={matchedExams} />)}</div>
+              <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+                {osdB2Cards.map(({ bookSet, matchedExams }) => <ExamBookSetCard key={bookSet.slug} bookSet={bookSet} exams={matchedExams} />)}
+                {extraOsdB2.map((exam) => <StandaloneExamCard key={exam.slug} exam={exam} />)}
+              </div>
             </div>
           )}
         </section>
@@ -286,25 +334,36 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
             tone="goethe"
             trailing={goetheExams.length ? <Link className="group inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-colors hover:text-[#b81e20] sm:text-sm" href="/de-thi/goethe"><span>Xem thêm</span><span className="transition-transform group-hover:translate-x-0.5">→</span></Link> : undefined}
           />
-          {goetheB1Sets.length > 0 ? (
+          {goetheB1Sets.length > 0 || goetheB2.length > 0 ? (
             <>
-              <div id="goethe-b1" className="scroll-mt-24">
-                <LevelHeading level="B1" title="Goethe-Zertifikat B1 (Lesen & Hören)" badgeClassName="bg-[#16a34a]" />
-                <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
-                  {goetheB1Sets.map((bookSet) => (
-                    <ExamBookSetCard
-                      key={bookSet.slug}
-                      bookSet={bookSet}
-                      exams={bookSet.examSlugs.map((slug) => goetheB1.find((exam) => exam.slug === slug)).filter((exam): exam is PublicExamListItem => Boolean(exam))}
-                    />
-                  ))}
+              {goetheB1Sets.length > 0 && (
+                <div id="goethe-b1" className="scroll-mt-24">
+                  <LevelHeading level="B1" title="Goethe-Zertifikat B1 (Lesen & Hören)" badgeClassName="bg-[#16a34a]" />
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+                    {goetheB1Sets.map((bookSet) => (
+                      <ExamBookSetCard
+                        key={bookSet.slug}
+                        bookSet={bookSet}
+                        exams={bookSet.examSlugs.map((slug) => goetheB1.find((exam) => exam.slug === slug)).filter((exam): exam is PublicExamListItem => Boolean(exam))}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
-              {!normalizedQuery && (
+              )}
+              {goetheB2.length > 0 ? (
                 <div id="goethe-b2" className="mt-8 scroll-mt-24">
                   <LevelHeading level="B2" title="Goethe-Zertifikat B2" badgeClassName="bg-[#16a34a]" />
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2"><PreviewCard provider="goethe" level="B2" /></div>
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+                    {goetheB2.map((exam) => <StandaloneExamCard key={exam.slug} exam={exam} />)}
+                  </div>
                 </div>
+              ) : (
+                !normalizedQuery && (
+                  <div id="goethe-b2" className="mt-8 scroll-mt-24">
+                    <LevelHeading level="B2" title="Goethe-Zertifikat B2" badgeClassName="bg-[#16a34a]" />
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2"><PreviewCard provider="goethe" level="B2" /></div>
+                  </div>
+                )
               )}
             </>
           ) : (
@@ -313,10 +372,21 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
         </section>
       )}
 
-      {(!normalizedQuery || 'telc deutsch b1 b2'.includes(normalizedQuery)) && (
+      {(!normalizedQuery || telcExams.length > 0 || 'telc deutsch b1 b2'.includes(normalizedQuery)) && (
         <section id="telc" className="mx-auto mt-10 max-w-6xl scroll-mt-24 px-4">
-          <SectionHeading title="Bài test từ telc Deutsch" count="Sắp ra mắt" tone="telc" />
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2"><PreviewCard provider="telc" level="B1" /><PreviewCard provider="telc" level="B2" /></div>
+          <SectionHeading
+            title="Bài test từ telc Deutsch"
+            count={telcExams.length ? `${telcExams.length} đề chính thức` : 'Sắp ra mắt'}
+            tone="telc"
+            trailing={telcExams.length ? <Link className="group inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] transition-colors hover:text-[#b81e20] sm:text-sm" href="/de-thi/telc"><span>Xem thêm</span><span className="transition-transform group-hover:translate-x-0.5">→</span></Link> : undefined}
+          />
+          {telcExams.length > 0 ? (
+            <div className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+              {telcExams.map((exam) => <StandaloneExamCard key={exam.slug} exam={exam} />)}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2"><PreviewCard provider="telc" level="B1" /><PreviewCard provider="telc" level="B2" /></div>
+          )}
         </section>
       )}
 

@@ -77,11 +77,26 @@ export async function getAdminExamCatalog(): Promise<AdminExamCatalogSummary> {
        JOIN exam_versions ev ON ev.exam_id = e.id AND ev.status = 'published'
       WHERE e.is_active = true`,
   );
-  const seededSlugs = new Set(dbRes.rows.map((r) => r.slug));
+  const dbBySlug = new Map(dbRes.rows.map((r) => [r.slug, r]));
 
   const contentDir = await findContentDir();
   const items: AdminExamCatalogItem[] = [];
-  const loadedSlugs = new Set<string>();
+  const addedSlugs = new Set<string>();
+
+  for (const row of dbRes.rows) {
+    addedSlugs.add(row.slug);
+    items.push({
+      slug: row.slug,
+      title: row.title,
+      providerFormat: row.provider_format,
+      cefrLevel: row.cefr_level,
+      lesenCount: row.lesen_count,
+      hoerenCount: row.hoeren_count,
+      totalQuestions: row.lesen_count + row.hoeren_count,
+      durationMinutes: row.duration_minutes,
+      storageStatus: 'Seeded DB',
+    });
+  }
 
   if (contentDir) {
     const fileNames = (await readdir(contentDir))
@@ -101,20 +116,31 @@ export async function getAdminExamCatalog(): Promise<AdminExamCatalogSummary> {
           sections?: Array<{
             skill?: string;
             questions?: unknown[];
+            parts?: Array<{ questions?: unknown[] }>;
           }>;
         };
 
         const meta = raw.examMetadata;
         if (!meta?.slug || !meta.title) continue;
+        if (dbBySlug.has(meta.slug) || addedSlugs.has(meta.slug)) continue;
         const sections = Array.isArray(raw.sections) ? raw.sections : [];
+        const countSectionQuestions = (s: {
+          questions?: unknown[];
+          parts?: Array<{ questions?: unknown[] }>;
+        }) =>
+          Array.isArray(s.parts)
+            ? s.parts.reduce((acc, p) => acc + (Array.isArray(p.questions) ? p.questions.length : 0), 0)
+            : Array.isArray(s.questions)
+              ? s.questions.length
+              : 0;
         const lesenCount = sections
           .filter((s) => s.skill === 'Lesen')
-          .reduce((acc, s) => acc + (Array.isArray(s.questions) ? s.questions.length : 0), 0);
+          .reduce((acc, s) => acc + countSectionQuestions(s), 0);
         const hoerenCount = sections
           .filter((s) => s.skill === 'Hoeren')
-          .reduce((acc, s) => acc + (Array.isArray(s.questions) ? s.questions.length : 0), 0);
+          .reduce((acc, s) => acc + countSectionQuestions(s), 0);
 
-        loadedSlugs.add(meta.slug);
+        addedSlugs.add(meta.slug);
         items.push({
           slug: meta.slug,
           title: meta.title,
@@ -124,27 +150,12 @@ export async function getAdminExamCatalog(): Promise<AdminExamCatalogSummary> {
           hoerenCount,
           totalQuestions: lesenCount + hoerenCount,
           durationMinutes: Number(meta.totalDurationMinutes ?? 60),
-          storageStatus: seededSlugs.has(meta.slug) ? 'Seeded DB' : 'JSON Fallback',
+          storageStatus: 'JSON Fallback',
         });
       } catch {
         // Skip unreadable fixture JSON
       }
     }
-  }
-
-  for (const row of dbRes.rows) {
-    if (loadedSlugs.has(row.slug)) continue;
-    items.push({
-      slug: row.slug,
-      title: row.title,
-      providerFormat: row.provider_format,
-      cefrLevel: row.cefr_level,
-      lesenCount: row.lesen_count,
-      hoerenCount: row.hoeren_count,
-      totalQuestions: row.lesen_count + row.hoeren_count,
-      durationMinutes: row.duration_minutes,
-      storageStatus: 'Seeded DB',
-    });
   }
 
   items.sort(

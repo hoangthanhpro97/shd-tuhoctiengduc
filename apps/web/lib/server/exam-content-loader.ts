@@ -23,7 +23,7 @@ function searchableExamMetadata(exam: ExamPublicPayload) {
 
 export function isPublicExam(exam: ExamPublicPayload) {
   const searchable = searchableExamMetadata(exam);
-  return (searchable.includes('osd') || searchable.includes('oesd') || searchable.includes('goethe')) && !syntheticExamPattern.test(searchable);
+  return (searchable.includes('osd') || searchable.includes('oesd') || searchable.includes('goethe') || searchable.includes('telc')) && !syntheticExamPattern.test(searchable);
 }
 
 let cache: ExamPublicPayload[] | null = null;

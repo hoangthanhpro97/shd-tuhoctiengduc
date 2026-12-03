@@ -2,6 +2,14 @@ import { listPublicExams } from '../../../lib/server/catalog-service';
 import { ExamCatalog } from '../../../components/exam/ExamCatalog';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+function detectProviderKey(providerFormat: string): 'osd' | 'goethe' | 'telc' {
+  const lower = providerFormat.toLowerCase();
+  if (lower.includes('goethe')) return 'goethe';
+  if (lower.includes('telc')) return 'telc';
+  return 'osd';
+}
 
 export default async function ExamCatalogPage({
   searchParams,
@@ -18,7 +26,7 @@ export default async function ExamCatalogPage({
       initialQuery={rawQuery ?? ''}
       exams={exams.map((exam) => ({
         ...exam,
-        provider: exam.providerFormat.toLowerCase().includes('goethe') ? 'goethe' as const : 'osd' as const,
+        provider: detectProviderKey(exam.providerFormat),
       }))}
     />
   );

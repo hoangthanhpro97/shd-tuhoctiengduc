@@ -23,6 +23,7 @@ import type { AiCheckReport, ExamWorkflowStatus } from '../lib/exam-workflow';
 import type { AdminRole } from '../lib/roles';
 import type { AdminExamDraftRecord } from '../lib/server/exam-drafts-service';
 import type { AdminExamCatalogSummary } from '../lib/server/exams-catalog-service';
+import { ImportJsonModal } from './editor/ImportJsonModal';
 
 const WORKFLOW_BADGE: Record<
   ExamWorkflowStatus,
@@ -63,6 +64,7 @@ export function ExamsCatalogClient({
   const [activeTab, setActiveTab] = useState<'drafts' | 'catalog'>('drafts');
   const [drafts, setDrafts] = useState<AdminExamDraftRecord[]>(initialDrafts);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [expandedReportId, setExpandedReportId] = useState<string | null>(
     initialDrafts[0]?.id ?? null,
   );
@@ -238,13 +240,24 @@ export function ExamsCatalogClient({
           </p>
         </div>
 
-        <Link
-          href="/exams/new"
-          className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#b91c1c]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>+ Tạo đề thi mới</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition-colors hover:border-[#da2527] hover:text-[#da2527]"
+          >
+            <FileJson className="h-4 w-4 text-[#da2527]" />
+            <span>Nhập từ tệp JSON</span>
+          </button>
+
+          <Link
+            href="/exams/new"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#b91c1c]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>+ Tạo đề thi mới</span>
+          </Link>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -367,7 +380,9 @@ export function ExamsCatalogClient({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                       >
                         <FileEdit className="h-3.5 w-3.5" />
-                        <span>Chỉnh sửa</span>
+                        <span>
+                          {draft.workflowStatus === 'published' ? 'Sửa / Cập nhật v+' : 'Chỉnh sửa'}
+                        </span>
                       </Link>
 
                       <button
@@ -590,6 +605,15 @@ export function ExamsCatalogClient({
           </section>
         </>
       )}
+      {canPublish && activeTab === 'catalog' && <div className="hidden" />}
+
+      <ImportJsonModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={(created) => {
+          setDrafts((prev) => [created, ...prev]);
+        }}
+      />
     </div>
   );
 }

@@ -174,6 +174,53 @@ function roundTwoDecimals(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+interface ExtractedSectionUnit {
+  sectionId: string;
+  skill: unknown;
+  title: unknown;
+  stimulus: Record<string, unknown> | undefined;
+  questions: Array<Record<string, unknown>>;
+}
+
+function extractSectionUnits(section: Record<string, unknown>): ExtractedSectionUnit[] {
+  const sectionId = String(section.sectionId ?? '');
+  const skill = section.skill;
+  const parentStimulus =
+    section.stimulus && typeof section.stimulus === 'object'
+      ? (section.stimulus as Record<string, unknown>)
+      : undefined;
+
+  if (Array.isArray(section.parts) && section.parts.length > 0) {
+    return (section.parts as Array<Record<string, unknown>>).map((part, idx) => {
+      const partStim =
+        part.stimulus && typeof part.stimulus === 'object'
+          ? (part.stimulus as Record<string, unknown>)
+          : parentStimulus;
+      return {
+        sectionId: `${sectionId}-part-${String(part.part ?? idx + 1)}`,
+        skill,
+        title: part.title ?? section.title ?? sectionId,
+        stimulus: partStim,
+        questions: Array.isArray(part.questions)
+          ? (part.questions as Array<Record<string, unknown>>)
+          : [],
+      };
+    });
+  }
+
+  return [
+    {
+      sectionId,
+      skill,
+      title: section.title ?? sectionId,
+      stimulus: parentStimulus,
+      questions: Array.isArray(section.questions)
+        ? (section.questions as Array<Record<string, unknown>>)
+        : [],
+    },
+  ];
+}
+
 function computeDraftMetrics(payload: Record<string, unknown>) {
   const sections = Array.isArray(payload.sections)
     ? (payload.sections as Array<Record<string, unknown>>)
@@ -195,20 +242,20 @@ function computeDraftMetrics(payload: Record<string, unknown>) {
   let multipleSelectCount = 0;
 
   for (const section of sections) {
-    const skill = section.skill;
-    const questions = Array.isArray(section.questions)
-      ? (section.questions as Array<Record<string, unknown>>)
-      : [];
-    for (const q of questions) {
-      totalQuestions += 1;
-      const qType = String(q.questionType ?? q.taskType ?? 'multiple_choice');
-      if (qType === 'fill_in_blank') fillInBlankCount += 1;
-      if (qType === 'multiple_select') multipleSelectCount += 1;
-      const qId = typeof q.id === 'string' ? q.id : '';
-      const pts = Number(keyMap.get(qId)?.points ?? 0);
-      if (Number.isFinite(pts)) {
-        if (skill === 'Lesen') lesenPoints += pts;
-        if (skill === 'Hoeren') hoerenPoints += pts;
+    const units = extractSectionUnits(section);
+    for (const unit of units) {
+      const skill = unit.skill;
+      for (const q of unit.questions) {
+        totalQuestions += 1;
+        const qType = String(q.questionType ?? q.taskType ?? 'multiple_choice');
+        if (qType === 'fill_in_blank' || qType === 'short_text') fillInBlankCount += 1;
+        if (qType === 'multiple_select') multipleSelectCount += 1;
+        const qId = typeof q.id === 'string' ? q.id : '';
+        const pts = Number(keyMap.get(qId)?.points ?? 0);
+        if (Number.isFinite(pts)) {
+          if (skill === 'Lesen') lesenPoints += pts;
+          if (skill === 'Hoeren') hoerenPoints += pts;
+        }
       }
     }
   }
@@ -316,19 +363,19 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
     }
   }
 
-  // (b) Ít nhất 1 section & mỗi section có >= 1 câu hỏi
+  // (b) Ít nhất 1 section & mỗi section/part có >= 1 câu hỏi
   const rawSections = Array.isArray(payloadObj.sections)
     ? (payloadObj.sections as Array<Record<string, unknown>>)
     : [];
-  const emptySections = rawSections.filter(
-    (s) => !Array.isArray(s.questions) || s.questions.length === 0,
-  );
+  const extractedUnits = rawSections.flatMap((section) => extractSectionUnits(section));
+  const emptyUnits = extractedUnits.filter((unit) => unit.questions.length === 0);
+
   if (rawSections.length === 0) {
     const msg = 'Đề thi phải có ít nhất 1 phần thi (Lesen hoặc Hoeren).';
     errors.push(msg);
     checks.push({ id: 'sections', label: '(b) Phần thi & câu hỏi', status: 'error', detail: msg });
-  } else if (emptySections.length > 0) {
-    const msg = `Phần thi [${emptySections.map((s) => String(s.title ?? s.sectionId)).join(', ')}] chưa có câu hỏi.`;
+  } else if (emptyUnits.length > 0) {
+    const msg = `Phần thi [${emptyUnits.map((u) => String(u.title ?? u.sectionId)).join(', ')}] chưa có câu hỏi.`;
     errors.push(msg);
     checks.push({ id: 'sections', label: '(b) Phần thi & câu hỏi', status: 'error', detail: msg });
   } else {
@@ -340,18 +387,15 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
     });
   }
 
-  // (c) Câu 1-2 mỗi section có publicExplanation cho SEO
+  // (c) Câu 1-2 mỗi section/part có publicExplanation cho SEO
   const missingSeoSections: string[] = [];
-  for (const section of rawSections) {
-    const questions = Array.isArray(section.questions)
-      ? (section.questions as Array<Record<string, unknown>>)
-      : [];
-    const previewRequired = questions.filter((q) => Number(q.order ?? 0) <= 2);
+  for (const unit of extractedUnits) {
+    const previewRequired = unit.questions.filter((q) => Number(q.order ?? 0) <= 2);
     const missing = previewRequired.filter(
       (q) => typeof q.publicExplanation !== 'string' || q.publicExplanation.trim().length === 0,
     );
     if (previewRequired.length > 0 && missing.length > 0) {
-      missingSeoSections.push(String(section.title ?? section.sectionId));
+      missingSeoSections.push(String(unit.title ?? unit.sectionId));
     }
   }
   if (rawSections.length === 0) {
@@ -405,17 +449,11 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
     });
   }
 
-  // (e) Section Hoeren phải có audioUrl hợp lệ
-  const hoerenSections = rawSections.filter((s) => s.skill === 'Hoeren');
-  const badAudioSections = hoerenSections.filter((s) => {
-    const stim =
-      s.stimulus && typeof s.stimulus === 'object'
-        ? (s.stimulus as Record<string, unknown>)
-        : undefined;
-    return !isValidAudioUrl(stim?.audioUrl);
-  });
-  if (badAudioSections.length > 0) {
-    const msg = `Section Hoeren [${badAudioSections.map((s) => String(s.title ?? s.sectionId)).join(', ')}] chưa có đường dẫn audioUrl (.mp3) hợp lệ.`;
+  // (e) Section/part Hoeren phải có audioUrl hợp lệ
+  const hoerenUnits = extractedUnits.filter((unit) => unit.skill === 'Hoeren');
+  const badAudioUnits = hoerenUnits.filter((unit) => !isValidAudioUrl(unit.stimulus?.audioUrl));
+  if (badAudioUnits.length > 0) {
+    const msg = `Section Hoeren [${badAudioUnits.map((u) => String(u.title ?? u.sectionId)).join(', ')}] chưa có đường dẫn audioUrl (.mp3) hợp lệ.`;
     errors.push(msg);
     checks.push({
       id: 'audio',
@@ -423,7 +461,7 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
       status: 'error',
       detail: msg,
     });
-  } else if (hoerenSections.length === 0) {
+  } else if (hoerenUnits.length === 0) {
     checks.push({
       id: 'audio',
       label: '(e) Audio Cloudflare R2 cho phần Hören',
@@ -435,7 +473,7 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
       id: 'audio',
       label: '(e) Audio Cloudflare R2 cho phần Hören',
       status: 'pass',
-      detail: `Tất cả ${hoerenSections.length} section Hören đều đã gắn đường dẫn audio hợp lệ.`,
+      detail: `Tất cả ${hoerenUnits.length} phần nghe Hören đều đã gắn đường dẫn audio hợp lệ.`,
     });
   }
 
@@ -447,4 +485,125 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
     checks,
     summary: metrics,
   };
+}
+
+export interface JsonValidationIssue {
+  path: string;
+  message: string;
+}
+
+export interface ExtractedJsonMetadata {
+  examCode: string;
+  slug: string;
+  title: string;
+  cefrLevel: DraftCefrLevel;
+  providerFormat: DraftProviderFormat;
+}
+
+export interface RawJsonValidationResult {
+  valid: boolean;
+  errors: JsonValidationIssue[];
+  metadata: ExtractedJsonMetadata | null;
+  report: AiCheckReport;
+}
+
+export function extractDraftMetadataFromPayload(
+  rawPayload: Record<string, unknown>,
+): ExtractedJsonMetadata | null {
+  const meta =
+    rawPayload.examMetadata &&
+    typeof rawPayload.examMetadata === 'object' &&
+    !Array.isArray(rawPayload.examMetadata)
+      ? (rawPayload.examMetadata as Record<string, unknown>)
+      : null;
+  if (!meta) return null;
+
+  const rawTitle = String(meta.title ?? '').trim() || 'Đề thi nhập từ JSON';
+  const rawSlug = slugifyExamCode(String(meta.slug ?? meta.examId ?? rawTitle)) || 'de-thi-moi';
+  const rawCode =
+    String(meta.examId ?? rawSlug)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/gu, '-')
+      .replace(/^-+|-+$/gu, '') || rawSlug;
+
+  const rawLevel = String(meta.cefrLevel ?? 'B2').toUpperCase();
+  const cefrLevel: DraftCefrLevel =
+    rawLevel === 'A1' || rawLevel === 'A2' || rawLevel === 'B1' || rawLevel === 'B2'
+      ? rawLevel
+      : 'B2';
+
+  const rawProvider = String(meta.providerFormat ?? 'ÖSD').toLowerCase();
+  const providerFormat: DraftProviderFormat = rawProvider.includes('goethe')
+    ? 'Goethe'
+    : rawProvider.includes('telc')
+      ? 'TELC'
+      : 'ÖSD';
+
+  return {
+    examCode: rawCode.slice(0, 120),
+    slug: rawSlug.slice(0, 140),
+    title: rawTitle.slice(0, 240),
+    cefrLevel,
+    providerFormat,
+  };
+}
+
+export function validateRawExamJson(rawPayload: unknown): RawJsonValidationResult {
+  const payloadObj =
+    rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
+      ? (rawPayload as Record<string, unknown>)
+      : {};
+  const report = runAiTechnicalCheck(rawPayload);
+  const metadata = extractDraftMetadataFromPayload(payloadObj);
+
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+    return {
+      valid: false,
+      errors: [{ path: '(root)', message: 'Payload JSON phải là một Object hợp lệ.' }],
+      metadata: null,
+      report,
+    };
+  }
+
+  try {
+    validateExamFixture(rawPayload);
+    return {
+      valid: true,
+      errors: [],
+      metadata,
+      report,
+    };
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return {
+        valid: false,
+        errors: err.issues.map((issue) => ({
+          path: issue.path.length > 0 ? issue.path.join('.') : '(root)',
+          message: issue.message,
+        })),
+        metadata,
+        report,
+      };
+    }
+
+    const message = err instanceof Error ? err.message : 'Lỗi kiểm định cấu trúc đề thi.';
+    let guessedPath = '(root)';
+    if (/(?:Lesen|Hoeren) points mismatch|Passing score exceeds/iu.test(message)) {
+      guessedPath = 'examMetadata.scoringPolicy';
+    } else if (/question\s+([^\s:]+)/iu.test(message)) {
+      const qId = message.match(/question\s+([^\s:]+)/iu)?.[1];
+      guessedPath = qId ? `serverGradingKeys[questionId=${qId}]` : 'serverGradingKeys';
+    } else if (/Duplicate server grading key/iu.test(message) || /Question\/key count/iu.test(message)) {
+      guessedPath = 'serverGradingKeys';
+    } else if (/Duplicate question IDs/iu.test(message)) {
+      guessedPath = 'sections';
+    }
+
+    return {
+      valid: false,
+      errors: [{ path: guessedPath, message }],
+      metadata,
+      report,
+    };
+  }
 }

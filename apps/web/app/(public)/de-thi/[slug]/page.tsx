@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { getPublicExamBySlug } from '../../../../lib/server/exam-service';
-import { getPublicExamsByProviderLevel } from '../../../../lib/server/exam-content-loader';
+import { listPublicExamsByProviderLevel } from '../../../../lib/server/catalog-service';
 import { ComingSoonPlaceholder, getComingSoonExam } from '../../../../components/exam/ComingSoonPlaceholder';
 import { ExamDetailView } from '../../../../components/exam/ExamDetailView';
 import { buildGoetheBookSets, examBookSets, getBookSetExamSlugs, getExamBookSet } from '../../../../data/exam-book-sets';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 const legacyProviderLevelSlugs = {
   'goethe-b1': { provider: 'goethe', level: 'b1' },
@@ -23,7 +24,7 @@ function getLegacyProviderLevel(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const goetheBookSets = buildGoetheBookSets(await getPublicExamsByProviderLevel('goethe', 'B1'));
+  const goetheBookSets = buildGoetheBookSets(await listPublicExamsByProviderLevel('goethe', 'B1'));
   const bookSet = getExamBookSet(slug, goetheBookSets);
   if (bookSet && slug === bookSet.slug) return { title: `${bookSet.title} | SHD Tự học tiếng Đức`, description: bookSet.description };
   const legacyProviderLevel = getLegacyProviderLevel(slug);
@@ -41,7 +42,7 @@ export default async function ExamPage({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const legacyProviderLevel = getLegacyProviderLevel(slug);
   if (legacyProviderLevel) redirect(`/de-thi/${legacyProviderLevel.provider}#${legacyProviderLevel.level}`);
-  const goetheBookSets = buildGoetheBookSets(await getPublicExamsByProviderLevel('goethe', 'B1'));
+  const goetheBookSets = buildGoetheBookSets(await listPublicExamsByProviderLevel('goethe', 'B1'));
   const bookSet = getExamBookSet(slug, goetheBookSets);
   const bookSetExam = bookSet && bookSet.examSlugs.includes(slug)
     ? getBookSetExamSlugs(bookSet).find((item) => item.canonicalSlug === slug)
