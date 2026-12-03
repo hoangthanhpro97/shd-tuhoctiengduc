@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { ensureVisitor } from '../../../../lib/server/session';
 
 export const runtime = 'nodejs';
 
-export function GET(request: Request) {
+export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const allowDemoAuth = process.env.ALLOW_DEMO_AUTH?.trim().toLowerCase() === 'true';
   if (process.env.NODE_ENV === 'production' && url.searchParams.get('mode') === 'mock' && !allowDemoAuth) {
@@ -16,5 +17,6 @@ export function GET(request: Request) {
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
   });
+  await ensureVisitor(request, response);
   return response;
 }

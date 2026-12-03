@@ -6,6 +6,7 @@ import { listGiftCodes } from '../../lib/server/gift-codes-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminGiftCodesPage() {
   const { user, forbidden } = await requireAdminPageAccess('gift-codes');

@@ -180,7 +180,7 @@ export function FloatingSupportBar() {
     return () => {
       active = false;
     };
-  }, [allowed]);
+  }, [allowed, pathname]);
 
   if (!allowed || !config.isActive) return null;
 

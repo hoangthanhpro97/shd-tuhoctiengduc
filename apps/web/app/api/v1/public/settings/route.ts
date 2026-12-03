@@ -2,6 +2,13 @@ import { getAppPool } from '../../../../../lib/server/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  'cache-control': 'no-store, no-cache, must-revalidate, max-age=0',
+  pragma: 'no-cache',
+  expires: '0',
+};
 
 export async function GET() {
   try {
@@ -37,12 +44,12 @@ export async function GET() {
             }
           : null,
       },
-      { headers: { 'cache-control': 'no-store' } },
+      { headers: NO_STORE_HEADERS },
     );
   } catch {
     return Response.json(
       { topAnnouncementBar: null, floatingSupportBar: null },
-      { headers: { 'cache-control': 'no-store' } },
+      { headers: NO_STORE_HEADERS },
     );
   }
 }

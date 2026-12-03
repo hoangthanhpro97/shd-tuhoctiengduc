@@ -462,5 +462,27 @@ describe('@shd/admin Phase 2 RBAC, Presigned R2, AI-Check B1/B2 & Gift Codes', (
     });
     const missingRes = await webGiftCodePost(missingReq);
     expect(missingRes.status).toBe(404);
+
+    // Google Demo auth session without prior shd_visitor cookie -> auto-issues shd_visitor & redeems (200)
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [{ create_visitor: 'vis-google-demo' }] })
+      .mockResolvedValueOnce({ rows: [{ code: 'SHD-GOOGLE-2026', days_granted: 14 }] });
+    const googleOnlyReq = new NextRequest('http://localhost:3000/api/v1/account/gift-code', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: 'shd_auth_session=mock-demo-uuid',
+      },
+      body: JSON.stringify({ code: 'shd-google-2026' }),
+    });
+    const googleOnlyRes = await webGiftCodePost(googleOnlyReq);
+    expect(googleOnlyRes.status).toBe(200);
+    expect(googleOnlyRes.headers.get('set-cookie')).toContain('shd_visitor=');
+    expect(await googleOnlyRes.json()).toEqual({
+      redeemed: true,
+      code: 'GIFT_CODE_REDEEMED',
+      giftCode: 'SHD-GOOGLE-2026',
+      daysGranted: 14,
+    });
   });
 });

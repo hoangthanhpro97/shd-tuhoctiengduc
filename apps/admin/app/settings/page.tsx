@@ -6,6 +6,7 @@ import { getAdminSiteSettings } from '../../lib/server/settings-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminSettingsPage() {
   const { user, forbidden } = await requireAdminPageAccess('settings');

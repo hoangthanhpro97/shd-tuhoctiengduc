@@ -418,9 +418,9 @@ const DEMO_B2_DRAFT = {
       totalDurationMinutes: 120,
       passPercentage: 60,
       scoringPolicy: {
-        lesenMaxPoints: 20,
-        hoerenMaxPoints: 20,
-        minPassingScorePerSkill: 12,
+        lesenMaxPoints: 2,
+        hoerenMaxPoints: 1,
+        minPassingScorePerSkill: 1,
       },
     },
     sections: [
@@ -429,7 +429,7 @@ const DEMO_B2_DRAFT = {
         skill: 'Lesen',
         title: 'Lesen – Phần đọc mẫu ÖSD B2 (MC & Fill-in-Blank)',
         durationMinutes: 90,
-        totalQuestions: 3,
+        totalQuestions: 4,
         stimulus: {
           type: 'text',
           title: 'Duale Ausbildung in Deutschland: Chancen für junge Fachkräfte',
@@ -472,6 +472,16 @@ const DEMO_B2_DRAFT = {
             displayMode: 'inline',
             maxLength: 20,
             prompt: 'Ergänzen Sie die passende Präposition: Viele Lernende arbeiten ___ Durchschnitt 40 Stunden.',
+            options: [],
+          },
+          {
+            id: 'OSD_B2_CMS_DEMO_L_Q04',
+            order: 4,
+            part: 4,
+            questionType: 'fill_in_blank',
+            displayMode: 'inline',
+            maxLength: 15,
+            prompt: 'Ergänzen Sie die Zahl: Eine duale Ausbildung dauert in der Regel ___ Jahre.',
             options: [],
           },
         ],
@@ -534,6 +544,16 @@ const DEMO_B2_DRAFT = {
         citation: 'Câu 3: "...im Durchschnitt..."',
         trapExplanationVi: 'Dạng nhiều đáp án chấp nhận (0.5 điểm): chấp nhận cả "im" hoặc "pro".',
         tags: ['Lesen', 'fill_in_blank', 'acceptedAnswers'],
+      },
+      {
+        questionId: 'OSD_B2_CMS_DEMO_L_Q04',
+        correctOption: 'drei',
+        acceptedAnswers: ['drei', '3'],
+        normalizeRule: { trimWhitespace: true, caseInsensitive: true },
+        points: 0.25,
+        citation: 'Câu 4: "...dauert in der Regel drei Jahre."',
+        trapExplanationVi: 'Chấp nhận dạng chữ "drei" hoặc số "3" (0.25 điểm).',
+        tags: ['Lesen', 'fill_in_blank', 'number'],
       },
       {
         questionId: 'OSD_B2_CMS_DEMO_H_Q01',
@@ -662,6 +682,18 @@ async function main() {
          cefr_level = EXCLUDED.cefr_level,
          provider_format = EXCLUDED.provider_format,
          payload = EXCLUDED.payload,
+         workflow_status = CASE
+           WHEN admin_exam_drafts.workflow_status = 'published' THEN admin_exam_drafts.workflow_status
+           ELSE EXCLUDED.workflow_status
+         END,
+         ai_check_report = CASE
+           WHEN admin_exam_drafts.workflow_status = 'published' THEN admin_exam_drafts.ai_check_report
+           ELSE '{}'::jsonb
+         END,
+         approved_by = CASE
+           WHEN admin_exam_drafts.workflow_status = 'published' THEN admin_exam_drafts.approved_by
+           ELSE NULL
+         END,
          updated_at = now()`,
       [
         DEMO_B2_DRAFT.id,

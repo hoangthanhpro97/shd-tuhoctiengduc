@@ -6,6 +6,7 @@ import { listAdminLeads } from '../../lib/server/leads-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminLeadsPage() {
   const { user, forbidden } = await requireAdminPageAccess('leads');

@@ -1,6 +1,7 @@
 export * from './schema/index.js';
 export * from './seed/index.js';
 export * from './client.js';
+export * from './phone-envelope.js';
 
 export interface DatabaseRoleConfig {
   roleName: string;

@@ -7,6 +7,7 @@ export interface TopAnnouncementConfig {
   backgroundColor: string;
   textColor: string;
   accentColor: string;
+  updatedAt?: string;
 }
 
 export interface FloatingSupportConfig {
@@ -22,6 +23,7 @@ export interface FloatingSupportConfig {
   secondaryHref: string;
   tertiaryLabel: string;
   tertiaryHref: string;
+  updatedAt?: string;
 }
 
 export interface PublicSiteSettingsPayload {
@@ -55,46 +57,46 @@ export const DEFAULT_FLOATING_SUPPORT: FloatingSupportConfig = {
   tertiaryHref: '/de-thi',
 };
 
-let inflightRequest: Promise<PublicSiteSettingsPayload> | null = null;
+export async function fetchPublicSiteSettings(): Promise<PublicSiteSettingsPayload> {
+  try {
+    const res = await fetch('/api/v1/public/settings', {
+      cache: 'no-store',
+      headers: {
+        'cache-control': 'no-cache',
+        pragma: 'no-cache',
+      },
+    });
+    if (!res.ok) throw new Error('settings_unavailable');
+    const json = (await res.json()) as {
+      topAnnouncementBar?: { isActive?: boolean; value?: Record<string, unknown>; updatedAt?: string } | null;
+      floatingSupportBar?: { isActive?: boolean; value?: Record<string, unknown>; updatedAt?: string } | null;
+    };
 
-export function fetchPublicSiteSettings(): Promise<PublicSiteSettingsPayload> {
-  if (!inflightRequest) {
-    inflightRequest = fetch('/api/v1/public/settings', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error('settings_unavailable');
-        const json = (await res.json()) as {
-          topAnnouncementBar?: { isActive?: boolean; value?: Record<string, unknown> } | null;
-          floatingSupportBar?: { isActive?: boolean; value?: Record<string, unknown> } | null;
-        };
+    const top = json.topAnnouncementBar;
+    const floating = json.floatingSupportBar;
 
-        const top = json.topAnnouncementBar;
-        const floating = json.floatingSupportBar;
-
-        return {
-          topAnnouncementBar: top
-            ? {
-                ...DEFAULT_TOP_ANNOUNCEMENT,
-                ...(top.value as Partial<TopAnnouncementConfig>),
-                isActive: typeof top.isActive === 'boolean' ? top.isActive : true,
-              }
-            : DEFAULT_TOP_ANNOUNCEMENT,
-          floatingSupportBar: floating
-            ? {
-                ...DEFAULT_FLOATING_SUPPORT,
-                ...(floating.value as Partial<FloatingSupportConfig>),
-                isActive: typeof floating.isActive === 'boolean' ? floating.isActive : true,
-              }
-            : DEFAULT_FLOATING_SUPPORT,
-        };
-      })
-      .catch(() => ({
-        topAnnouncementBar: DEFAULT_TOP_ANNOUNCEMENT,
-        floatingSupportBar: DEFAULT_FLOATING_SUPPORT,
-      }))
-      .finally(() => {
-        inflightRequest = null;
-      });
+    return {
+      topAnnouncementBar: top
+        ? {
+            ...DEFAULT_TOP_ANNOUNCEMENT,
+            ...(top.value as Partial<TopAnnouncementConfig>),
+            isActive: typeof top.isActive === 'boolean' ? top.isActive : true,
+            updatedAt: typeof top.updatedAt === 'string' ? top.updatedAt : undefined,
+          }
+        : DEFAULT_TOP_ANNOUNCEMENT,
+      floatingSupportBar: floating
+        ? {
+            ...DEFAULT_FLOATING_SUPPORT,
+            ...(floating.value as Partial<FloatingSupportConfig>),
+            isActive: typeof floating.isActive === 'boolean' ? floating.isActive : true,
+            updatedAt: typeof floating.updatedAt === 'string' ? floating.updatedAt : undefined,
+          }
+        : DEFAULT_FLOATING_SUPPORT,
+    };
+  } catch {
+    return {
+      topAnnouncementBar: DEFAULT_TOP_ANNOUNCEMENT,
+      floatingSupportBar: DEFAULT_FLOATING_SUPPORT,
+    };
   }
-
-  return inflightRequest;
 }

@@ -9,7 +9,9 @@ import {
   Loader2,
   Plus,
   Power,
+  RefreshCw,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { isGiftCodeUsable, type GiftCodeRecord } from '../lib/gift-codes';
 import type { AdminRole } from '../lib/roles';
@@ -21,6 +23,7 @@ export function GiftCodesClient({
   initialItems: GiftCodeRecord[];
   userRole: AdminRole;
 }) {
+  const router = useRouter();
   const [items, setItems] = useState<GiftCodeRecord[]>(initialItems);
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
@@ -28,12 +31,32 @@ export function GiftCodesClient({
   const [maxUses, setMaxUses] = useState(100);
   const [expiresDate, setExpiresDate] = useState('');
   const [creating, setCreating] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const canManage = userRole === 'super_admin';
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/v1/gift-codes', { cache: 'no-store' });
+      const data = (await res.json()) as { items?: GiftCodeRecord[]; detail?: string };
+      if (!res.ok || !Array.isArray(data.items)) {
+        setErrorMsg(data.detail ?? 'Không thể làm mới danh sách Gift Code.');
+        return;
+      }
+      setItems(data.items);
+      router.refresh();
+    } catch {
+      setErrorMsg('Lỗi mạng khi làm mới danh sách Gift Code.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -126,8 +149,19 @@ export function GiftCodesClient({
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700">
-          Tổng số mã: <span className="text-[#da2527]">{items.length}</span>
+        <div className="flex items-center gap-2.5">
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700">
+            Tổng số mã: <span className="text-[#da2527]">{items.length}</span>
+          </div>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void handleRefresh()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Làm mới từ Neon DB</span>
+          </button>
         </div>
       </div>
 

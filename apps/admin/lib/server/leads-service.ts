@@ -1,4 +1,5 @@
 import 'server-only';
+import { decryptPhoneEnvelope, parsePhoneEnvelope } from '@shd/db';
 import { ADMIN_ROLE_DEFINITIONS, type AdminRole, type AdminUser } from '../roles';
 import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
@@ -68,6 +69,7 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
       id: string;
       full_name: string;
       email: string | null;
+      phone_encrypted: string;
       age_group: string;
       guardian_status: string | null;
       goal_code: string;
@@ -82,6 +84,7 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
          ld.id,
          lr.full_name,
          lr.email,
+         lr.phone_encrypted,
          lr.age_group,
          g.verification_status AS guardian_status,
          lg.code AS goal_code,
@@ -117,33 +120,47 @@ async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
        LIMIT 50`,
     );
 
-    return res.rows.map((row) => ({
-      id: row.id,
-      source: 'live',
-      fullName: row.full_name,
-      email: row.email,
-      phoneMasked: '09x****xxx',
-      phonePlain: canViewDirect ? 'Đã xác thực OTP (DB encrypted)' : null,
-      audienceType:
-        row.age_group === 'student_under18' ||
-        row.age_group === 'university' ||
-        row.age_group === 'worker' ||
-        row.age_group === 'parent'
-          ? row.age_group
-          : 'university',
-      guardianStatus:
-        row.age_group === 'student_under18'
-          ? ((row.guardian_status as AdminLeadItem['guardianStatus']) ?? 'pending')
-          : 'not_required',
-      targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
-      examSlug: row.exam_slug ?? 'osd-b1-mock-01',
-      lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
-      hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
-      leadTier: row.lead_temperature,
-      crmSyncStatus: row.crm_synced_at ? 'synced' : 'pending',
-      crmSyncedAt: row.crm_synced_at ? new Date(row.crm_synced_at).toISOString() : null,
-      createdAt: new Date(row.created_at).toISOString(),
-    }));
+    return res.rows.map((row) => {
+      const envelope = parsePhoneEnvelope(row.phone_encrypted);
+      const decrypted = canViewDirect ? decryptPhoneEnvelope(row.phone_encrypted) : null;
+      const phoneMasked = envelope?.masked ?? '09x****xxx';
+      const phonePlain = canViewDirect
+        ? decrypted ??
+          (row.phone_encrypted.startsWith('0')
+            ? row.phone_encrypted
+            : envelope
+              ? 'Không thể giải mã SĐT (lệch khóa PII)'
+              : 'Hồ sơ cũ trước nâng cấp AES-256-GCM')
+        : null;
+
+      return {
+        id: row.id,
+        source: 'live',
+        fullName: row.full_name,
+        email: row.email,
+        phoneMasked,
+        phonePlain,
+        audienceType:
+          row.age_group === 'student_under18' ||
+          row.age_group === 'university' ||
+          row.age_group === 'worker' ||
+          row.age_group === 'parent'
+            ? row.age_group
+            : 'university',
+        guardianStatus:
+          row.age_group === 'student_under18'
+            ? ((row.guardian_status as AdminLeadItem['guardianStatus']) ?? 'pending')
+            : 'not_required',
+        targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
+        examSlug: row.exam_slug ?? 'osd-b1-mock-01',
+        lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
+        hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
+        leadTier: row.lead_temperature,
+        crmSyncStatus: row.crm_synced_at ? 'synced' : 'pending',
+        crmSyncedAt: row.crm_synced_at ? new Date(row.crm_synced_at).toISOString() : null,
+        createdAt: new Date(row.created_at).toISOString(),
+      };
+    });
   } catch {
     return [];
   }
@@ -241,9 +258,17 @@ export async function revealLeadPhoneNumber(
     if (liveRes.rows[0]) {
       targetType = 'leads';
       fullName = liveRes.rows[0].full_name;
-      phonePlain = liveRes.rows[0].phone_encrypted.startsWith('0')
-        ? liveRes.rows[0].phone_encrypted
-        : 'Đã xác thực OTP (PII Envelope DB)';
+      const rawEncrypted = liveRes.rows[0].phone_encrypted;
+      const decrypted = decryptPhoneEnvelope(rawEncrypted);
+      if (decrypted) {
+        phonePlain = decrypted;
+      } else if (rawEncrypted.startsWith('0')) {
+        phonePlain = rawEncrypted;
+      } else if (parsePhoneEnvelope(rawEncrypted)) {
+        phonePlain = 'Không thể giải mã SĐT (lệch khóa PII)';
+      } else {
+        phonePlain = 'Hồ sơ cũ trước nâng cấp AES-256-GCM (chưa lưu ciphertext)';
+      }
     }
   }
 

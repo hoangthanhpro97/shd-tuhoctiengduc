@@ -10,9 +10,11 @@ import {
   type TopAnnouncementConfig,
 } from '../../lib/public-site-settings';
 
+const DISMISS_STORAGE_KEY = 'shd-top-announcement-dismissed-at';
+
 export function TopAnnouncementBar({ placement = 'global' }: { placement?: 'global' | 'hero' }) {
   const pathname = usePathname();
-  const [isVisible, setIsVisible] = useState(true);
+  const [isVisible, setIsVisible] = useState(false);
   const [config, setConfig] = useState<TopAnnouncementConfig>(DEFAULT_TOP_ANNOUNCEMENT);
 
   const allowed = placement === 'hero'
@@ -23,19 +25,41 @@ export function TopAnnouncementBar({ placement = 'global' }: { placement?: 'glob
     if (!allowed) return;
     let active = true;
     void fetchPublicSiteSettings().then((settings) => {
-      if (active) {
-        setConfig(settings.topAnnouncementBar);
+      if (!active) return;
+      const nextConfig = settings.topAnnouncementBar;
+      setConfig(nextConfig);
+      if (!nextConfig.isActive) {
+        setIsVisible(false);
+        return;
       }
+      try {
+        const dismissedAt = window.sessionStorage.getItem(DISMISS_STORAGE_KEY);
+        if (dismissedAt && nextConfig.updatedAt && dismissedAt === nextConfig.updatedAt) {
+          setIsVisible(false);
+          return;
+        }
+        if (dismissedAt && nextConfig.updatedAt && dismissedAt !== nextConfig.updatedAt) {
+          window.sessionStorage.removeItem(DISMISS_STORAGE_KEY);
+        }
+      } catch {
+        // Session storage unavailable
+      }
+      setIsVisible(true);
     });
     return () => {
       active = false;
     };
-  }, [allowed]);
+  }, [allowed, pathname]);
 
   if (!allowed || !config.isActive) return null;
 
   const handleDismiss = () => {
     setIsVisible(false);
+    try {
+      window.sessionStorage.setItem(DISMISS_STORAGE_KEY, config.updatedAt ?? 'dismissed');
+    } catch {
+      // Ignore storage error
+    }
   };
 
   return <div className={placement === 'hero' ? 'pointer-events-none absolute inset-x-0 top-0 z-20' : 'announcement-overlay pointer-events-none'} data-testid="announcement-slot">

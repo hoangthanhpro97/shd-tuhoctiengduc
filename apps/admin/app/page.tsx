@@ -6,6 +6,7 @@ import { getDashboardKpiData } from '../lib/server/kpi-service';
 import { getAdminShellConfig } from '../lib/server/shell-context';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminDashboardPage() {
   const { user, forbidden } = await requireAdminPageAccess('dashboard');

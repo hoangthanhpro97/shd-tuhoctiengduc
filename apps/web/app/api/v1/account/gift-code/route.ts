@@ -1,21 +1,37 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAppPool } from '../../../../../lib/server/db';
-import { getVisitorTokenHash } from '../../../../../lib/server/session';
+import { ensureVisitor, getVisitorTokenHash } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 const GiftCodeSchema = z.object({ code: z.string().trim().min(3).max(50) }).strict();
 
+function withVisitorCookies(source: NextResponse, target: NextResponse): NextResponse {
+  for (const cookie of source.cookies.getAll()) {
+    target.cookies.set(cookie);
+  }
+  return target;
+}
+
 export async function POST(request: NextRequest) {
-  const tokenHash = getVisitorTokenHash(request);
-  if (!tokenHash) {
-    return Response.json({ code: 'UNAUTHORIZED', detail: 'Visitor session is required.' }, { status: 401 });
+  const sessionResponse = new NextResponse();
+  const existingTokenHash = getVisitorTokenHash(request);
+  if (!existingTokenHash) {
+    await ensureVisitor(request, sessionResponse);
   }
 
   const body = GiftCodeSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) {
-    return Response.json({ code: 'VALIDATION_FAILED', detail: 'Gift Code không hợp lệ.' }, { status: 400 });
+    return withVisitorCookies(
+      sessionResponse,
+      NextResponse.json(
+        { code: 'VALIDATION_FAILED', detail: 'Gift Code không hợp lệ.' },
+        { status: 400, headers: { 'cache-control': 'no-store' } },
+      ),
+    );
   }
 
   const normalizedCode = body.data.code.toUpperCase();
@@ -36,14 +52,17 @@ export async function POST(request: NextRequest) {
 
     const redeemed = updateRes.rows[0];
     if (redeemed) {
-      return Response.json(
-        {
-          redeemed: true,
-          code: 'GIFT_CODE_REDEEMED',
-          giftCode: redeemed.code,
-          daysGranted: redeemed.days_granted,
-        },
-        { status: 200 },
+      return withVisitorCookies(
+        sessionResponse,
+        NextResponse.json(
+          {
+            redeemed: true,
+            code: 'GIFT_CODE_REDEEMED',
+            giftCode: redeemed.code,
+            daysGranted: redeemed.days_granted,
+          },
+          { status: 200, headers: { 'cache-control': 'no-store' } },
+        ),
       );
     }
 
@@ -53,23 +72,32 @@ export async function POST(request: NextRequest) {
     );
 
     if (existsRes.rows.length === 0) {
-      return Response.json(
-        { code: 'GIFT_CODE_NOT_FOUND', detail: 'Gift Code không tồn tại trên hệ thống.' },
-        { status: 404 },
+      return withVisitorCookies(
+        sessionResponse,
+        NextResponse.json(
+          { code: 'GIFT_CODE_NOT_FOUND', detail: 'Gift Code không tồn tại trên hệ thống.' },
+          { status: 404, headers: { 'cache-control': 'no-store' } },
+        ),
       );
     }
 
-    return Response.json(
-      {
-        code: 'GIFT_CODE_EXPIRED',
-        detail: 'Gift Code đã hết hạn, hết lượt sử dụng hoặc đang tạm khóa.',
-      },
-      { status: 410 },
+    return withVisitorCookies(
+      sessionResponse,
+      NextResponse.json(
+        {
+          code: 'GIFT_CODE_EXPIRED',
+          detail: 'Gift Code đã hết hạn, hết lượt sử dụng hoặc đang tạm khóa.',
+        },
+        { status: 410, headers: { 'cache-control': 'no-store' } },
+      ),
     );
   } catch {
-    return Response.json(
-      { code: 'INTERNAL_ERROR', detail: 'Không thể kiểm tra Gift Code vào lúc này.' },
-      { status: 500 },
+    return withVisitorCookies(
+      sessionResponse,
+      NextResponse.json(
+        { code: 'INTERNAL_ERROR', detail: 'Không thể kiểm tra Gift Code vào lúc này.' },
+        { status: 500, headers: { 'cache-control': 'no-store' } },
+      ),
     );
   }
 }

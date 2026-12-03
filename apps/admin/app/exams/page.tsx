@@ -7,6 +7,7 @@ import { getAdminExamCatalog } from '../../lib/server/exams-catalog-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminExamsPage() {
   const { user, forbidden } = await requireAdminPageAccess('exams');

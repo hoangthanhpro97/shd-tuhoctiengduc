@@ -497,7 +497,7 @@ export function NoCodeExamEditor({
               <label className="mb-1 block text-xs font-bold text-slate-700">Lesen tối đa</label>
               <input
                 type="number"
-                step="0.5"
+                step="0.25"
                 min={0}
                 value={state.lesenMaxPoints}
                 onChange={(e) =>
@@ -510,7 +510,7 @@ export function NoCodeExamEditor({
               <label className="mb-1 block text-xs font-bold text-slate-700">Hören tối đa</label>
               <input
                 type="number"
-                step="0.5"
+                step="0.25"
                 min={0}
                 value={state.hoerenMaxPoints}
                 onChange={(e) =>
@@ -523,7 +523,7 @@ export function NoCodeExamEditor({
               <label className="mb-1 block text-xs font-bold text-slate-700">Điểm liệt mỗi kỹ năng</label>
               <input
                 type="number"
-                step="0.5"
+                step="0.25"
                 min={0}
                 value={state.minPassingScorePerSkill}
                 onChange={(e) =>

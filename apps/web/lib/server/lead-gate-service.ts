@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHmac } from 'node:crypto';
 import { GranularConsentSchema, IssueOtpPayloadSchema, LeadGatePayloadSchema, VerifyOtpPayloadSchema } from '@shd/contracts';
+import { encryptPhoneEnvelope } from '@shd/db';
 import { getAppPool } from './db';
 import { getServerEnv } from './env';
 
@@ -14,9 +15,10 @@ function maskPhone(phone: string): string {
 
 export async function createLeadGate(tokenHash: string, attemptId: string, input: unknown) {
   const payload = LeadGatePayloadSchema.parse(input);
+  const encryptedPhone = encryptPhoneEnvelope(payload.phoneNumber);
   const learner = await getAppPool().query<{ create_learner: string }>(
-    `SELECT create_learner($1, $2, $3, NULL, $4) AS create_learner`,
-    [tokenHash, payload.fullName, payload.phoneNumber, payload.ageGroup],
+    `SELECT create_learner($1, $2, $3, NULL, $4, $5) AS create_learner`,
+    [tokenHash, payload.fullName, payload.phoneNumber, payload.ageGroup, encryptedPhone],
   );
   const learnerId = learner.rows[0]?.create_learner;
   if (!learnerId) throw new Error('Unable to create learner');
@@ -30,7 +32,7 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
   if (payload.ageGroup === 'student_under18' && payload.parentPhoneNumber) {
     await getAppPool().query(
       `SELECT create_guardian($1, $2, $3, $4, 'parent')`,
-      [tokenHash, learnerId, hashPhone(payload.parentPhoneNumber), JSON.stringify({ masked: maskPhone(payload.parentPhoneNumber) })],
+      [tokenHash, learnerId, hashPhone(payload.parentPhoneNumber), encryptPhoneEnvelope(payload.parentPhoneNumber)],
     );
   }
   const otpInput = IssueOtpPayloadSchema.parse({ phoneNumber: payload.phoneNumber, channel: 'sms' });
