@@ -12,5 +12,12 @@ export default async function AdminLoginPage() {
   }
 
   const env = getAdminEnv();
-  return <DemoLoginClient allowDemoLogin={env.ALLOW_ADMIN_DEMO_LOGIN} />;
+  return (
+    <DemoLoginClient
+      allowDemoLogin={env.ALLOW_ADMIN_DEMO_LOGIN}
+      runtimeStage={env.runtimeStage}
+      isDemoMode={env.isDemoMode}
+      demoConfigWarning={env.demoConfigWarning}
+    />
+  );
 }

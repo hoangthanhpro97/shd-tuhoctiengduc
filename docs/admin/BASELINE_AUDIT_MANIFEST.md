@@ -174,3 +174,22 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
 6. **Chứng thực Pháp lý 4 Miền & Chi phí VPS Việt Nam:** Chưa kiểm chứng hồ sơ ĐKKD 4 miền, thông báo TMĐT `online.gov.vn` cho `khoahoc.shdeducation.vn`, tư cách pháp lý lưu giữ/hủy dữ liệu và báo giá VPS nội địa.
 7. **Backup / Restore & Runtime Concurrency Test:** Chưa kiểm thử diễn tập restore database + media hay kiểm thử đồng thời (race condition) cho Gift Code & Publish đề trong WP01.
 8. **Integration Tests với Test DB (`packages/db/tests/integration/database.integration.test.ts`):** Đang ở trạng thái skipped (`2 tests`) trong lần chạy `pnpm test` sandbox vừa qua.
+
+---
+
+## 7. DB Snapshot & Rollback Readiness (`FND-07` — Read-Only Verification)
+
+> **Cập nhật WP03 (05/12/2026):** Ghi nhận tình trạng sẵn sàng snapshot & rollback chỉ ở chế độ đọc (không chạy migration/seed/reset DB thật).
+
+### 7.1. Baseline Snapshot Trước Khi Mở Dữ liệu / Migration `0035+`
+- **Database hiện hành (Neon):** `shd-tuhoctiengduc` (`current_user = shd-tuhoctiengduc_owner`), đã áp dụng **`36/36`** file migration (`0000_enable_pgcrypto.sql` → `0034_real_phone_envelope_encryption.sql`), **`48`** bảng nghiệp vụ + `__shd_migrations`, **`10`** views bảo mật.
+- **Kiểm tra lệch schema (`scripts/check-drift.mjs`):** Đã đồng bộ từ `43` bảng lên đầy đủ **`48`** bảng khớp 100% với [tables.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/src/schema/tables.ts) (bổ sung `site_settings`, `admin_audit_logs`, `admin_demo_leads`, `admin_exam_drafts`, `gift_codes`).
+- **Tồn đọng đã khóa vết chờ `WP12 / SEC-06`:** Migration `0031` còn cấp `SELECT ON answer_keys` cho `shd_staff_api` và 12 role `shd_*` trên Neon đang `NOLOGIN`. `check-drift.mjs` vẫn chạy ở chế độ cảnh báo tới khi `WP12` đóng bằng cờ `--strict-sec06`.
+
+### 7.2. Quy trình Snapshot & Rollback Chuẩn Trước Mọi Migration Mới (`WP04`+)
+1. **Chụp Snapshot Bắt buộc (Pre-Migration Gate):** Trước khi chạy bất kỳ migration `0035+` nào, DBA/Tech Lead tạo Neon Branch Snapshot (hoặc `pg_dump --format=custom --no-owner` trên Staging/VPS) và lưu checksum đối chứng kèm biến `PII_ENCRYPTION_KEY` bảo mật ngoài repo.
+2. **Chiến lược Migration Additive / Expand-Contract:** Mọi migration mới trong `WP04`–`WP14` phải chỉ định rõ **Expand** (thêm cột `nullable`, bảng mới, hàm mới) trước khi chuyển code đọc/ghi; **cấm `DROP TABLE` / `DROP COLUMN` / `TRUNCATE` trong giờ hoạt động** trừ khi đã tách qua phase Contract sau UAT.
+3. **Kế hoạch Hoàn tác (Rollback Procedure):**
+   - *Hoàn tác Ứng dụng (Zero-DB Rollback):* Revert/redeploy container `@shd/admin` hoặc `@shd/web` về commit ổn định gần nhất (`WP01: 9f6c378`, `WP02: 4a8102c`) vì toàn bộ thay đổi WP02–WP03 đều không sửa DDL.
+   - *Hoàn tác Dữ liệu / Schema (WP04+):* Khôi phục về Neon Point-in-Time / Pre-Migration Branch đã tạo ở Bước 1, sau đó chạy lại `pnpm check:deps && pnpm db:check-drift` để xác nhận đủ 48+ bảng & 10 views.
+4. **Hạng mục còn `NOT_VERIFIED` trước G8:** Thực thi diễn tập restore thực tế kèm phát Audio R2 (`E2E-15`) và chạy `packages/db/tests/integration/database.integration.test.ts` với `TEST_DATABASE_URL` hợp lệ.

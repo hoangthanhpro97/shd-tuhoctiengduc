@@ -43,6 +43,7 @@ import {
   type AdminRole,
   type AdminUser,
 } from '../lib/roles';
+import { ErrorBanner, StatusBadge } from './ui';
 
 const NAV_ICON_MAP: Record<AdminNavIconKey, LucideIcon> = {
   dashboard: BarChart3,
@@ -76,12 +77,18 @@ export function AdminShell({
   user,
   allowDemoLogin,
   studentWebUrl,
+  runtimeStage = allowDemoLogin ? 'demo' : 'production',
+  isDemoMode = allowDemoLogin,
+  demoConfigWarning = null,
   featureFlags = ADMIN_FEATURE_FLAGS,
   children,
 }: {
   user: AdminUser;
   allowDemoLogin: boolean;
   studentWebUrl: string;
+  runtimeStage?: 'development' | 'test' | 'demo' | 'production';
+  isDemoMode?: boolean;
+  demoConfigWarning?: string | null;
   featureFlags?: AdminFeatureFlags;
   children: React.ReactNode;
 }) {
@@ -300,6 +307,11 @@ export function AdminShell({
                   <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-[#da2527] ring-1 ring-rose-200">
                     {roleDef.label} ({canonicalMeta.role})
                   </span>
+                  <StatusBadge
+                    label={isDemoMode ? `Demo (${runtimeStage})` : 'Production'}
+                    tone={isDemoMode ? 'warning' : 'success'}
+                    dot={true}
+                  />
                 </div>
               </div>
 
@@ -376,7 +388,23 @@ export function AdminShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+          {demoConfigWarning ? (
+            <ErrorBanner
+              variant="warning"
+              title="Cảnh báo cấu hình Demo / Production"
+              message={demoConfigWarning}
+            />
+          ) : isDemoMode ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900"
+            >
+              <span className="font-semibold">
+                <strong>Môi trường Demo Cô Lập ({runtimeStage}):</strong> chỉ phục vụ trình diễn &amp; kiểm thử nội bộ, không dùng cho dữ liệu thật Production.
+              </span>
+            </div>
+          ) : null}
           {children}
         </main>
       </div>

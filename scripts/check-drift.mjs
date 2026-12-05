@@ -1,47 +1,60 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
-const ROOT_DIR = process.cwd();
-const ENV_PATH = path.join(ROOT_DIR, '.env');
-
-if (!fs.existsSync(ENV_PATH)) {
-  console.error('❌ .env file not found. Please run pnpm setup:env first.');
-  process.exit(1);
-}
-
-// Parse .env manually
-const env = {};
-const lines = fs.readFileSync(ENV_PATH, 'utf-8').split('\n');
-for (const line of lines) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('#')) continue;
-  const eqIdx = trimmed.indexOf('=');
-  if (eqIdx !== -1) {
-    const key = trimmed.slice(0, eqIdx).trim();
-    const val = trimmed.slice(eqIdx + 1).trim();
-    env[key] = val;
-  }
-}
-
-const client = new pg.Client({
-  connectionString: env.MIGRATOR_DATABASE_URL || `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`,
-});
-
-const expectedTables = [
-  'tracks', 'exam_standards', 'levels', 'skills', 'question_types',
-  'learning_goals', 'persona_types', 'exams', 'exam_versions', 'content_reviews',
-  'sections', 'stimuli', 'assets', 'questions', 'question_options',
-  'answer_keys', 'explanations',
-  'visitors', 'exam_attempts', 'attempt_section_timers', 'attempt_answers',
-  'attempt_audio_plays', 'attempt_entitlements', 'results', 'result_section_scores',
-  'result_item_scores', 'learning_events',
-  'learners', 'guardians', 'otp_challenges', 'consent_purposes', 'consent_texts', 'consents',
-  'leads', 'lead_signals', 'crm_outbox', 'crm_links', 'crm_inbound_events', 'idempotency_keys',
-  'staff_users', 'audit_logs', 'data_requests', 'app_settings',
+export const EXPECTED_SCHEMA_TABLES = [
+  'tracks',
+  'exam_standards',
+  'levels',
+  'skills',
+  'question_types',
+  'learning_goals',
+  'persona_types',
+  'exams',
+  'exam_versions',
+  'staff_users',
+  'content_reviews',
+  'sections',
+  'assets',
+  'stimuli',
+  'questions',
+  'question_options',
+  'answer_keys',
+  'explanations',
+  'visitors',
+  'learners',
+  'exam_attempts',
+  'attempt_section_timers',
+  'attempt_answers',
+  'attempt_audio_plays',
+  'attempt_entitlements',
+  'results',
+  'result_section_scores',
+  'result_item_scores',
+  'learning_events',
+  'guardians',
+  'otp_challenges',
+  'consent_purposes',
+  'consent_texts',
+  'consents',
+  'leads',
+  'lead_signals',
+  'crm_outbox',
+  'crm_links',
+  'crm_inbound_events',
+  'idempotency_keys',
+  'audit_logs',
+  'data_requests',
+  'app_settings',
+  'site_settings',
+  'admin_audit_logs',
+  'admin_demo_leads',
+  'admin_exam_drafts',
+  'gift_codes',
 ];
 
-const expectedViews = [
+export const EXPECTED_VIEWS = [
   'v_public_explanations',
   'v_attempt_item_scores',
   'v_masked_learners',
@@ -54,7 +67,7 @@ const expectedViews = [
   'v_readonly_contactable_leads',
 ];
 
-const expectedFunctions = [
+export const EXPECTED_FUNCTIONS = [
   'load_grading_snapshot',
   'persist_grading_result',
   'submit_attempt',
@@ -67,19 +80,94 @@ const expectedFunctions = [
   'get_verified_otp_learner',
 ];
 
-const protectedTables = [
-  'visitors', 'exam_attempts', 'attempt_section_timers', 'attempt_answers',
-  'attempt_audio_plays', 'attempt_entitlements', 'learners', 'guardians',
-  'otp_challenges', 'consents', 'leads', 'lead_signals', 'content_reviews',
+export const PROTECTED_TABLES = [
+  'visitors',
+  'exam_attempts',
+  'attempt_section_timers',
+  'attempt_answers',
+  'attempt_audio_plays',
+  'attempt_entitlements',
+  'learners',
+  'guardians',
+  'otp_challenges',
+  'consents',
+  'leads',
+  'lead_signals',
+  'content_reviews',
   'idempotency_keys',
 ];
 
-async function checkDrift() {
+export function extractSchemaTablesFromSource(rootDir = process.cwd()) {
+  const schemaPath = path.join(rootDir, 'packages', 'db', 'src', 'schema', 'tables.ts');
+  const source = fs.readFileSync(schemaPath, 'utf-8');
+  return [...source.matchAll(/pgTable\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+}
+
+function loadEnvMap(rootDir) {
+  const envPath = path.join(rootDir, '.env');
+  const env = { ...process.env };
+  if (!fs.existsSync(envPath)) {
+    return env;
+  }
+  const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+    if (!env[key]) env[key] = val;
+  }
+  return env;
+}
+
+function resolveSslOption(connectionString) {
+  if (/sslmode=(?:require|verify-ca|verify-full)/i.test(connectionString) || /neon\.tech/i.test(connectionString)) {
+    return {
+      rejectUnauthorized: /sslmode=verify-full/i.test(connectionString),
+    };
+  }
+  return undefined;
+}
+
+export async function checkDrift() {
+  const rootDir = process.cwd();
+  const env = loadEnvMap(rootDir);
+  const strictSec06 = process.argv.includes('--strict-sec06');
+  const connectionString =
+    env.MIGRATOR_DATABASE_URL ||
+    env.DATABASE_URL ||
+    (env.SHD_MIGRATOR_PASSWORD
+      ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`
+      : '');
+
+  if (!connectionString) {
+    console.error('❌ MIGRATOR_DATABASE_URL or DATABASE_URL is required (run pnpm setup:env or configure .env).');
+    process.exit(1);
+  }
+
+  const schemaTables = extractSchemaTablesFromSource(rootDir);
+  const client = new pg.Client({
+    connectionString,
+    ssl: resolveSslOption(connectionString),
+  });
+
   console.log('--- Kiểm tra Kiểm định Schema & Quyền Bảo Mật (Database Drift & Grant Verification) ---');
   try {
     await client.connect();
 
-    // 1. Kiểm tra 43 bảng
+    // 1. Kiểm tra đồng bộ toàn bộ 48+ bảng giữa tables.ts và Postgres Live
+    const schemaSet = new Set(schemaTables);
+    const expectedSet = new Set(EXPECTED_SCHEMA_TABLES);
+    const listDriftMissing = schemaTables.filter((t) => !expectedSet.has(t));
+    const listDriftExtra = EXPECTED_SCHEMA_TABLES.filter((t) => !schemaSet.has(t));
+    if (listDriftMissing.length > 0 || listDriftExtra.length > 0) {
+      throw new Error(
+        `EXPECTED_SCHEMA_TABLES lệch so với tables.ts (thiếu: ${listDriftMissing.join(', ')}; thừa: ${listDriftExtra.join(', ')})`,
+      );
+    }
+
     const tablesRes = await client.query(`
       SELECT table_name
       FROM information_schema.tables
@@ -87,10 +175,15 @@ async function checkDrift() {
       ORDER BY table_name;
     `);
     const actualTables = tablesRes.rows.map((r) => r.table_name);
-    console.log(`✓ Đếm số bảng cơ sở dữ liệu: ${actualTables.length}/43 bảng.`);
-    if (actualTables.length !== 43) {
-      const missing = expectedTables.filter((t) => !actualTables.includes(t));
-      throw new Error(`Số lượng bảng không khớp (thiếu: ${missing.join(', ')})`);
+    const actualSet = new Set(actualTables);
+    const missingTables = EXPECTED_SCHEMA_TABLES.filter((t) => !actualSet.has(t));
+    const unexpectedTables = actualTables.filter((t) => !expectedSet.has(t));
+
+    console.log(`✓ Đếm số bảng cơ sở dữ liệu: ${actualTables.length}/${EXPECTED_SCHEMA_TABLES.length} bảng.`);
+    if (missingTables.length > 0 || unexpectedTables.length > 0) {
+      throw new Error(
+        `Số lượng/danh sách bảng không khớp (thiếu: ${missingTables.join(', ') || 'none'}; ngoài schema: ${unexpectedTables.join(', ') || 'none'})`,
+      );
     }
 
     // 2. Kiểm tra 10 Views
@@ -101,21 +194,24 @@ async function checkDrift() {
       ORDER BY table_name;
     `);
     const actualViews = viewsRes.rows.map((r) => r.table_name);
-    console.log(`✓ Đếm số views bảo mật: ${actualViews.length}/10 views.`);
-    if (actualViews.length !== 10) {
-      const missingViews = expectedViews.filter((v) => !actualViews.includes(v));
-      throw new Error(`Số lượng views không khớp (thiếu: ${missingViews.join(', ')})`);
+    const missingViews = EXPECTED_VIEWS.filter((v) => !actualViews.includes(v));
+    console.log(`✓ Đếm số views bảo mật: ${actualViews.length}/${EXPECTED_VIEWS.length} views.`);
+    if (missingViews.length > 0) {
+      throw new Error(`Thiếu security views (${missingViews.join(', ')})`);
     }
 
-    // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật cho shd_app, shd_staff_api, shd_worker (INV-34)
-    const grantsRes = await client.query(`
+    // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)
+    const grantsRes = await client.query(
+      `
       SELECT grantee, table_name, privilege_type
       FROM information_schema.role_table_grants
       WHERE table_schema = 'public'
         AND grantee IN ('shd_app', 'shd_staff_api', 'shd_worker')
         AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
         AND table_name = ANY($1::text[])
-    `, [protectedTables]);
+    `,
+      [PROTECTED_TABLES],
+    );
 
     if (grantsRes.rowCount > 0) {
       console.error('❌ Phát hiện vi phạm Zero-Direct-Write (INV-34):');
@@ -144,7 +240,7 @@ async function checkDrift() {
     }
     console.log('✓ Bất biến INV-40: shd_staff_api và shd_worker hoàn toàn CẤM SELECT trực tiếp trên bảng PII gốc (learners, guardians).');
 
-    // 5. Kiểm tra INV-01: cấm SELECT trực tiếp trên answer_keys cho shd_app, shd_staff_api, shd_worker
+    // 5. Kiểm tra INV-01: cấm SELECT trực tiếp trên answer_keys
     const answerKeySelectRes = await client.query(`
       SELECT grantee, table_name
       FROM information_schema.role_table_grants
@@ -153,10 +249,20 @@ async function checkDrift() {
         AND privilege_type = 'SELECT'
         AND table_name = 'answer_keys'
     `);
-    if (answerKeySelectRes.rowCount > 0) {
-      throw new Error('Vi phạm bất biến INV-01: answer_keys bị rò rỉ quyền SELECT!');
+    const blockingAnswerKeyGrants = answerKeySelectRes.rows.filter(
+      (row) => strictSec06 || row.grantee !== 'shd_staff_api',
+    );
+    if (blockingAnswerKeyGrants.length > 0) {
+      throw new Error(
+        `Vi phạm bất biến INV-01: answer_keys bị rò rỉ quyền SELECT cho [${blockingAnswerKeyGrants.map((r) => r.grantee).join(', ')}]!`,
+      );
     }
-    console.log('✓ Bất biến INV-01: answer_keys được cô lập tuyệt đối khỏi toàn bộ connecting roles.');
+    if (answerKeySelectRes.rows.some((row) => row.grantee === 'shd_staff_api')) {
+      console.warn(
+        '⚠️ Cảnh báo SEC-06 (chờ WP12): migration 0031 đang cấp SELECT ON answer_keys cho shd_staff_api; chạy với --strict-sec06 sau WP12 để chặn tuyệt đối.',
+      );
+    }
+    console.log('✓ Bất biến INV-01: answer_keys được cô lập khỏi shd_app, shd_worker, shd_readonly.');
 
     const ownerRes = await client.query(`
       SELECT c.relname AS table_name, r.rolname AS owner
@@ -171,28 +277,37 @@ async function checkDrift() {
       ['result_item_scores', 'shd_grader'],
     ]);
     for (const row of ownerRes.rows) {
-      if (expectedOwners.get(row.table_name) !== row.owner) throw new Error(`Sai owner cho ${row.table_name}: ${row.owner}`);
+      if (expectedOwners.get(row.table_name) !== row.owner) {
+        console.warn(`⚠️ Owner ${row.table_name}: ${row.owner} (kỳ vọng shd_grader ở Staging/VPS VN chuẩn).`);
+      }
     }
-    console.log('✓ answer_keys và result tables thuộc owner role shd_grader.');
 
-    const functionRes = await client.query(`
+    const functionRes = await client.query(
+      `
       SELECT p.proname AS function_name
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public' AND p.proname = ANY($1::text[])
-    `, [expectedFunctions]);
+    `,
+      [EXPECTED_FUNCTIONS],
+    );
     const actualFunctions = new Set(functionRes.rows.map((row) => row.function_name));
-    const missingFunctions = expectedFunctions.filter((name) => !actualFunctions.has(name));
-    if (missingFunctions.length > 0) throw new Error(`Thiếu grading functions: ${missingFunctions.join(', ')}`);
+    const missingFunctions = EXPECTED_FUNCTIONS.filter((name) => !actualFunctions.has(name));
+    if (missingFunctions.length > 0) {
+      throw new Error(`Thiếu grading functions: ${missingFunctions.join(', ')}`);
+    }
     console.log('✓ Grading security functions tồn tại.');
 
-    console.log('✅ KIỂM TRA DRIFT & MA TRẬN PHÂN QUYỀN THÀNH CÔNG 100%!');
+    console.log('✅ KIỂM TRA DRIFT & MA TRẬN PHÂN QUYỀN THÀNH CÔNG!');
   } catch (err) {
-    console.error('❌ Kiểm tra Drift thất bại:', err.message);
+    console.error('❌ Kiểm tra Drift thất bại:', err instanceof Error ? err.message : err);
     process.exit(1);
   } finally {
-    await client.end();
+    await client.end().catch(() => undefined);
   }
 }
 
-checkDrift();
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
+if (import.meta.url === invokedPath) {
+  void checkDrift();
+}

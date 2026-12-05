@@ -10,7 +10,17 @@ const ROLE_ICONS: Record<AdminRole, typeof ShieldCheck> = {
   consultant: Headphones,
 };
 
-export function DemoLoginClient({ allowDemoLogin }: { allowDemoLogin: boolean }) {
+export function DemoLoginClient({
+  allowDemoLogin,
+  runtimeStage = allowDemoLogin ? 'demo' : 'production',
+  isDemoMode = allowDemoLogin,
+  demoConfigWarning = null,
+}: {
+  allowDemoLogin: boolean;
+  runtimeStage?: 'development' | 'test' | 'demo' | 'production';
+  isDemoMode?: boolean;
+  demoConfigWarning?: string | null;
+}) {
   const [busyRole, setBusyRole] = useState<AdminRole | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,9 +58,18 @@ export function DemoLoginClient({ allowDemoLogin }: { allowDemoLogin: boolean })
             />
           </div>
           <span className="inline-flex items-center rounded-full bg-rose-50 px-3 py-1 text-xs font-extrabold text-[#da2527]">
-            SHD Admin Portal · Độc lập
+            SHD Admin Portal · {isDemoMode ? `Demo (${runtimeStage})` : 'Production'}
           </span>
         </div>
+
+        {demoConfigWarning && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900"
+          >
+            {demoConfigWarning}
+          </div>
+        )}
 
         <div className="mt-6">
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">

@@ -16,7 +16,7 @@ const DemoLoginSchema = z.object({
 
 export async function POST(request: Request) {
   const env = getAdminEnv();
-  if (!env.ALLOW_ADMIN_DEMO_LOGIN) {
+  if (!env.ALLOW_ADMIN_DEMO_LOGIN || !env.isDemoMode || env.runtimeStage === 'production') {
     return Response.json(
       { error: 'DEMO_LOGIN_DISABLED', detail: 'Đăng nhập Demo 1 chạm đang tắt trên môi trường này.' },
       { status: 403, headers: { 'cache-control': 'no-store' } },

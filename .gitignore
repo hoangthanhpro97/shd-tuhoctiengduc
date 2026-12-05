@@ -9,6 +9,9 @@ node_modules/
 # Internal reference docs (PO/Proposal source drafts)
 docs/references/
 
+# Reserved local private grading key split directory (FND-06)
+content/exams/_private-keys/
+
 # Temporary profiles & caches
 .chrome-temp-profile/
 .turbo/
