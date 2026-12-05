@@ -15,7 +15,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const access = requireAdminApiAccess(request, ['super_admin']);
+  const access = await requireAdminApiAccess(request, { permission: 'exams:publish' });
   if (!access.ok) return access.response;
 
   try {

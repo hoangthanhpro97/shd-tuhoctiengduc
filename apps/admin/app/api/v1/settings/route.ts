@@ -16,7 +16,7 @@ const UpdateSettingSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin']);
+  const access = await requireAdminApiAccess(request, { permission: 'settings:read' });
   if (!access.ok) return access.response;
   try {
     return Response.json(await getAdminSiteSettings(), {
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin']);
+  const access = await requireAdminApiAccess(request, { permission: 'settings:write' });
   if (!access.ok) return access.response;
   try {
     const body = UpdateSettingSchema.parse(await request.json());

@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin', 'teacher', 'consultant']);
+  const access = await requireAdminApiAccess(request, { permission: 'dashboard:read' });
   if (!access.ok) return access.response;
   try {
     const data = await getDashboardKpiData();

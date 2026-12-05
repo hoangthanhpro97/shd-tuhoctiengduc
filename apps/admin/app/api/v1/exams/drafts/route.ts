@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin', 'teacher']);
+  const access = await requireAdminApiAccess(request, { permission: 'exams:read' });
   if (!access.ok) return access.response;
 
   try {
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin', 'teacher']);
+  const access = await requireAdminApiAccess(request, { permission: 'exams:edit' });
   if (!access.ok) return access.response;
 
   try {

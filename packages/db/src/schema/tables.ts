@@ -10,6 +10,7 @@ import {
   jsonb,
   bigint,
   check,
+  index,
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
@@ -137,6 +138,10 @@ export const staffUsers = pgTable(
     fullName: varchar('full_name', { length: 128 }).notNull(),
     role: varchar('role', { length: 32 }).notNull(),
     isActive: boolean('is_active').notNull().default(true),
+    passwordHash: text('password_hash'),
+    tokenVersion: integer('token_version').notNull().default(1),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true, mode: 'date' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -144,6 +149,30 @@ export const staffUsers = pgTable(
       'chk_staff_users_role',
       sql`${table.role} IN ('admin', 'teacher', 'advisor', 'dpo', 'auditor')`
     ),
+    check(
+      'chk_staff_users_token_version',
+      sql`${table.tokenVersion} >= 1`
+    ),
+  ]
+);
+
+// 49. staff_sessions
+export const staffSessions = pgTable(
+  'staff_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    staffUserId: uuid('staff_user_id')
+      .notNull()
+      .references(() => staffUsers.id, { onDelete: 'cascade' }),
+    tokenVersion: integer('token_version').notNull(),
+    userAgent: text('user_agent'),
+    ipHash: varchar('ip_hash', { length: 64 }),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_staff_sessions_user_active').on(table.staffUserId, table.revokedAt, table.expiresAt),
   ]
 );
 
@@ -883,11 +912,11 @@ export const adminAuditLogs = pgTable(
   (table) => [
     check(
       'chk_admin_audit_logs_role',
-      sql`${table.actorRole} IN ('super_admin', 'teacher', 'consultant', 'system')`
+      sql`${table.actorRole} IN ('admin', 'teacher', 'advisor', 'dpo', 'auditor', 'super_admin', 'consultant', 'system')`
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'PRESIGN_MEDIA_UPLOAD', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );

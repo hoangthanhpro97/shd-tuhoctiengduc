@@ -10,7 +10,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useState } from 'react';
-import { ADMIN_ROLE_DEFINITIONS, type AdminUser } from '../lib/roles';
+import { hasPermission } from '../lib/permissions';
+import { getRoleCapabilities, type AdminUser } from '../lib/roles';
 import type { AdminAuditRecord } from '../lib/server/audit';
 import type { AdminLeadItem } from '../lib/server/leads-service';
 
@@ -53,7 +54,9 @@ export function LeadsClient({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const canViewDirect = ADMIN_ROLE_DEFINITIONS[user.role].canViewFullPhoneDirectly;
+  const canViewDirect = getRoleCapabilities(user.role).canViewFullPhoneDirectly;
+  const canRevealPhone = hasPermission(user.role, 'leads:reveal_phone');
+  const canSyncCrm = hasPermission(user.role, 'leads:sync_crm');
 
   const filtered = items.filter((lead) => {
     if (program !== 'all' && lead.targetProgram !== program) return false;
@@ -314,15 +317,17 @@ export function LeadsClient({
                         <span className="font-mono text-xs font-bold text-slate-600">
                           {lead.phoneMasked}
                         </span>
-                        <button
-                          type="button"
-                          disabled={busyId === `reveal-${lead.id}`}
-                          onClick={() => void revealPhone(lead.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>Mở khóa SĐT</span>
-                        </button>
+                        {canRevealPhone && (
+                          <button
+                            type="button"
+                            disabled={busyId === `reveal-${lead.id}`}
+                            onClick={() => void revealPhone(lead.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>Mở khóa SĐT</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </td>
@@ -366,25 +371,29 @@ export function LeadsClient({
                   </td>
 
                   <td className="px-4 py-3.5 text-right align-top">
-                    <button
-                      type="button"
-                      disabled={lead.crmSyncStatus === 'synced' || busyId === `sync-${lead.id}`}
-                      onClick={() => void syncCrm(lead.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
-                        lead.crmSyncStatus === 'synced'
-                          ? 'cursor-default bg-slate-100 text-slate-400'
-                          : 'bg-[#da2527] text-white hover:bg-[#b81e20]'
-                      }`}
-                    >
-                      <Send className="h-3 w-3" />
-                      <span>
-                        {lead.crmSyncStatus === 'synced'
-                          ? 'Đã đẩy'
-                          : busyId === `sync-${lead.id}`
-                            ? 'Đang đẩy...'
-                            : 'Đẩy One Center CRM'}
-                      </span>
-                    </button>
+                    {canSyncCrm ? (
+                      <button
+                        type="button"
+                        disabled={lead.crmSyncStatus === 'synced' || busyId === `sync-${lead.id}`}
+                        onClick={() => void syncCrm(lead.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                          lead.crmSyncStatus === 'synced'
+                            ? 'cursor-default bg-slate-100 text-slate-400'
+                            : 'bg-[#da2527] text-white hover:bg-[#b81e20]'
+                        }`}
+                      >
+                        <Send className="h-3 w-3" />
+                        <span>
+                          {lead.crmSyncStatus === 'synced'
+                            ? 'Đã đẩy'
+                            : busyId === `sync-${lead.id}`
+                              ? 'Đang đẩy...'
+                              : 'Đẩy One Center CRM'}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-400">Chỉ đọc</span>
+                    )}
                   </td>
                 </tr>
               ))}

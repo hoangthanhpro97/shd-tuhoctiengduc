@@ -9,7 +9,7 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const access = requireAdminApiAccess(request, ['super_admin', 'consultant']);
+  const access = await requireAdminApiAccess(request, { permission: 'leads:reveal_phone' });
   if (!access.ok) return access.response;
 
   const { id } = await context.params;

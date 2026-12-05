@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isAdminRole, type AdminUser } from '../roles';
+import { isAnyAdminRole, type AdminUser } from '../roles';
 
 export const ADMIN_SESSION_COOKIE = 'shd_admin_session';
 
@@ -42,16 +42,36 @@ export function verifyAdminSessionToken(
     if (expectedSig.length !== providedSig.length) return null;
     if (!timingSafeEqual(expectedSig, providedSig)) return null;
 
-    const decoded = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as Partial<AdminSessionPayload>;
+    const decoded = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as Partial<AdminSessionPayload>;
     if (!decoded || typeof decoded.exp !== 'number' || decoded.exp <= nowMs) return null;
-    if (typeof decoded.email !== 'string' || typeof decoded.name !== 'string' || !isAdminRole(decoded.role)) {
+    if (
+      typeof decoded.email !== 'string' ||
+      typeof decoded.name !== 'string' ||
+      !isAnyAdminRole(decoded.role)
+    ) {
       return null;
     }
-    return {
+
+    const user: AdminUser = {
       email: decoded.email,
       name: decoded.name,
       role: decoded.role,
     };
+    if (typeof decoded.staffId === 'string' && decoded.staffId) {
+      user.staffId = decoded.staffId;
+    }
+    if (typeof decoded.sessionId === 'string' && decoded.sessionId) {
+      user.sessionId = decoded.sessionId;
+    }
+    if (typeof decoded.tokenVersion === 'number' && Number.isInteger(decoded.tokenVersion)) {
+      user.tokenVersion = decoded.tokenVersion;
+    }
+    if (decoded.authMode === 'staff' || decoded.authMode === 'demo') {
+      user.authMode = decoded.authMode;
+    }
+    return user;
   } catch {
     return null;
   }

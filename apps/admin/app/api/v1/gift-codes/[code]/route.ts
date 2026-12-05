@@ -14,7 +14,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ code: string }> },
 ) {
-  const access = requireAdminApiAccess(request, ['super_admin']);
+  const access = await requireAdminApiAccess(request, { permission: 'gift_codes:write' });
   if (!access.ok) return access.response;
 
   try {

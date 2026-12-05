@@ -20,7 +20,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { AiCheckReport, ExamWorkflowStatus } from '../lib/exam-workflow';
-import type { AdminRole } from '../lib/roles';
+import { hasPermission } from '../lib/permissions';
+import { type AnyAdminRole } from '../lib/roles';
 import type { AdminExamDraftRecord } from '../lib/server/exam-drafts-service';
 import type { AdminExamCatalogSummary } from '../lib/server/exams-catalog-service';
 import { ImportJsonModal } from './editor/ImportJsonModal';
@@ -58,7 +59,7 @@ export function ExamsCatalogClient({
 }: {
   catalog: AdminExamCatalogSummary;
   initialDrafts: AdminExamDraftRecord[];
-  userRole: AdminRole;
+  userRole: AnyAdminRole;
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<'drafts' | 'catalog'>('drafts');
@@ -76,7 +77,7 @@ export function ExamsCatalogClient({
   const [levelFilter, setLevelFilter] = useState<'all' | 'A1' | 'A2' | 'B1' | 'B2'>('all');
   const [storageFilter, setStorageFilter] = useState<'all' | 'Seeded DB' | 'JSON Fallback'>('all');
 
-  const canPublish = userRole === 'super_admin';
+  const canPublish = hasPermission(userRole, 'exams:publish');
 
   const filteredCatalog = catalog.items.filter((exam) => {
     if (storageFilter !== 'all' && exam.storageStatus !== storageFilter) return false;

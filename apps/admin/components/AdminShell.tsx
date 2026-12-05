@@ -98,7 +98,6 @@ export function AdminShell({
   const [switchingRole, setSwitchingRole] = useState<AdminRole | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const roleDef = ADMIN_ROLE_DEFINITIONS[user.role];
   const canonicalMeta = getRoleDisplayMeta(user.role);
 
   const visibleGroups = useMemo(
@@ -246,7 +245,7 @@ export function AdminShell({
           <p className="truncate text-slate-500">{user.email}</p>
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#da2527]">
-              {roleDef.label}
+              {canonicalMeta.label}
             </span>
             <span className="text-[10px] font-semibold text-slate-400">
               {canonicalMeta.role}
@@ -305,7 +304,7 @@ export function AdminShell({
                     Vai trò:
                   </span>
                   <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-[#da2527] ring-1 ring-rose-200">
-                    {roleDef.label} ({canonicalMeta.role})
+                    {canonicalMeta.label} ({canonicalMeta.role})
                   </span>
                   <StatusBadge
                     label={isDemoMode ? `Demo (${runtimeStage})` : 'Production'}

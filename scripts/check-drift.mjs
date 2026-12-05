@@ -14,6 +14,7 @@ export const EXPECTED_SCHEMA_TABLES = [
   'exams',
   'exam_versions',
   'staff_users',
+  'staff_sessions',
   'content_reviews',
   'sections',
   'assets',

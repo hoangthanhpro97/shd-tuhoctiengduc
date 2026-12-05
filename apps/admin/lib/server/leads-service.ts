@@ -1,6 +1,6 @@
 import 'server-only';
 import { decryptPhoneEnvelope, parsePhoneEnvelope } from '@shd/db';
-import { ADMIN_ROLE_DEFINITIONS, type AdminRole, type AdminUser } from '../roles';
+import { getRoleCapabilities, type AdminUser, type AnyAdminRole } from '../roles';
 import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
 
@@ -60,9 +60,9 @@ function matchesLeadFilter(
   return true;
 }
 
-async function loadRealLeads(role: AdminRole): Promise<AdminLeadItem[]> {
+async function loadRealLeads(role: AnyAdminRole): Promise<AdminLeadItem[]> {
   const pool = getAdminPool();
-  const canViewDirect = ADMIN_ROLE_DEFINITIONS[role].canViewFullPhoneDirectly;
+  const canViewDirect = getRoleCapabilities(role).canViewFullPhoneDirectly;
 
   try {
     const res = await pool.query<{
@@ -171,7 +171,7 @@ export async function listAdminLeads(
   filters: { q?: string; program?: string; crmStatus?: string } = {},
 ): Promise<LeadsListResult> {
   const pool = getAdminPool();
-  const canViewDirect = ADMIN_ROLE_DEFINITIONS[actor.role].canViewFullPhoneDirectly;
+  const canViewDirect = getRoleCapabilities(actor.role).canViewFullPhoneDirectly;
 
   const [demoRes, liveLeads, auditLogs] = await Promise.all([
     pool.query<{

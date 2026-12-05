@@ -2,7 +2,7 @@
 
 import { ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
-import { ADMIN_ROLE_DEFINITIONS, type AdminUser } from '../lib/roles';
+import { getRoleDisplayMeta, type AdminUser } from '../lib/roles';
 
 export function ForbiddenScreen({
   user,
@@ -11,7 +11,7 @@ export function ForbiddenScreen({
   user: AdminUser;
   sectionLabel: string;
 }) {
-  const roleInfo = ADMIN_ROLE_DEFINITIONS[user.role];
+  const roleInfo = getRoleDisplayMeta(user.role);
 
   return (
     <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
@@ -27,7 +27,7 @@ export function ForbiddenScreen({
       <p className="mt-3 text-sm leading-relaxed text-slate-600">
         Tài khoản hiện tại (<strong>{user.email}</strong>) đang mang vai trò{' '}
         <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-800">
-          {roleInfo.label} ({user.role})
+          {roleInfo.label} ({roleInfo.role})
         </span>
         . {roleInfo.description}
       </p>

@@ -82,7 +82,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
 
   it('only enables feature flags for implemented active pages (0 dead 404 links)', () => {
     const enabled = ADMIN_NAV_MODULES.filter((m) => ADMIN_FEATURE_FLAGS[m.featureFlag]);
-    expect(enabled.map((m) => m.id)).toEqual(['M01', 'M03', 'M08', 'M10', 'M11']);
+    expect(enabled.map((m) => m.id)).toEqual(['M01', 'M03', 'M08', 'M10', 'M11', 'M13']);
 
     for (const mod of enabled) {
       expect(mod.status).toBe('active');
@@ -90,7 +90,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     }
 
     const inactive = ADMIN_NAV_MODULES.filter((m) => !ADMIN_FEATURE_FLAGS[m.featureFlag]);
-    expect(inactive).toHaveLength(10);
+    expect(inactive).toHaveLength(9);
     expect(inactive.every((m) => m.status !== 'active')).toBe(true);
   });
 
@@ -123,6 +123,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
       '/leads',
       '/gift-codes',
       '/settings',
+      '/staff',
     ]);
     expect(getVisibleModulesForRole('admin').map((m) => m.href)).toEqual([
       '/',
@@ -130,6 +131,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
       '/leads',
       '/gift-codes',
       '/settings',
+      '/staff',
     ]);
 
     const teacherHrefs = getVisibleModulesForRole('teacher').map((m) => m.href);
@@ -137,22 +139,25 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(teacherHrefs).not.toContain('/leads');
     expect(teacherHrefs).not.toContain('/gift-codes');
     expect(teacherHrefs).not.toContain('/settings');
+    expect(teacherHrefs).not.toContain('/staff');
 
     const consultantHrefs = getVisibleModulesForRole('consultant').map((m) => m.href);
     expect(consultantHrefs).toEqual(['/', '/leads', '/gift-codes']);
     expect(consultantHrefs).not.toContain('/exams');
     expect(consultantHrefs).not.toContain('/settings');
+    expect(consultantHrefs).not.toContain('/staff');
 
     const advisorHrefs = getVisibleModulesForRole('advisor').map((m) => m.href);
     expect(advisorHrefs).toEqual(['/', '/leads', '/gift-codes']);
 
-    expect(getVisibleModulesForRole('dpo').map((m) => m.href)).toEqual(['/', '/leads']);
+    expect(getVisibleModulesForRole('dpo').map((m) => m.href)).toEqual(['/', '/leads', '/staff']);
     expect(getVisibleModulesForRole('auditor').map((m) => m.href)).toEqual([
       '/',
       '/exams',
       '/leads',
       '/gift-codes',
       '/settings',
+      '/staff',
     ]);
   });
 
@@ -258,8 +263,10 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(adminHtml).toContain('href="/leads"');
     expect(adminHtml).toContain('href="/gift-codes"');
     expect(adminHtml).toContain('href="/settings"');
+    expect(adminHtml).toContain('href="/staff"');
     expect(adminHtml).not.toContain('href="/crm"');
-    expect(adminHtml).not.toContain('href="/staff"');
+    expect(teacherHtml).not.toContain('href="/staff"');
+    expect(consultantHtml).not.toContain('href="/staff"');
   });
 
   it('renders Shared UI kit components cleanly across loading, error, empty, and active states', () => {

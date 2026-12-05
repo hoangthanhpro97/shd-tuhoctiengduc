@@ -2,9 +2,10 @@ import type { NextRequest } from 'next/server';
 import { getRequestAdminSession } from '../../../../lib/server/auth';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-export function GET(request: NextRequest) {
-  const user = getRequestAdminSession(request);
+export async function GET(request: NextRequest) {
+  const user = await getRequestAdminSession(request);
   if (!user) {
     return Response.json(
       { authenticated: false, user: null },

@@ -132,6 +132,9 @@ export function parseAdminEnv(rawEnv: Record<string, string | undefined>): Admin
 }
 
 export function getAdminEnv(): AdminEnv {
+  if (process.env.NODE_ENV === 'test') {
+    return parseAdminEnv(process.env);
+  }
   if (!cachedEnv) {
     cachedEnv = parseAdminEnv(process.env);
   }

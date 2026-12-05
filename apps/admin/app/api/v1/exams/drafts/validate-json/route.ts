@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const access = requireAdminApiAccess(request, ['super_admin', 'teacher']);
+  const access = await requireAdminApiAccess(request, { permission: 'exams:edit' });
   if (!access.ok) return access.response;
 
   let body: unknown;

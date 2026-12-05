@@ -1,12 +1,11 @@
 import 'server-only';
-import { createHmac } from 'node:crypto';
 import { GranularConsentSchema, IssueOtpPayloadSchema, LeadGatePayloadSchema, VerifyOtpPayloadSchema } from '@shd/contracts';
-import { encryptPhoneEnvelope } from '@shd/db';
+import { encryptPhoneEnvelope, hmacPhoneNumber } from '@shd/db';
 import { getAppPool } from './db';
 import { getServerEnv } from './env';
 
 function hashPhone(phone: string): string {
-  return createHmac('sha256', getServerEnv().VISITOR_TOKEN_PEPPER ?? 'development-only-phone-pepper').update(phone).digest('hex');
+  return hmacPhoneNumber(phone);
 }
 
 function maskPhone(phone: string): string {
@@ -16,9 +15,10 @@ function maskPhone(phone: string): string {
 export async function createLeadGate(tokenHash: string, attemptId: string, input: unknown) {
   const payload = LeadGatePayloadSchema.parse(input);
   const encryptedPhone = encryptPhoneEnvelope(payload.phoneNumber);
+  const hashedPhone = hashPhone(payload.phoneNumber);
   const learner = await getAppPool().query<{ create_learner: string }>(
-    `SELECT create_learner($1, $2, $3, NULL, $4, $5) AS create_learner`,
-    [tokenHash, payload.fullName, payload.phoneNumber, payload.ageGroup, encryptedPhone],
+    `SELECT create_learner($1, $2, $3, NULL, $4, $5, $6) AS create_learner`,
+    [tokenHash, payload.fullName, payload.phoneNumber, payload.ageGroup, encryptedPhone, hashedPhone],
   );
   const learnerId = learner.rows[0]?.create_learner;
   if (!learnerId) throw new Error('Unable to create learner');
@@ -37,8 +37,8 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
   }
   const otpInput = IssueOtpPayloadSchema.parse({ phoneNumber: payload.phoneNumber, channel: 'sms' });
   const challenge = await getAppPool().query<{ issue_otp: { challenge_id: string; otp_code: string } }>(
-    `SELECT issue_otp($1, $2, $3, $4) AS issue_otp`,
-    [tokenHash, attemptId, otpInput.phoneNumber, otpInput.channel],
+    `SELECT issue_otp($1, $2, $3, $4, $5) AS issue_otp`,
+    [tokenHash, attemptId, otpInput.phoneNumber, otpInput.channel, hashedPhone],
   );
   const value = challenge.rows[0]?.issue_otp;
   if (!value) throw new Error('Unable to issue OTP');

@@ -9,7 +9,7 @@ import {
   type DraftProviderFormat,
   type ExamWorkflowStatus,
 } from '../exam-workflow';
-import type { AdminUser } from '../roles';
+import { normalizeAdminRole, type AdminUser } from '../roles';
 import { recordAdminAuditLog } from './audit';
 import { getAdminPool } from './db';
 
@@ -253,7 +253,7 @@ export async function deleteAdminExamDraft(id: string, actor: AdminUser): Promis
   if (!existing) {
     throw new CmsDraftError(404, 'NOT_FOUND', 'Không tìm thấy bản nháp cần xóa.');
   }
-  if (existing.workflowStatus === 'published' && actor.role !== 'super_admin') {
+  if (existing.workflowStatus === 'published' && normalizeAdminRole(actor.role) !== 'admin') {
     throw new CmsDraftError(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được xóa bản nháp đã xuất bản.');
   }
   await getAdminPool().query('DELETE FROM admin_exam_drafts WHERE id = $1', [id]);

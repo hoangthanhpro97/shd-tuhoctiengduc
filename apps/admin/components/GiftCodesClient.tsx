@@ -14,14 +14,15 @@ import {
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { isGiftCodeUsable, type GiftCodeRecord } from '../lib/gift-codes';
-import type { AdminRole } from '../lib/roles';
+import { hasPermission } from '../lib/permissions';
+import type { AnyAdminRole } from '../lib/roles';
 
 export function GiftCodesClient({
   initialItems,
   userRole,
 }: {
   initialItems: GiftCodeRecord[];
-  userRole: AdminRole;
+  userRole: AnyAdminRole;
 }) {
   const router = useRouter();
   const [items, setItems] = useState<GiftCodeRecord[]>(initialItems);
@@ -37,7 +38,7 @@ export function GiftCodesClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const canManage = userRole === 'super_admin';
+  const canManage = hasPermission(userRole, 'gift_codes:write');
 
   async function handleRefresh() {
     setRefreshing(true);
