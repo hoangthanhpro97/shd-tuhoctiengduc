@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Internal reference docs (PO/Proposal source drafts)
+docs/references/
+
 # Temporary profiles & caches
 .chrome-temp-profile/
 .turbo/
