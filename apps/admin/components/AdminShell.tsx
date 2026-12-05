@@ -3,58 +3,117 @@
 import {
   BarChart3,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
   ExternalLink,
+  FolderTree,
   Gift,
+  GraduationCap,
   LogOut,
+  Megaphone,
   Menu,
+  Music,
+  RefreshCw,
+  Server,
+  ShieldCheck,
   SlidersHorizontal,
+  UserCheck,
+  UserCog,
   Users,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import {
+  ADMIN_FEATURE_FLAGS,
+  canRoleAccessModule,
+  getBreadcrumbs,
+  getNavigationGroups,
+  isModuleVisibleInNav,
+  type AdminFeatureFlags,
+  type AdminNavIconKey,
+  type AdminNavModuleDefinition,
+} from '../lib/navigation';
 import {
   ADMIN_ROLE_DEFINITIONS,
-  canAccessRoute,
+  getRoleDisplayMeta,
   type AdminRole,
-  type AdminRouteKey,
   type AdminUser,
 } from '../lib/roles';
 
-interface NavItem {
-  key: AdminRouteKey;
-  href: string;
-  label: string;
-  icon: typeof BarChart3;
-}
+const NAV_ICON_MAP: Record<AdminNavIconKey, LucideIcon> = {
+  dashboard: BarChart3,
+  catalog: FolderTree,
+  exams: BookOpen,
+  reviews: ClipboardCheck,
+  lessons: GraduationCap,
+  media: Music,
+  students: UserCheck,
+  leads: Users,
+  crm: RefreshCw,
+  'gift-codes': Gift,
+  settings: SlidersHorizontal,
+  marketing: Megaphone,
+  staff: UserCog,
+  compliance: ShieldCheck,
+  system: Server,
+};
 
-const NAV_ITEMS: NavItem[] = [
-  { key: 'dashboard', href: '/', label: 'Dashboard KPI & Phễu', icon: BarChart3 },
-  { key: 'leads', href: '/leads', label: 'Khách hàng & CRM', icon: Users },
-  { key: 'exams', href: '/exams', label: 'Ngân hàng Đề', icon: BookOpen },
-  { key: 'gift-codes', href: '/gift-codes', label: 'Mã quà tặng (Gift Codes)', icon: Gift },
-  { key: 'settings', href: '/settings', label: 'Cấu hình Banner', icon: SlidersHorizontal },
-];
+function isNavItemActive(pathname: string, item: AdminNavModuleDefinition): boolean {
+  if (item.href === '/') {
+    return pathname === '/';
+  }
+  if (item.href === '/exams' && pathname.startsWith('/exams/reviews')) {
+    return false;
+  }
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
 
 export function AdminShell({
   user,
   allowDemoLogin,
   studentWebUrl,
+  featureFlags = ADMIN_FEATURE_FLAGS,
   children,
 }: {
   user: AdminUser;
   allowDemoLogin: boolean;
   studentWebUrl: string;
+  featureFlags?: AdminFeatureFlags;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() || '/';
   const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [switchingRole, setSwitchingRole] = useState<AdminRole | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const roleDef = ADMIN_ROLE_DEFINITIONS[user.role];
+  const canonicalMeta = getRoleDisplayMeta(user.role);
+
+  const visibleGroups = useMemo(
+    () => getNavigationGroups(user.role, featureFlags),
+    [user.role, featureFlags],
+  );
+
+  const breadcrumbs = useMemo(() => getBreadcrumbs(pathname), [pathname]);
+
+  const roleModuleStats = useMemo(() => {
+    const allPermitted = visibleGroups.reduce((acc, g) => acc + g.items.length, 0);
+    return { activeCount: allPermitted };
+  }, [visibleGroups]);
+
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  function toggleGroup(groupId: string) {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  }
 
   async function handleRoleSwitch(nextRole: AdminRole) {
     if (nextRole === user.role || switchingRole) return;
@@ -84,10 +143,14 @@ export function AdminShell({
     }
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-white px-4 py-5">
+  const renderSidebarContent = (mode: 'desktop' | 'mobile') => (
+    <div className="flex h-full flex-col justify-between overflow-y-auto bg-white px-4 py-5">
       <div>
-        <Link href="/" className="flex items-center gap-3 px-2" onClick={() => setMobileNavOpen(false)}>
+        <Link
+          href="/"
+          className="flex items-center gap-3 px-2"
+          onClick={() => setMobileNavOpen(false)}
+        >
           <img
             src="/logo-shd-tu-hoc-tieng-duc.png"
             alt="SHD Education"
@@ -96,53 +159,93 @@ export function AdminShell({
         </Link>
         <div className="mt-2 px-2">
           <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#da2527]">
-            SHD Admin Portal · MVP
+            SHD Learning Ops Center
           </span>
         </div>
 
-        <nav className="mt-7 space-y-1.5" aria-label="Điều hướng quản trị">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const allowed = canAccessRoute(user.role, item.key);
-            const active =
-              item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
-
+        <nav className="mt-6 space-y-4" aria-label={`Điều hướng quản trị (${mode})`}>
+          {visibleGroups.map(({ group, items }) => {
+            const isCollapsed = Boolean(collapsedGroups[group.id]);
             return (
-              <Link
-                key={item.key}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all ${
-                  active
-                    ? 'bg-rose-50 text-[#da2527] ring-1 ring-rose-200/80'
-                    : allowed
-                      ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                      : 'text-slate-400 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
-                </span>
-                {!allowed && (
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
-                    Khóa
+              <section key={group.id} aria-labelledby={`nav-group-${mode}-${group.id}`}>
+                <button
+                  id={`nav-group-${mode}-${group.id}`}
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggleGroup(group.id)}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-extrabold uppercase tracking-wider text-slate-400 transition-colors hover:bg-slate-50 hover:text-slate-700"
+                >
+                  <span>
+                    {group.code}. {group.label}
                   </span>
+                  {isCollapsed ? (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
+
+                {!isCollapsed && (
+                  <ul className="mt-1 space-y-1">
+                    {items.map((item) => {
+                      if (!isModuleVisibleInNav(user.role, item, featureFlags)) {
+                        return null;
+                      }
+                      const Icon = NAV_ICON_MAP[item.iconKey];
+                      const active = isNavItemActive(pathname, item);
+                      const permitted = canRoleAccessModule(user.role, item);
+                      if (!permitted) return null;
+
+                      return (
+                        <li key={item.id}>
+                          <Link
+                            href={item.href}
+                            onClick={() => setMobileNavOpen(false)}
+                            className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
+                              active
+                                ? 'bg-rose-50 text-[#da2527] ring-1 ring-rose-200/80'
+                                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            <span className="ml-2 shrink-0 text-[10px] font-bold text-slate-400">
+                              {item.id}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
-              </Link>
+              </section>
             );
           })}
         </nav>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs">
-        <p className="font-bold text-slate-800">{user.name}</p>
-        <p className="truncate text-slate-500">{user.email}</p>
-        <div className="mt-2 flex items-center justify-between">
-          <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#da2527]">
-            {roleDef.label}
-          </span>
-          <span className="text-[10px] font-semibold text-slate-400">{user.role}</span>
+      <div className="mt-6 space-y-3">
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+          <span className="font-bold text-slate-700">
+            {roleModuleStats.activeCount} phân hệ khả dụng
+          </span>{' '}
+          được bật cho vai trò của bạn; các phân hệ đang xây dựng được ẩn theo feature flag.
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs">
+          <p className="font-bold text-slate-800">{user.name}</p>
+          <p className="truncate text-slate-500">{user.email}</p>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#da2527]">
+              {roleDef.label}
+            </span>
+            <span className="text-[10px] font-semibold text-slate-400">
+              {canonicalMeta.role}
+              {user.role !== canonicalMeta.role ? ` (${user.role})` : ''}
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -151,8 +254,8 @@ export function AdminShell({
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+      <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white lg:block">
+        <div className="sticky top-0 h-screen">{renderSidebarContent('desktop')}</div>
       </aside>
 
       {/* Mobile Sidebar Overlay */}
@@ -162,7 +265,7 @@ export function AdminShell({
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-10 w-64 border-r border-slate-200 bg-white">
+          <div className="relative z-10 w-72 border-r border-slate-200 bg-white">
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
@@ -171,7 +274,7 @@ export function AdminShell({
             >
               <X className="h-5 w-5" />
             </button>
-            {sidebarContent}
+            {renderSidebarContent('mobile')}
           </div>
         </div>
       )}
@@ -180,23 +283,52 @@ export function AdminShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
-                aria-label="Mở menu quản trị"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Vai trò:
-                </span>
-                <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-[#da2527] ring-1 ring-rose-200">
-                  {roleDef.label} ({user.role})
-                </span>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(true)}
+                  className="rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
+                  aria-label="Mở menu quản trị"
+                >
+                  <Menu className="h-4 w-4" />
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Vai trò:
+                  </span>
+                  <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-[#da2527] ring-1 ring-rose-200">
+                    {roleDef.label} ({canonicalMeta.role})
+                  </span>
+                </div>
               </div>
+
+              <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs">
+                {breadcrumbs.map((segment, index) => {
+                  const isLast = index === breadcrumbs.length - 1;
+                  return (
+                    <span key={`${segment.label}-${index}`} className="inline-flex items-center gap-1.5">
+                      {index > 0 && <ChevronRight className="h-3 w-3 text-slate-400" />}
+                      {segment.href && !isLast ? (
+                        <Link
+                          href={segment.href}
+                          className="font-semibold text-slate-500 transition-colors hover:text-[#da2527]"
+                        >
+                          {segment.label}
+                        </Link>
+                      ) : (
+                        <span
+                          className={
+                            isLast ? 'font-bold text-slate-800' : 'font-semibold text-slate-500'
+                          }
+                        >
+                          {segment.label}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
+              </nav>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
