@@ -9,6 +9,8 @@ export const EXPECTED_SCHEMA_TABLES = [
   'levels',
   'skills',
   'question_types',
+  'learning_topics',
+  'exam_topic_tags',
   'learning_goals',
   'persona_types',
   'exams',

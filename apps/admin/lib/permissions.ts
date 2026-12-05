@@ -2,6 +2,7 @@ import { normalizeAdminRole, type AnyAdminRole, type StaffCanonicalRole } from '
 
 export type AdminPermission =
   | 'dashboard:read'
+  | 'catalog:read'
   | 'catalog:manage'
   | 'exams:read'
   | 'exams:edit'
@@ -9,7 +10,9 @@ export type AdminPermission =
   | 'exams:publish'
   | 'exams:delete_published'
   | 'lessons:manage'
+  | 'media:read'
   | 'media:presign'
+  | 'media:manage'
   | 'students:read'
   | 'leads:read'
   | 'leads:reveal_phone'
@@ -28,6 +31,7 @@ export type AdminPermission =
 
 const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'dashboard:read',
+  'catalog:read',
   'catalog:manage',
   'exams:read',
   'exams:edit',
@@ -35,7 +39,9 @@ const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'exams:publish',
   'exams:delete_published',
   'lessons:manage',
+  'media:read',
   'media:presign',
+  'media:manage',
   'students:read',
   'leads:read',
   'leads:reveal_phone',
@@ -60,12 +66,15 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
   admin: ALL_ADMIN_PERMISSIONS,
   teacher: [
     'dashboard:read',
+    'catalog:read',
     'catalog:manage',
     'exams:read',
     'exams:edit',
     'exams:approve',
     'lessons:manage',
+    'media:read',
     'media:presign',
+    'media:manage',
     'students:read',
   ],
   advisor: [
@@ -90,7 +99,9 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
   ],
   auditor: [
     'dashboard:read',
+    'catalog:read',
     'exams:read',
+    'media:read',
     'students:read',
     'leads:read',
     'gift_codes:read',

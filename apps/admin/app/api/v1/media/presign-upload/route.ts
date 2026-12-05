@@ -1,13 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
-import {
-  createPresignedAudioUpload,
-  PresignAudioUploadSchema,
-  readR2EnvConfig,
-} from '../../../../../lib/media-presign';
-import { recordAdminAuditLog } from '../../../../../lib/server/audit';
 import { requireAdminApiAccess } from '../../../../../lib/server/auth';
-import { getAdminEnv } from '../../../../../lib/server/env';
+import { MediaServiceError, prepareMediaUpload } from '../../../../../lib/server/media-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,53 +12,15 @@ export async function POST(request: NextRequest) {
 
   try {
     const rawBody = await request.json().catch(() => null);
-    const parsed = PresignAudioUploadSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return Response.json(
-        {
-          error: 'VALIDATION_FAILED',
-          detail: parsed.error.issues[0]?.message ?? 'Dữ liệu file âm thanh không hợp lệ.',
-        },
-        { status: 400, headers: { 'cache-control': 'no-store' } },
-      );
-    }
-
-    const r2Config = readR2EnvConfig();
-    if (!r2Config.ok) {
-      return Response.json(
-        {
-          error: 'R2_NOT_CONFIGURED',
-          missingVars: r2Config.missing,
-          detail: `Thiếu cấu hình Cloudflare R2 (${r2Config.missing.join(', ')}). Vui lòng bổ sung vào .env hoặc Vercel Environment Variables (R2_S3_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME).`,
-        },
-        { status: 503, headers: { 'cache-control': 'no-store' } },
-      );
-    }
-
-    const { NEXT_PUBLIC_STUDENT_WEB_URL } = getAdminEnv();
-    const result = await createPresignedAudioUpload(
-      parsed.data,
-      r2Config.config,
-      NEXT_PUBLIC_STUDENT_WEB_URL,
-    );
-
-    await recordAdminAuditLog({
-      actorEmail: access.user.email,
-      actorRole: access.user.role,
-      action: 'PRESIGN_MEDIA_UPLOAD',
-      targetType: 'media_asset',
-      targetId: result.storageKey,
-      metadata: {
-        folder: parsed.data.folder,
-        originalFileName: parsed.data.fileName,
-        fileSizeBytes: parsed.data.fileSizeBytes,
-        contentType: parsed.data.contentType,
-        bucketName: result.bucketName,
-      },
-    });
-
+    const result = await prepareMediaUpload(rawBody, access.user);
     return Response.json(result, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
+    if (error instanceof MediaServiceError) {
+      return Response.json(
+        { error: error.code, detail: error.message, ...(error.details ?? {}) },
+        { status: error.status, headers: { 'cache-control': 'no-store' } },
+      );
+    }
     if (error instanceof z.ZodError) {
       return Response.json(
         { error: 'VALIDATION_FAILED', detail: 'Yêu cầu tạo URL upload không hợp lệ.' },

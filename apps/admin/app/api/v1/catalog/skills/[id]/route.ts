@@ -1,0 +1,46 @@
+import type { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { requireAdminApiAccess } from '../../../../../../lib/server/auth';
+import {
+  deleteSkill,
+  handleCatalogRouteError,
+  updateSkill,
+} from '../../../../../../lib/server/catalog-admin-service';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const IdSchema = z.string().uuid('ID kỹ năng không hợp lệ.');
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const access = await requireAdminApiAccess(request, { permission: 'catalog:manage' });
+  if (!access.ok) return access.response;
+
+  try {
+    const id = IdSchema.parse((await params).id);
+    const body = await request.json().catch(() => null);
+    const item = await updateSkill(id, body, access.user);
+    return Response.json({ item }, { headers: { 'cache-control': 'no-store' } });
+  } catch (err) {
+    return handleCatalogRouteError(err, 'Không thể cập nhật kỹ năng.');
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const access = await requireAdminApiAccess(request, { permission: 'catalog:manage' });
+  if (!access.ok) return access.response;
+
+  try {
+    const id = IdSchema.parse((await params).id);
+    const removed = await deleteSkill(id, access.user);
+    return Response.json({ ok: true, removed }, { headers: { 'cache-control': 'no-store' } });
+  } catch (err) {
+    return handleCatalogRouteError(err, 'Không thể xóa kỹ năng.');
+  }
+}

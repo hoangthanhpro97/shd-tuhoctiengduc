@@ -38,6 +38,7 @@ export const examStandards = pgTable('exam_standards', {
   code: varchar('code', { length: 32 }).notNull().unique(),
   name: varchar('name', { length: 128 }).notNull(),
   isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
 
 // 3. levels
@@ -46,6 +47,9 @@ export const levels = pgTable('levels', {
   code: varchar('code', { length: 16 }).notNull().unique(),
   name: varchar('name', { length: 64 }).notNull(),
   rankOrder: integer('rank_order').notNull().unique(),
+  isActive: boolean('is_active').notNull().default(true),
+  description: text('description'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
 
 // 4. skills
@@ -53,6 +57,10 @@ export const skills = pgTable('skills', {
   id: uuid('id').primaryKey().defaultRandom(),
   code: varchar('code', { length: 32 }).notNull().unique(),
   name: varchar('name', { length: 64 }).notNull(),
+  displayOrder: integer('display_order').notNull().default(10),
+  isActive: boolean('is_active').notNull().default(true),
+  description: text('description'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
 
 // 5. question_types
@@ -61,7 +69,43 @@ export const questionTypes = pgTable('question_types', {
   code: varchar('code', { length: 32 }).notNull().unique(),
   name: varchar('name', { length: 64 }).notNull(),
   scoringMethod: varchar('scoring_method', { length: 32 }).notNull().default('exact_match'),
+  isActive: boolean('is_active').notNull().default(true),
+  description: text('description'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
+
+// 50. learning_topics
+export const learningTopics = pgTable('learning_topics', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: varchar('code', { length: 64 }).notNull().unique(),
+  slug: varchar('slug', { length: 96 }).notNull().unique(),
+  name: varchar('name', { length: 128 }).notNull(),
+  description: text('description'),
+  displayOrder: integer('display_order').notNull().default(10),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+// 51. exam_topic_tags
+export const examTopicTags = pgTable(
+  'exam_topic_tags',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    topicId: uuid('topic_id')
+      .notNull()
+      .references(() => learningTopics.id, { onDelete: 'restrict' }),
+    examId: uuid('exam_id')
+      .notNull()
+      .references(() => exams.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('uq_exam_topic_tags_topic_exam').on(table.topicId, table.examId),
+    index('idx_exam_topic_tags_exam').on(table.examId),
+    index('idx_exam_topic_tags_topic').on(table.topicId),
+  ],
+);
 
 // 6. learning_goals
 export const learningGoals = pgTable('learning_goals', {
@@ -235,14 +279,25 @@ export const assets = pgTable(
     fileSizeBytes: bigint('file_size_bytes', { mode: 'number' }),
     durationSeconds: integer('duration_seconds'),
     mimeType: varchar('mime_type', { length: 64 }),
+    uploadStatus: varchar('upload_status', { length: 24 }).notNull().default('verified'),
+    sha256Checksum: varchar('sha256_checksum', { length: 128 }),
+    uploadedBy: varchar('uploaded_by', { length: 160 }),
+    originalFilename: varchar('original_filename', { length: 255 }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true, mode: 'date' }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     check(
       'chk_assets_asset_type',
-      sql`${table.assetType} IN ('audio_mp3', 'image_png', 'image_webp')`
+      sql`${table.assetType} IN ('audio_mp3', 'image_png', 'image_webp', 'image_jpg', 'document_pdf')`
+    ),
+    check(
+      'chk_assets_upload_status',
+      sql`${table.uploadStatus} IN ('pending', 'verified', 'missing', 'failed')`
     ),
     unique('assets_storage_path_unique').on(table.storagePath),
+    index('idx_assets_type_status').on(table.assetType, table.uploadStatus, table.createdAt),
   ]
 );
 
@@ -916,7 +971,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );

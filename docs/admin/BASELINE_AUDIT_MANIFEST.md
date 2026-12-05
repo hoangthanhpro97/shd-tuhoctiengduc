@@ -197,3 +197,11 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
 ### 7.3. Ghi chú Migration `0035` (`WP04`) & Hoàn tác
 - **Phạm vi DDL `0035_staff_auth_sessions_and_pii_hmac.sql`:** Hoàn toàn additive & non-destructive — bổ sung 4 cột (`password_hash`, `token_version`, `last_login_at`, `updated_at`) trên `staff_users`, tạo bảng `staff_sessions` (`49` bảng nghiệp vụ), mở rộng constraint `admin_audit_logs`, và hỗ trợ tham số `p_phone_hash` keyed HMAC tùy chọn ở `create_learner` / `issue_otp` mà vẫn giữ nguyên `31` đề thi & hồ sơ hiện hữu.
 - **Hoàn tác an toàn nếu rollback `WP04`:** Deploy lại commit trước (`49e32b1`), chạy `ALLOW_ADMIN_DEMO_LOGIN=true` chỉ ở môi trường Demo (tuyệt đối không trên Prod); không cần xóa bảng `staff_sessions` hoặc các cột additive vì tương thích ngược 100% với schema cũ. Nếu buộc phải hoàn tác DDL về `0034`, khôi phục Neon snapshot chụp trước `0035` hoặc `DROP TABLE IF EXISTS staff_sessions` + trả signature `create_learner`/`issue_otp` về `0034`/`0010` theo script có kiểm soát.
+
+### 7.4. Ghi nhận Migration `0036` (`WP06` — Catalog Topics & Media Vault Integrity)
+- **Migration mới (additive-only):** [0036_catalog_topics_and_media_integrity.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0036_catalog_topics_and_media_integrity.sql) nâng tổng số bảng công khai lên **`51` bảng** (`50` bảng nghiệp vụ + `__shd_migrations` khi liệt kê trên Postgres Live; `51` trong `EXPECTED_SCHEMA_TABLES` khớp `tables.ts`).
+- **Nội dung DDL additive:**
+  - Mở rộng `levels`, `exam_standards`, `skills`, `question_types` (`is_active`, `description`, `display_order`, `updated_at`) giữ nguyên dữ liệu hiện có.
+  - Tạo `learning_topics` và `exam_topic_tags` với khóa ngoại `ON DELETE RESTRICT` trên `topic_id` để chống xóa chủ đề đang gắn đề.
+  - Mở rộng `assets` (`image_jpg`, `document_pdf`, `upload_status` mặc định `'verified'` cho asset cũ và `'pending'` cho presign mới, `sha256_checksum`, `uploaded_by`, `original_filename`, `verified_at`, `updated_at`) và bổ sung actions audit Catalog/Media trên `admin_audit_logs`.
+- **Hoàn tác an toàn nếu rollback `WP06`:** Deploy lại app ở commit `WP05` (`bacbb3c`); các cột additive & 2 bảng mới không ảnh hưởng luồng Web hay đề thi hiện hữu (`31` đề). Nếu cần hoàn tác schema, khôi phục Neon snapshot chụp trước `0036` (không chạy `DROP` tùy tiện trong giờ hoạt động).
