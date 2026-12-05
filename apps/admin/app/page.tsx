@@ -8,7 +8,11 @@ import { getAdminShellConfig } from '../lib/server/shell-context';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ range?: string; standard?: string }>;
+}) {
   const { user, forbidden } = await requireAdminPageAccess('dashboard');
   const shellConfig = getAdminShellConfig();
 
@@ -20,7 +24,12 @@ export default async function AdminDashboardPage() {
     );
   }
 
-  const data = await getDashboardKpiData();
+  const resolvedParams = searchParams ? await searchParams : {};
+  const data = await getDashboardKpiData({
+    range: resolvedParams.range ?? null,
+    standard: resolvedParams.standard ?? null,
+    actorRole: user.role,
+  });
 
   return (
     <AdminShell user={user} {...shellConfig}>

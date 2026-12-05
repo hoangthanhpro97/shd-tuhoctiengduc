@@ -11,6 +11,15 @@ const OptionalVietnamesePhoneNumberSchema = z.preprocess(
 
 export const AgeGroupSchema = z.enum(['student_under18', 'university', 'worker', 'parent']);
 
+export const MIN_ADULT_AGE = 18;
+
+export function getLearnerAgeAtYear(
+  birthYear: number,
+  referenceYear: number = new Date().getFullYear(),
+): number {
+  return referenceYear - birthYear;
+}
+
 export const UnlockResultPayloadSchema = z
   .object({
     fullName: z.string().trim().min(1),
@@ -22,7 +31,15 @@ export const UnlockResultPayloadSchema = z
   })
   .strict()
   .superRefine((payload, context) => {
-    if (payload.ageGroup === 'student_under18' && !payload.parentPhoneNumber) {
+    const calculatedAge = getLearnerAgeAtYear(payload.birthYear);
+    if (calculatedAge < MIN_ADULT_AGE && payload.ageGroup !== 'student_under18') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ageGroup'],
+        message: 'Learners under 18 based on birthYear must use student_under18 ageGroup',
+      });
+    }
+    if ((calculatedAge < MIN_ADULT_AGE || payload.ageGroup === 'student_under18') && !payload.parentPhoneNumber) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['parentPhoneNumber'],
@@ -59,6 +76,7 @@ export const VerifyOtpPayloadSchema = z
   .object({
     challengeId: z.string().uuid(),
     code: z.string().regex(/^\d{6}$/u),
+    consentShdEducation: z.boolean().default(false),
     consentShdCareer: z.boolean().default(false),
   })
   .strict();

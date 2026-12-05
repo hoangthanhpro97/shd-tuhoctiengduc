@@ -8,6 +8,22 @@ import { sourceExamSlug } from '../../data/exam-book-sets';
 
 export type LocalSectionFilter = 'lesen' | 'hoeren' | 'all';
 
+/**
+ * SEC-05: Local RAM fallback is forbidden in production or when ALLOW_LOCAL_FALLBACK is not explicitly 'true'.
+ */
+export function isLocalFallbackAllowed(): boolean {
+  const allowFlag = process.env.ALLOW_LOCAL_FALLBACK?.trim().toLowerCase() === 'true';
+  const nodeEnv = process.env.NODE_ENV?.trim().toLowerCase();
+  const runtimeStage = process.env.SHD_RUNTIME_STAGE?.trim().toLowerCase();
+  return allowFlag && nodeEnv !== 'production' && runtimeStage !== 'production';
+}
+
+function assertLocalFallbackAllowed(): void {
+  if (!isLocalFallbackAllowed()) {
+    throw new Error('LOCAL_FALLBACK_DISABLED: In-memory attempt fallback is disabled in this environment.');
+  }
+}
+
 type LocalAttempt = {
   ownerTokenHash: string;
   state: AttemptStatePayload;
@@ -35,6 +51,7 @@ function publicState(attempt: LocalAttempt) {
 }
 
 export async function createLocalAttempt(input: { slug: string; mode: AttemptMode; sectionFilter: LocalSectionFilter; ownerTokenHash: string }) {
+  assertLocalFallbackAllowed();
   const sourceSlug = sourceExamSlug(input.slug);
   const exam = await getExamBySlug(sourceSlug);
   if (!exam) return null;
@@ -83,6 +100,7 @@ async function loadRawExam(slug: string) {
 }
 
 export async function ensureLocalAttempt(attemptId: string, ownerTokenHash: string) {
+  if (!isLocalFallbackAllowed()) return null;
   if (attempts.has(attemptId)) {
     const existing = attempts.get(attemptId)!;
     if (existing.ownerTokenHash !== ownerTokenHash) {
@@ -122,6 +140,7 @@ export async function ensureLocalAttempt(attemptId: string, ownerTokenHash: stri
 }
 
 export function getLocalAttempt(attemptId: string, ownerTokenHash?: string) {
+  if (!isLocalFallbackAllowed()) return null;
   const attempt = attempts.get(attemptId);
   if (!attempt || (ownerTokenHash && attempt.ownerTokenHash !== ownerTokenHash)) return null;
   return attempt;
@@ -163,6 +182,7 @@ export function gradeLocalAttempt(attemptId: string, submissionType: 'manual' | 
 }
 
 export function getLocalResult(attemptId: string): AttemptResultPublicPayload | null {
+  if (!isLocalFallbackAllowed()) return null;
   const result = attempts.get(attemptId)?.result;
   if (!result) return null;
   return AttemptResultPublicPayloadSchema.parse({
@@ -194,6 +214,7 @@ export function getLocalResult(attemptId: string): AttemptResultPublicPayload | 
 }
 
 export function listLocalAttempts(ownerTokenHash: string, limit = 20) {
+  if (!isLocalFallbackAllowed()) return [];
   return [...attempts.values()]
     .filter((attempt) => attempt.ownerTokenHash === ownerTokenHash)
     .sort((a, b) => b.state.startedAt.localeCompare(a.state.startedAt))

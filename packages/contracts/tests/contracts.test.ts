@@ -121,8 +121,27 @@ describe('Contracts Package', () => {
 
     expect(() => UnlockResultPayloadSchema.parse(base)).toThrow();
     expect(() => UnlockResultPayloadSchema.parse({ ...base, parentPhoneNumber: '' })).toThrow();
+    // E2E-11: Under-18 birthYear spoofing an adult ageGroup must be rejected
+    expect(() =>
+      UnlockResultPayloadSchema.parse({ ...base, ageGroup: 'university', parentPhoneNumber: '' }),
+    ).toThrow();
+    expect(() =>
+      UnlockResultPayloadSchema.parse({
+        ...base,
+        ageGroup: 'worker',
+        parentPhoneNumber: '0987654321',
+      }),
+    ).toThrow();
+
     expect(UnlockResultPayloadSchema.parse({ ...base, parentPhoneNumber: '0987654321' })).toMatchObject(base);
-    expect(UnlockResultPayloadSchema.parse({ ...base, ageGroup: 'university', parentPhoneNumber: '' })).toMatchObject({
+    expect(
+      UnlockResultPayloadSchema.parse({
+        ...base,
+        birthYear: 2000,
+        ageGroup: 'university',
+        parentPhoneNumber: '',
+      }),
+    ).toMatchObject({
       fullName: 'Demo Learner',
       ageGroup: 'university',
     });

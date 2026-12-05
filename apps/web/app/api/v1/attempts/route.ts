@@ -6,7 +6,7 @@ import { startAttempt, parseStartResponse } from '../../../../lib/server/attempt
 import { mapDatabaseError, problemResponse } from '../../../../lib/server/problems';
 import { ensureVisitor, getVisitorTokenHash } from '../../../../lib/server/session';
 import { examSlugCandidates } from '../../../../data/exam-book-sets';
-import { createLocalAttempt, listLocalAttempts } from '../../../../lib/server/local-attempt-store';
+import { createLocalAttempt, isLocalFallbackAllowed, listLocalAttempts } from '../../../../lib/server/local-attempt-store';
 
 export const runtime = 'nodejs';
 
@@ -29,13 +29,38 @@ export async function POST(request: import('next/server').NextRequest) {
       const result = NextResponse.json(payload, { status: 201, headers: { 'cache-control': 'no-store' } });
       for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
       return result;
-    } catch {
-      const local = await createLocalAttempt({ slug: body.slug, mode: body.mode, sectionFilter: body.sectionFilter, ownerTokenHash: tokenHash });
-      if (!local) return problemResponse(404, 'CONTENT_NOT_PUBLISHED', 'Published exam not found.');
-      const payload = { ...parseStartResponse(local.state), sectionFilter: body.sectionFilter };
-      const result = NextResponse.json(payload, { status: 201, headers: { 'cache-control': 'no-store', 'x-shd-runtime': 'local-fixture' } });
-      for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
-      return result;
+    } catch (dbError) {
+      if (isLocalFallbackAllowed()) {
+        const local = await createLocalAttempt({
+          slug: body.slug,
+          mode: body.mode,
+          sectionFilter: body.sectionFilter,
+          ownerTokenHash: tokenHash,
+        });
+        if (!local) return problemResponse(404, 'CONTENT_NOT_PUBLISHED', 'Published exam not found.');
+        const payload = { ...parseStartResponse(local.state), sectionFilter: body.sectionFilter };
+        const result = NextResponse.json(payload, {
+          status: 201,
+          headers: { 'cache-control': 'no-store', 'x-shd-runtime': 'local-fixture' },
+        });
+        for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
+        return result;
+      }
+
+      if (dbError instanceof Error && dbError.message === 'CONTENT_NOT_PUBLISHED') {
+        return problemResponse(404, 'CONTENT_NOT_PUBLISHED', 'Published exam not found.', '/api/v1/attempts');
+      }
+
+      const mapped = mapDatabaseError(dbError, '/api/v1/attempts');
+      if (mapped.status !== 500) {
+        return mapped;
+      }
+      return problemResponse(
+        503,
+        'SERVICE_UNAVAILABLE',
+        'Attempt persistence database is temporarily unavailable.',
+        '/api/v1/attempts',
+      );
     }
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -100,7 +125,22 @@ export async function GET(request: import('next/server').NextRequest) {
       startedAt: new Date(row.started_at).toISOString(),
     })) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
-    console.warn('attempt history unavailable:', error instanceof Error ? error.message : error);
-    return Response.json({ items: listLocalAttempts(tokenHash, limit) }, { headers: { 'cache-control': 'no-store', 'x-shd-runtime': 'local-fixture' } });
+    console.warn('attempt history unavailable:', error instanceof Error ? error.message : 'unknown');
+    if (isLocalFallbackAllowed()) {
+      return Response.json(
+        { items: listLocalAttempts(tokenHash, limit) },
+        { headers: { 'cache-control': 'no-store', 'x-shd-runtime': 'local-fixture' } },
+      );
+    }
+    const mapped = mapDatabaseError(error, '/api/v1/attempts');
+    if (mapped.status !== 500) {
+      return mapped;
+    }
+    return problemResponse(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'Attempt history database is temporarily unavailable.',
+      '/api/v1/attempts',
+    );
   }
 }

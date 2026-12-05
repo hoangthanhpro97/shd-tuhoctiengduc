@@ -1,5 +1,12 @@
 import 'server-only';
-import { GranularConsentSchema, IssueOtpPayloadSchema, LeadGatePayloadSchema, VerifyOtpPayloadSchema } from '@shd/contracts';
+import {
+  getLearnerAgeAtYear,
+  GranularConsentSchema,
+  IssueOtpPayloadSchema,
+  LeadGatePayloadSchema,
+  MIN_ADULT_AGE,
+  VerifyOtpPayloadSchema,
+} from '@shd/contracts';
 import { encryptPhoneEnvelope, hmacPhoneNumber } from '@shd/db';
 import { getAppPool } from './db';
 import { getServerEnv } from './env';
@@ -14,11 +21,14 @@ function maskPhone(phone: string): string {
 
 export async function createLeadGate(tokenHash: string, attemptId: string, input: unknown) {
   const payload = LeadGatePayloadSchema.parse(input);
+  const age = getLearnerAgeAtYear(payload.birthYear);
+  const isUnder18 = age < MIN_ADULT_AGE || payload.ageGroup === 'student_under18';
+  const resolvedAgeGroup = isUnder18 ? 'student_under18' : payload.ageGroup;
   const encryptedPhone = encryptPhoneEnvelope(payload.phoneNumber);
   const hashedPhone = hashPhone(payload.phoneNumber);
   const learner = await getAppPool().query<{ create_learner: string }>(
     `SELECT create_learner($1, $2, $3, NULL, $4, $5, $6) AS create_learner`,
-    [tokenHash, payload.fullName, payload.phoneNumber, payload.ageGroup, encryptedPhone, hashedPhone],
+    [tokenHash, payload.fullName, payload.phoneNumber, resolvedAgeGroup, encryptedPhone, hashedPhone],
   );
   const learnerId = learner.rows[0]?.create_learner;
   if (!learnerId) throw new Error('Unable to create learner');
@@ -29,7 +39,7 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
     learnerId,
     payload.learningTarget,
   ]);
-  if (payload.ageGroup === 'student_under18' && payload.parentPhoneNumber) {
+  if (isUnder18 && payload.parentPhoneNumber) {
     await getAppPool().query(
       `SELECT create_guardian($1, $2, $3, $4, 'parent')`,
       [tokenHash, learnerId, hashPhone(payload.parentPhoneNumber), encryptPhoneEnvelope(payload.parentPhoneNumber)],
@@ -47,6 +57,9 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
     challengeId: value.challenge_id,
     maskedPhoneNumber: maskPhone(payload.phoneNumber),
     expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    guardianVerificationRequired: isUnder18,
+    guardianVerificationStatus: isUnder18 ? 'pending' : 'not_required',
+    marketingOptInRecorded: isUnder18 ? false : payload.consentShdCareer,
   };
 }
 
@@ -62,10 +75,22 @@ export async function verifyOtp(tokenHash: string, input: unknown) {
     [tokenHash, payload.challengeId],
   );
   const learnerId = learner.rows[0]?.get_verified_otp_learner;
-  return { verified: true, learnerId, challengeId: payload.challengeId, consentShdCareer: payload.consentShdCareer };
+  return {
+    verified: true,
+    learnerId,
+    challengeId: payload.challengeId,
+    consentShdEducation: payload.consentShdEducation,
+    consentShdCareer: payload.consentShdCareer,
+  };
 }
 
-export async function recordConsent(tokenHash: string, learnerId: string, attemptId: string, challengeId: string, consentShdCareer: boolean) {
+export async function recordConsent(
+  tokenHash: string,
+  learnerId: string,
+  attemptId: string,
+  challengeId: string,
+  consentInput: { consentShdEducation: boolean; consentShdCareer: boolean },
+) {
   await getAppPool().query(`SELECT mark_phone_verified($1, $2, $3, $4)`, [tokenHash, learnerId, challengeId, attemptId]);
   const text = await getAppPool().query<{ id: string; code: string }>(
     `SELECT ct.id, cp.code FROM consent_texts ct JOIN consent_purposes cp ON cp.id = ct.purpose_id WHERE cp.code IN ('shd_education', 'shd_career') AND ct.version_number = 1 AND ct.target_audience = 'learner' ORDER BY cp.code`,
@@ -73,10 +98,35 @@ export async function recordConsent(tokenHash: string, learnerId: string, attemp
   const educationTextId = text.rows.find((row) => row.code === 'shd_education')?.id;
   const careerTextId = text.rows.find((row) => row.code === 'shd_career')?.id;
   if (!educationTextId) throw new Error('CONSENT_REQUIRED: Education consent text is not configured');
-  const consent = GranularConsentSchema.parse({ consentShdEducation: true });
-  if (!consent.consentShdEducation) throw new Error('CONSENT_REQUIRED: Education consent is required');
+
+  const consent = GranularConsentSchema.safeParse({
+    consentShdEducation: consentInput.consentShdEducation,
+    consentShdCareer: consentInput.consentShdCareer,
+  });
+  if (!consent.success) {
+    throw new Error('CONSENT_REQUIRED: Education consent is required');
+  }
+
   await getAppPool().query(`SELECT record_consent($1, $2, $3, 'granted', 'web', NULL)`, [tokenHash, learnerId, educationTextId]);
-  if (consentShdCareer && careerTextId) await getAppPool().query(`SELECT record_consent($1, $2, $3, 'granted', 'web', NULL)`, [tokenHash, learnerId, careerTextId]);
+
+  if (consent.data.consentShdCareer && careerTextId) {
+    const guardianCheck = await getAppPool().query<{ is_under_18: boolean; approved: boolean }>(
+      `SELECT l.is_under_18,
+              EXISTS (
+                SELECT 1
+                FROM guardians g
+                WHERE g.learner_id = l.id AND g.verification_status = 'approved'
+              ) AS approved
+       FROM learners l
+       WHERE l.id = $1`,
+      [learnerId],
+    );
+    const guardianState = guardianCheck.rows[0];
+    const canGrantCareerConsent = guardianState ? !guardianState.is_under_18 || guardianState.approved : false;
+    if (canGrantCareerConsent) {
+      await getAppPool().query(`SELECT record_consent($1, $2, $3, 'granted', 'web', NULL)`, [tokenHash, learnerId, careerTextId]);
+    }
+  }
 }
 
 export async function unlockAttempt(tokenHash: string, attemptId: string, challengeId: string) {

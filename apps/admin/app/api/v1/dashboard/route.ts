@@ -8,8 +8,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const access = await requireAdminApiAccess(request, { permission: 'dashboard:read' });
   if (!access.ok) return access.response;
+
   try {
-    const data = await getDashboardKpiData();
+    const searchParams = request.nextUrl.searchParams;
+    const data = await getDashboardKpiData({
+      range: searchParams.get('range'),
+      standard: searchParams.get('standard'),
+      actorRole: access.user.role,
+    });
     return Response.json(data, { headers: { 'cache-control': 'no-store' } });
   } catch {
     return Response.json(

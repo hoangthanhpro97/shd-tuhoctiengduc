@@ -11,7 +11,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!tokenHash) return problemResponse(401, 'UNAUTHORIZED', 'Visitor session is required.');
   try {
     const verified = await verifyOtp(tokenHash, await request.json());
-    await recordConsent(tokenHash, verified.learnerId, (await context.params).id, verified.challengeId, verified.consentShdCareer);
+    await recordConsent(tokenHash, verified.learnerId, (await context.params).id, verified.challengeId, {
+      consentShdEducation: verified.consentShdEducation,
+      consentShdCareer: verified.consentShdCareer,
+    });
     return Response.json({ verified: true }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     if (error instanceof z.ZodError) return problemResponse(400, 'VALIDATION_FAILED', 'Invalid OTP payload.');

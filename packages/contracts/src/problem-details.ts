@@ -18,6 +18,7 @@ export const ProblemCodeSchema = z.enum([
   'AUDIO_LIMIT_EXCEEDED',
   'UNAUTHORIZED',
   'CONTENT_NOT_PUBLISHED',
+  'SERVICE_UNAVAILABLE',
 ]);
 
 export const ProblemDetailsSchema = z
