@@ -160,6 +160,37 @@ export const DraftMetadataSchema = z
   })
   .strict();
 
+export const UpdateDraftMetadataSchema = DraftMetadataSchema.partial()
+  .extend({
+    expectedUpdatedAt: z
+      .string()
+      .trim()
+      .min(10, 'expectedUpdatedAt không hợp lệ.')
+      .max(64, 'expectedUpdatedAt không hợp lệ.')
+      .optional(),
+  })
+  .strict();
+
+export function collectDraftAudioUrls(rawPayload: unknown): string[] {
+  const payloadObj =
+    rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
+      ? (rawPayload as Record<string, unknown>)
+      : {};
+  const sections = Array.isArray(payloadObj.sections)
+    ? (payloadObj.sections as Array<Record<string, unknown>>)
+    : [];
+  const urls = new Set<string>();
+  for (const section of sections) {
+    for (const unit of extractSectionUnits(section)) {
+      const audioUrl = unit.stimulus?.audioUrl;
+      if (typeof audioUrl === 'string' && audioUrl.trim().length > 0) {
+        urls.add(audioUrl.trim());
+      }
+    }
+  }
+  return [...urls];
+}
+
 export function slugifyExamCode(input: string): string {
   return input
     .normalize('NFKD')
@@ -277,11 +308,19 @@ function isValidAudioUrl(value: unknown): boolean {
   return /^(\/audio\/.+\.mp3|https?:\/\/.+\.(mp3|m4a|wav|ogg)(\?.*)?)$/iu.test(trimmed);
 }
 
+export interface RunAiTechnicalCheckOptions {
+  assetStatusesByPath?: ReadonlyMap<string, string>;
+  requireRegisteredAssets?: boolean;
+}
+
 /**
  * Chạy kiểm định kỹ thuật phía server dùng validateExamFixture() từ @shd/contracts
- * theo 5 tiêu chí: Schema strict, Section >= 1, SEO câu 1-2, Thang điểm policy, Audio Hören.
+ * theo 5 tiêu chí: Schema strict, Section >= 1, SEO câu 1-2, Thang điểm policy, Audio Hören (+ đối chiếu DB assets nếu có).
  */
-export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
+export function runAiTechnicalCheck(
+  rawPayload: unknown,
+  options?: RunAiTechnicalCheckOptions,
+): AiCheckReport {
   const checkedAt = new Date().toISOString();
   const payloadObj =
     rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
@@ -449,9 +488,40 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
     });
   }
 
-  // (e) Section/part Hoeren phải có audioUrl hợp lệ
+  // (e) Section/part Hoeren phải có audioUrl hợp lệ & xác minh trạng thái trong R2 Vault nếu truyền assetStatusesByPath
   const hoerenUnits = extractedUnits.filter((unit) => unit.skill === 'Hoeren');
   const badAudioUnits = hoerenUnits.filter((unit) => !isValidAudioUrl(unit.stimulus?.audioUrl));
+  const brokenAssetMessages: string[] = [];
+  const unverifiedAssetWarnings: string[] = [];
+
+  if (options?.assetStatusesByPath) {
+    for (const unit of hoerenUnits) {
+      const rawUrl = unit.stimulus?.audioUrl;
+      if (!isValidAudioUrl(rawUrl) || typeof rawUrl !== 'string') continue;
+      const cleanUrl = rawUrl.trim();
+      const status = options.assetStatusesByPath.get(cleanUrl);
+      if (status === 'missing' || status === 'failed') {
+        brokenAssetMessages.push(
+          `Tài nguyên audio [${cleanUrl}] đang ở trạng thái "${status}" trên R2 Media Vault (/media).`,
+        );
+      } else if (status === 'pending') {
+        brokenAssetMessages.push(
+          `Tài nguyên audio [${cleanUrl}] chưa hoàn tất confirm-upload trên R2 Media Vault (pending).`,
+        );
+      } else if (!status) {
+        if (options.requireRegisteredAssets || /^https?:\/\//iu.test(cleanUrl)) {
+          brokenAssetMessages.push(
+            `Tài nguyên audio [${cleanUrl}] chưa được đăng ký trong Kho R2 Vault (/media).`,
+          );
+        } else {
+          unverifiedAssetWarnings.push(
+            `Audio [${cleanUrl}] chưa có bản ghi xác minh trong bảng assets (/media).`,
+          );
+        }
+      }
+    }
+  }
+
   if (badAudioUnits.length > 0) {
     const msg = `Section Hoeren [${badAudioUnits.map((u) => String(u.title ?? u.sectionId)).join(', ')}] chưa có đường dẫn audioUrl (.mp3) hợp lệ.`;
     errors.push(msg);
@@ -461,6 +531,16 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
       status: 'error',
       detail: msg,
     });
+  } else if (brokenAssetMessages.length > 0) {
+    for (const msg of brokenAssetMessages) {
+      errors.push(msg);
+    }
+    checks.push({
+      id: 'audio',
+      label: '(e) Audio Cloudflare R2 cho phần Hören',
+      status: 'error',
+      detail: brokenAssetMessages.join(' '),
+    });
   } else if (hoerenUnits.length === 0) {
     checks.push({
       id: 'audio',
@@ -468,12 +548,22 @@ export function runAiTechnicalCheck(rawPayload: unknown): AiCheckReport {
       status: 'pass',
       detail: 'Đề thi không có phần Hören (chỉ kiểm tra Lesen).',
     });
+  } else if (unverifiedAssetWarnings.length > 0) {
+    for (const warn of unverifiedAssetWarnings) {
+      warnings.push(warn);
+    }
+    checks.push({
+      id: 'audio',
+      label: '(e) Audio Cloudflare R2 cho phần Hören',
+      status: 'warning',
+      detail: `${unverifiedAssetWarnings.join(' ')} (Vẫn cho phép duyệt đề B1 cục bộ.)`,
+    });
   } else {
     checks.push({
       id: 'audio',
       label: '(e) Audio Cloudflare R2 cho phần Hören',
       status: 'pass',
-      detail: `Tất cả ${hoerenUnits.length} phần nghe Hören đều đã gắn đường dẫn audio hợp lệ.`,
+      detail: `Tất cả ${hoerenUnits.length} phần nghe Hören đều đã gắn đường dẫn audio hợp lệ${options?.assetStatusesByPath ? ' và xác minh trên R2 Vault' : ''}.`,
     });
   }
 

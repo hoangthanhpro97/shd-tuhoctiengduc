@@ -82,7 +82,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
 
   it('only enables feature flags for implemented active pages (0 dead 404 links)', () => {
     const enabled = ADMIN_NAV_MODULES.filter((m) => ADMIN_FEATURE_FLAGS[m.featureFlag]);
-    expect(enabled.map((m) => m.id)).toEqual(['M01', 'M02', 'M03', 'M06', 'M08', 'M10', 'M11', 'M13']);
+    expect(enabled.map((m) => m.id)).toEqual(['M01', 'M02', 'M03', 'M04', 'M06', 'M08', 'M10', 'M11', 'M13']);
 
     for (const mod of enabled) {
       expect(mod.status).toBe('active');
@@ -90,7 +90,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     }
 
     const inactive = ADMIN_NAV_MODULES.filter((m) => !ADMIN_FEATURE_FLAGS[m.featureFlag]);
-    expect(inactive).toHaveLength(7);
+    expect(inactive).toHaveLength(6);
     expect(inactive.every((m) => m.status !== 'active')).toBe(true);
   });
 
@@ -121,6 +121,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
       '/',
       '/catalog',
       '/exams',
+      '/exams/reviews',
       '/media',
       '/leads',
       '/gift-codes',
@@ -131,6 +132,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
       '/',
       '/catalog',
       '/exams',
+      '/exams/reviews',
       '/media',
       '/leads',
       '/gift-codes',
@@ -139,7 +141,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     ]);
 
     const teacherHrefs = getVisibleModulesForRole('teacher').map((m) => m.href);
-    expect(teacherHrefs).toEqual(['/', '/catalog', '/exams', '/media']);
+    expect(teacherHrefs).toEqual(['/', '/catalog', '/exams', '/exams/reviews', '/media']);
     expect(teacherHrefs).not.toContain('/leads');
     expect(teacherHrefs).not.toContain('/gift-codes');
     expect(teacherHrefs).not.toContain('/settings');
@@ -149,6 +151,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(consultantHrefs).toEqual(['/', '/leads', '/gift-codes']);
     expect(consultantHrefs).not.toContain('/catalog');
     expect(consultantHrefs).not.toContain('/exams');
+    expect(consultantHrefs).not.toContain('/exams/reviews');
     expect(consultantHrefs).not.toContain('/media');
     expect(consultantHrefs).not.toContain('/settings');
     expect(consultantHrefs).not.toContain('/staff');
@@ -161,6 +164,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
       '/',
       '/catalog',
       '/exams',
+      '/exams/reviews',
       '/media',
       '/leads',
       '/gift-codes',

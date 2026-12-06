@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { validateExamFixture, type ParsedExamFixture } from '@shd/contracts';
 import type pg from 'pg';
 import {
+  collectDraftAudioUrls,
   runAiTechnicalCheck,
   type AiCheckReport,
   type DraftCefrLevel,
@@ -33,6 +34,18 @@ export interface AdminExamDraftRecord {
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ContentReviewRecord {
+  id: string;
+  draftId: string | null;
+  versionId: string | null;
+  reviewerType: 'ai' | 'teacher';
+  reviewerId: string | null;
+  reviewerEmail: string | null;
+  reviewStatus: 'approved' | 'rejected' | 'needs_revision';
+  feedbackNotes: string | null;
+  createdAt: string;
 }
 
 export class CmsDraftError extends Error {
@@ -182,12 +195,30 @@ export async function updateAdminExamDraft(
     providerFormat: DraftProviderFormat;
     seoPublicQuestionOrders: number[];
     payload: Record<string, unknown>;
+    expectedUpdatedAt?: string;
   }>,
   actor: AdminUser,
 ): Promise<AdminExamDraftRecord> {
   const existing = await getAdminExamDraftById(id);
   if (!existing) {
     throw new CmsDraftError(404, 'NOT_FOUND', 'Không tìm thấy bản nháp đề thi.');
+  }
+
+  let expectedTimestampIso: string | null = null;
+  if (input.expectedUpdatedAt) {
+    const parsedExpected = Date.parse(input.expectedUpdatedAt);
+    if (Number.isNaN(parsedExpected)) {
+      throw new CmsDraftError(400, 'VALIDATION_FAILED', 'expectedUpdatedAt không hợp lệ.');
+    }
+    const existingMs = Date.parse(existing.updatedAt);
+    if (Math.abs(existingMs - parsedExpected) > 10) {
+      throw new CmsDraftError(
+        409,
+        'OPTIMISTIC_LOCK_CONFLICT',
+        `Xung đột cập nhật đồng thời: bản nháp "${existing.title}" đã được "${existing.updatedBy}" chỉnh sửa lúc ${new Date(existing.updatedAt).toLocaleString('vi-VN')}. Vui lòng tải lại bản mới nhất trước khi lưu.`,
+      );
+    }
+    expectedTimestampIso = new Date(parsedExpected).toISOString();
   }
 
   const nextExamCode = input.examCode ?? existing.examCode;
@@ -213,6 +244,7 @@ export async function updateAdminExamDraft(
               updated_by = $9,
               updated_at = now()
         WHERE id = $1
+          AND ($10::timestamptz IS NULL OR date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $10::timestamptz))
         RETURNING id, exam_code, slug, title, cefr_level, provider_format, workflow_status,
                   payload, seo_public_question_orders, ai_check_report, review_notes,
                   published_exam_id, published_version_id, created_by, updated_by, approved_by,
@@ -227,19 +259,32 @@ export async function updateAdminExamDraft(
         JSON.stringify(nextPayload),
         JSON.stringify(nextSeo),
         actor.email,
+        expectedTimestampIso,
       ],
     );
-    const updated = mapDraftRow(res.rows[0]!);
+    if (!res.rows[0]) {
+      throw new CmsDraftError(
+        409,
+        'OPTIMISTIC_LOCK_CONFLICT',
+        'Bản nháp vừa được cập nhật bởi phiên làm việc khác. Vui lòng tải lại trước khi lưu.',
+      );
+    }
+    const updated = mapDraftRow(res.rows[0]);
     await recordAdminAuditLog({
       actorEmail: actor.email,
       actorRole: actor.role,
       action: 'UPDATE_EXAM_DRAFT',
       targetType: 'admin_exam_drafts',
       targetId: updated.id,
-      metadata: { examCode: updated.examCode, resetToDraft: true },
+      metadata: {
+        examCode: updated.examCode,
+        resetToDraft: true,
+        previousWorkflowStatus: existing.workflowStatus,
+      },
     });
     return updated;
   } catch (err) {
+    if (err instanceof CmsDraftError) throw err;
     const pgErr = err as { code?: string };
     if (pgErr.code === '23505') {
       throw new CmsDraftError(409, 'DUPLICATE_DRAFT', 'Mã đề (exam_code) hoặc slug đã bị trùng với đề khác.');
@@ -267,6 +312,124 @@ export async function deleteAdminExamDraft(id: string, actor: AdminUser): Promis
   });
 }
 
+function expandAssetPathCandidates(audioUrl: string): string[] {
+  const candidates = new Set<string>([audioUrl]);
+  if (/^https?:\/\//iu.test(audioUrl)) {
+    try {
+      const url = new URL(audioUrl);
+      const pathname = decodeURIComponent(url.pathname).replace(/^\/+/u, '');
+      if (pathname) {
+        candidates.add(`/${pathname}`);
+        if (!pathname.startsWith('audio/') && !pathname.startsWith('media/')) {
+          candidates.add(`/audio/${pathname}`);
+          candidates.add(`/media/${pathname}`);
+        }
+      }
+    } catch {
+      // Ignore malformed URL fallback
+    }
+  }
+  return [...candidates];
+}
+
+async function resolveAssetStatusMapForDraft(
+  payload: Record<string, unknown>,
+): Promise<Map<string, string>> {
+  const urls = collectDraftAudioUrls(payload);
+  const statusMap = new Map<string, string>();
+  if (urls.length === 0) return statusMap;
+
+  const candidatePairs = urls.map((url) => ({
+    url,
+    candidates: expandAssetPathCandidates(url),
+  }));
+  const allPaths = [...new Set(candidatePairs.flatMap((pair) => pair.candidates))];
+
+  const res = await getAdminPool().query<{ storage_path: string; upload_status: string }>(
+    `SELECT storage_path, upload_status
+       FROM assets
+      WHERE storage_path = ANY($1::text[])`,
+    [allPaths],
+  );
+  const dbMap = new Map(res.rows.map((row) => [row.storage_path, row.upload_status]));
+  for (const pair of candidatePairs) {
+    for (const candidate of pair.candidates) {
+      const matched = dbMap.get(candidate);
+      if (matched) {
+        statusMap.set(pair.url, matched);
+        break;
+      }
+    }
+  }
+  return statusMap;
+}
+
+async function recordContentReviewEntry(input: {
+  draftId: string | null;
+  versionId: string | null;
+  reviewerType: 'ai' | 'teacher';
+  actor?: AdminUser;
+  reviewStatus: 'approved' | 'rejected' | 'needs_revision';
+  feedbackNotes: string;
+}) {
+  await getAdminPool().query(
+    `SELECT record_draft_content_review($1::uuid, $2::uuid, $3::varchar, $4::varchar, $5::uuid, $6::varchar, $7::text)`,
+    [
+      input.draftId,
+      input.versionId,
+      input.reviewerType,
+      input.actor?.email ?? null,
+      input.actor?.staffId ?? null,
+      input.reviewStatus,
+      input.feedbackNotes,
+    ],
+  );
+}
+
+export async function listDraftContentReviews(draftId: string): Promise<ContentReviewRecord[]> {
+  const res = await getAdminPool().query<{
+    id: string;
+    draft_id: string | null;
+    version_id: string | null;
+    reviewer_type: 'ai' | 'teacher';
+    reviewer_id: string | null;
+    reviewer_email: string | null;
+    staff_email: string | null;
+    review_status: 'approved' | 'rejected' | 'needs_revision';
+    feedback_notes: string | null;
+    created_at: Date | string;
+  }>(
+    `SELECT cr.id,
+            cr.draft_id,
+            cr.version_id,
+            cr.reviewer_type,
+            cr.reviewer_id,
+            cr.reviewer_email,
+            su.email AS staff_email,
+            cr.review_status,
+            cr.feedback_notes,
+            cr.created_at
+       FROM content_reviews cr
+       LEFT JOIN staff_users su ON su.id = cr.reviewer_id
+      WHERE cr.draft_id = $1
+         OR cr.version_id IN (SELECT published_version_id FROM admin_exam_drafts WHERE id = $1 AND published_version_id IS NOT NULL)
+      ORDER BY cr.created_at DESC
+      LIMIT 30`,
+    [draftId],
+  );
+  return res.rows.map((row) => ({
+    id: row.id,
+    draftId: row.draft_id,
+    versionId: row.version_id,
+    reviewerType: row.reviewer_type,
+    reviewerId: row.reviewer_id,
+    reviewerEmail: row.reviewer_email ?? row.staff_email,
+    reviewStatus: row.review_status,
+    feedbackNotes: row.feedback_notes,
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
+}
+
 export async function aiCheckAdminExamDraft(
   id: string,
   actor: AdminUser,
@@ -276,7 +439,8 @@ export async function aiCheckAdminExamDraft(
     throw new CmsDraftError(404, 'NOT_FOUND', 'Không tìm thấy bản nháp để kiểm định.');
   }
 
-  const report = runAiTechnicalCheck(existing.payload);
+  const assetStatusesByPath = await resolveAssetStatusMapForDraft(existing.payload);
+  const report = runAiTechnicalCheck(existing.payload, { assetStatusesByPath });
   const nextStatus: ExamWorkflowStatus = report.passed ? 'ai_checked' : 'draft';
   const nextApprovedBy = report.passed ? existing.approvedBy : null;
 
@@ -296,6 +460,18 @@ export async function aiCheckAdminExamDraft(
   );
 
   const updated = mapDraftRow(res.rows[0]!);
+  const aiFeedback = report.passed
+    ? `AI-Check ĐẠT (${report.summary.totalQuestions} câu hỏi, ${report.warnings.length} cảnh báo).`
+    : `AI-Check CHƯA ĐẠT (${report.errors.length} lỗi): ${report.errors.slice(0, 3).join(' | ')}`;
+
+  await recordContentReviewEntry({
+    draftId: id,
+    versionId: existing.publishedVersionId,
+    reviewerType: 'ai',
+    reviewStatus: report.passed ? 'approved' : 'needs_revision',
+    feedbackNotes: aiFeedback,
+  });
+
   await recordAdminAuditLog({
     actorEmail: actor.email,
     actorRole: actor.role,
@@ -330,6 +506,7 @@ export async function approveAdminExamDraft(
     );
   }
 
+  const cleanNotes = reviewNotes?.trim() || 'Đã rà soát nội dung học thuật và đáp án chuẩn.';
   const res = await getAdminPool().query<DraftRow>(
     `UPDATE admin_exam_drafts
         SET workflow_status = 'teacher_approved',
@@ -346,13 +523,85 @@ export async function approveAdminExamDraft(
   );
 
   const updated = mapDraftRow(res.rows[0]!);
+  await recordContentReviewEntry({
+    draftId: id,
+    versionId: existing.publishedVersionId,
+    reviewerType: 'teacher',
+    actor,
+    reviewStatus: 'approved',
+    feedbackNotes: cleanNotes,
+  });
+
   await recordAdminAuditLog({
     actorEmail: actor.email,
     actorRole: actor.role,
     action: 'APPROVE_EXAM_DRAFT',
     targetType: 'admin_exam_drafts',
     targetId: id,
-    metadata: { examCode: updated.examCode, approvedBy: actor.email },
+    metadata: { examCode: updated.examCode, approvedBy: actor.email, reviewNotes: cleanNotes },
+  });
+
+  return updated;
+}
+
+export async function rejectAdminExamDraft(
+  id: string,
+  reason: string,
+  actor: AdminUser,
+): Promise<AdminExamDraftRecord> {
+  const cleanReason = reason.trim();
+  if (!cleanReason) {
+    throw new CmsDraftError(400, 'VALIDATION_FAILED', 'Bắt buộc nhập lý do từ chối duyệt bản nháp.');
+  }
+
+  const existing = await getAdminExamDraftById(id);
+  if (!existing) {
+    throw new CmsDraftError(404, 'NOT_FOUND', 'Không tìm thấy bản nháp để từ chối.');
+  }
+  if (existing.workflowStatus === 'published') {
+    throw new CmsDraftError(
+      409,
+      'PRECONDITION_FAILED',
+      'Bản nháp đã ở trạng thái xuất bản. Hãy gỡ xuất bản (Unpublish) hoặc chỉnh sửa phiên bản mới thay vì reject.',
+    );
+  }
+
+  const res = await getAdminPool().query<DraftRow>(
+    `UPDATE admin_exam_drafts
+        SET workflow_status = 'draft',
+            approved_by = NULL,
+            review_notes = $2,
+            updated_by = $3,
+            updated_at = now()
+      WHERE id = $1
+      RETURNING id, exam_code, slug, title, cefr_level, provider_format, workflow_status,
+                payload, seo_public_question_orders, ai_check_report, review_notes,
+                published_exam_id, published_version_id, created_by, updated_by, approved_by,
+                published_at, created_at, updated_at`,
+    [id, cleanReason, actor.email],
+  );
+
+  const updated = mapDraftRow(res.rows[0]!);
+  await recordContentReviewEntry({
+    draftId: id,
+    versionId: existing.publishedVersionId,
+    reviewerType: 'teacher',
+    actor,
+    reviewStatus: 'rejected',
+    feedbackNotes: cleanReason,
+  });
+
+  await recordAdminAuditLog({
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'REJECT_EXAM_DRAFT',
+    targetType: 'admin_exam_drafts',
+    targetId: id,
+    metadata: {
+      examCode: updated.examCode,
+      previousStatus: existing.workflowStatus,
+      reason: cleanReason,
+    },
   });
 
   return updated;
@@ -470,6 +719,17 @@ export async function publishAdminExamDraft(
         'Đề thi phải ở trạng thái Giảng viên duyệt (teacher_approved) trước khi xuất bản.',
       );
     }
+    if (
+      process.env.REQUIRE_EXAM_FOUR_EYES === 'true' &&
+      rawDraft.approved_by &&
+      rawDraft.approved_by.toLowerCase() === actor.email.toLowerCase()
+    ) {
+      throw new CmsDraftError(
+        403,
+        'FOUR_EYES_REQUIRED',
+        'Chế độ 4 mắt đang bật: người duyệt học thuật và người xuất bản cuối cùng phải là 2 tài khoản khác nhau.',
+      );
+    }
 
     const parsed = parseFixtureForPublish(rawDraft.payload);
     const metadata = parsed.publicPayload.examMetadata;
@@ -477,11 +737,11 @@ export async function publishAdminExamDraft(
     const contentHash = createHash('sha256').update(JSON.stringify(rawDraft.payload)).digest('hex');
 
     const slugMatchRes = await client.query<{ id: string; code: string; slug: string }>(
-      `SELECT id, code, slug FROM exams WHERE slug = $1`,
+      `SELECT id, code, slug FROM exams WHERE slug = $1 FOR UPDATE`,
       [rawDraft.slug],
     );
     const codeMatchRes = await client.query<{ id: string; code: string; slug: string }>(
-      `SELECT id, code, slug FROM exams WHERE code = $1`,
+      `SELECT id, code, slug FROM exams WHERE code = $1 FOR UPDATE`,
       [rawDraft.exam_code],
     );
     const slugMatch = slugMatchRes.rows[0] ?? null;
@@ -811,6 +1071,17 @@ export async function publishAdminExamDraft(
           archivedCount: previousVersionIds.length,
           slug: rawDraft.slug,
         }),
+      ],
+    );
+
+    await client.query(
+      `SELECT record_draft_content_review($1::uuid, $2::uuid, 'teacher', $3::varchar, $4::uuid, 'approved', $5::text)`,
+      [
+        id,
+        version.id,
+        rawDraft.approved_by ?? actor.email,
+        null,
+        rawDraft.review_notes ?? `Xuất bản phiên bản v${maxVersionRow.next_ver} lên hệ thống thi thật.`,
       ],
     );
 

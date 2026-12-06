@@ -1,12 +1,13 @@
-import { getAllPublicExams } from '../../../../lib/server/exam-content-loader';
+import { listPublicExams } from '../../../../lib/server/catalog-service';
 import { problemResponse } from '../../../../lib/server/problems';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    return Response.json({ items: await getAllPublicExams() }, {
-      headers: { 'cache-control': 'public, s-maxage=60, stale-while-revalidate=300' },
+    return Response.json({ items: await listPublicExams() }, {
+      headers: { 'cache-control': 'no-store' },
     });
   } catch {
     return problemResponse(500, 'INTERNAL_ERROR', 'Unable to load exam catalog.');

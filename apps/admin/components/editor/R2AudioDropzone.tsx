@@ -1,8 +1,16 @@
 'use client';
 
-import { CheckCircle2, FileAudio, Loader2, UploadCloud } from 'lucide-react';
+import { CheckCircle2, FolderOpen, FileAudio, Loader2, UploadCloud } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import type { AllowedAudioFolder } from '../../lib/media-presign';
+
+interface VaultAudioOption {
+  id: string;
+  storagePath: string;
+  originalFilename: string | null;
+  fileSizeBytes: number;
+  previewUrl: string;
+}
 
 export function R2AudioDropzone({
   audioUrl,
@@ -21,6 +29,27 @@ export function R2AudioDropzone({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [loadingVault, setLoadingVault] = useState(false);
+  const [vaultItems, setVaultItems] = useState<VaultAudioOption[]>([]);
+
+  async function loadVerifiedAudioVault() {
+    if (vaultOpen) {
+      setVaultOpen(false);
+      return;
+    }
+    setVaultOpen(true);
+    setLoadingVault(true);
+    try {
+      const res = await fetch('/api/v1/media?type=audio_mp3&status=verified', { cache: 'no-store' });
+      const data = (await res.json()) as { items?: VaultAudioOption[] };
+      setVaultItems(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setVaultItems([]);
+    } finally {
+      setLoadingVault(false);
+    }
+  }
 
   async function uploadFile(file: File) {
     setErrorMsg(null);
@@ -51,6 +80,7 @@ export function R2AudioDropzone({
       });
 
       const presignData = (await presignRes.json()) as {
+        assetId?: string | null;
         uploadUrl?: string;
         storageKey?: string;
         audioUrl?: string;
@@ -97,6 +127,21 @@ export function R2AudioDropzone({
       });
 
       setProgress(100);
+      if (presignData.storageKey) {
+        try {
+          await fetch('/api/v1/media/confirm-upload', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              ...(presignData.assetId ? { assetId: presignData.assetId } : {}),
+              storageKey: presignData.storageKey,
+              originalFilename: file.name,
+            }),
+          });
+        } catch {
+          // Non-fatal: admin can re-verify from /media vault
+        }
+      }
       onChangeAudioUrl(presignData.audioUrl);
       setPreviewUrl(presignData.previewUrl ?? null);
       setStatusMsg(`Đã tải lên Cloudflare R2: ${presignData.storageKey}`);
@@ -220,15 +265,59 @@ export function R2AudioDropzone({
       )}
 
       <div>
-        <label className="mb-1 block text-xs font-bold text-slate-700">
-          Đường dẫn Audio chuẩn lưu vào đề (có thể nhập thủ công nếu đã upload R2 sẵn)
-        </label>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <label className="text-xs font-bold text-slate-700">
+            Đường dẫn Audio chuẩn lưu vào đề (hoặc chọn file đã xác minh từ R2 Media Vault)
+          </label>
+          <button
+            type="button"
+            onClick={() => void loadVerifiedAudioVault()}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>{vaultOpen ? 'Đóng Kho R2' : 'Chọn từ Kho R2 (/media)'}</span>
+          </button>
+        </div>
         <input
           value={audioUrl}
           onChange={(e) => onChangeAudioUrl(e.target.value)}
           placeholder="/audio/osd-b2/test-01-teil-1.mp3"
           className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs outline-none focus:border-[#da2527]"
         />
+        {vaultOpen && (
+          <div className="mt-2 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2">
+            {loadingVault ? (
+              <p className="py-2 text-center text-xs text-slate-500">Đang tải audio verified từ Kho R2...</p>
+            ) : vaultItems.length === 0 ? (
+              <p className="py-2 text-center text-xs text-slate-500">Chưa có tệp audio_mp3 trạng thái verified nào trong Kho /media.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {vaultItems.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono font-bold text-slate-800">{item.storagePath}</p>
+                      {item.originalFilename && (
+                        <p className="truncate text-[11px] text-slate-500">{item.originalFilename}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeAudioUrl(item.storagePath);
+                        setPreviewUrl(item.previewUrl);
+                        setVaultOpen(false);
+                        setStatusMsg(`Đã gắn audio verified: ${item.storagePath}`);
+                      }}
+                      className="shrink-0 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#da2527]"
+                    >
+                      Chọn
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

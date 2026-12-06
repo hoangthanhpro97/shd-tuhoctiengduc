@@ -13,6 +13,7 @@ import {
   index,
   unique,
   uniqueIndex,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -225,11 +226,11 @@ export const contentReviews = pgTable(
   'content_reviews',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    versionId: uuid('version_id')
-      .notNull()
-      .references(() => examVersions.id, { onDelete: 'restrict' }),
+    versionId: uuid('version_id').references(() => examVersions.id, { onDelete: 'restrict' }),
+    draftId: uuid('draft_id').references((): AnyPgColumn => adminExamDrafts.id, { onDelete: 'cascade' }),
     reviewerType: varchar('reviewer_type', { length: 16 }).notNull(),
     reviewerId: uuid('reviewer_id').references(() => staffUsers.id, { onDelete: 'restrict' }),
+    reviewerEmail: varchar('reviewer_email', { length: 160 }),
     reviewStatus: varchar('review_status', { length: 32 }).notNull(),
     feedbackNotes: text('feedback_notes'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -244,9 +245,15 @@ export const contentReviews = pgTable(
       sql`${table.reviewStatus} IN ('approved', 'rejected', 'needs_revision')`
     ),
     check(
-      'chk_content_reviews_teacher',
-      sql`(${table.reviewerType} = 'teacher' AND ${table.reviewerId} IS NOT NULL) OR (${table.reviewerType} = 'ai')`
+      'chk_content_reviews_target',
+      sql`${table.versionId} IS NOT NULL OR ${table.draftId} IS NOT NULL`
     ),
+    check(
+      'chk_content_reviews_teacher',
+      sql`(${table.reviewerType} = 'teacher' AND (${table.reviewerId} IS NOT NULL OR ${table.reviewerEmail} IS NOT NULL)) OR (${table.reviewerType} = 'ai')`
+    ),
+    index('idx_content_reviews_draft_created').on(table.draftId, table.createdAt),
+    index('idx_content_reviews_version_created').on(table.versionId, table.createdAt),
   ]
 );
 
@@ -971,7 +978,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );

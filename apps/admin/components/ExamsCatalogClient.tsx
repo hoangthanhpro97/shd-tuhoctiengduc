@@ -4,10 +4,12 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Clock3,
   Database,
   FileEdit,
   FileJson,
+  History,
   Loader2,
   Plus,
   Rocket,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,6 +28,7 @@ import { type AnyAdminRole } from '../lib/roles';
 import type { AdminExamDraftRecord } from '../lib/server/exam-drafts-service';
 import type { AdminExamCatalogSummary } from '../lib/server/exams-catalog-service';
 import { ImportJsonModal } from './editor/ImportJsonModal';
+import { ConfirmModal } from './ui/ConfirmModal';
 
 const WORKFLOW_BADGE: Record<
   ExamWorkflowStatus,
@@ -76,11 +80,17 @@ export function ExamsCatalogClient({
   const [providerFilter, setProviderFilter] = useState<'all' | 'ÖSD' | 'Goethe' | 'TELC'>('all');
   const [levelFilter, setLevelFilter] = useState<'all' | 'A1' | 'A2' | 'B1' | 'B2'>('all');
   const [storageFilter, setStorageFilter] = useState<'all' | 'Seeded DB' | 'JSON Fallback'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'archived_only' | 'json_fallback'>('all');
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [rejectTarget, setRejectTarget] = useState<AdminExamDraftRecord | null>(null);
 
+  const canApprove = hasPermission(userRole, 'exams:approve');
   const canPublish = hasPermission(userRole, 'exams:publish');
+  const catalogPageSize = 15;
 
   const filteredCatalog = catalog.items.filter((exam) => {
     if (storageFilter !== 'all' && exam.storageStatus !== storageFilter) return false;
+    if (statusFilter !== 'all' && exam.workflowStatus !== statusFilter) return false;
     if (levelFilter !== 'all' && exam.cefrLevel !== levelFilter) return false;
     if (providerFilter !== 'all') {
       const normalized = exam.providerFormat.toLowerCase();
@@ -94,12 +104,20 @@ export function ExamsCatalogClient({
       const needle = query.trim().toLowerCase();
       return (
         exam.slug.toLowerCase().includes(needle) ||
+        exam.examCode.toLowerCase().includes(needle) ||
         exam.title.toLowerCase().includes(needle) ||
         exam.providerFormat.toLowerCase().includes(needle)
       );
     }
     return true;
   });
+
+  const totalCatalogPages = Math.max(1, Math.ceil(filteredCatalog.length / catalogPageSize));
+  const safeCatalogPage = Math.min(catalogPage, totalCatalogPages);
+  const pagedCatalog = filteredCatalog.slice(
+    (safeCatalogPage - 1) * catalogPageSize,
+    safeCatalogPage * catalogPageSize,
+  );
 
   function updateDraftInState(updated: AdminExamDraftRecord) {
     setDrafts((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
@@ -226,6 +244,34 @@ export function ExamsCatalogClient({
     }
   }
 
+  async function handleRejectDraft(reason?: string) {
+    if (!rejectTarget) return;
+    const cleanReason = reason?.trim() ?? '';
+    if (!cleanReason) return;
+    setBusyId(rejectTarget.id);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/v1/exams/drafts/${rejectTarget.id}/reject`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reason: cleanReason }),
+      });
+      const data = (await res.json()) as { draft?: AdminExamDraftRecord; detail?: string };
+      if (!res.ok || !data.draft) {
+        setErrorMsg(data.detail ?? 'Không thể từ chối bản nháp.');
+        return;
+      }
+      updateDraftInState(data.draft);
+      setNotice(`Đã từ chối bản nháp [${rejectTarget.title}] và trả về Nháp để biên soạn lại.`);
+      setRejectTarget(null);
+    } catch {
+      setErrorMsg('Lỗi kết nối khi từ chối bản nháp.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -242,6 +288,14 @@ export function ExamsCatalogClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/exams/reviews"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition-colors hover:border-[#da2527] hover:text-[#da2527]"
+          >
+            <ClipboardCheck className="h-4 w-4 text-[#da2527]" />
+            <span>Hàng đợi kiểm duyệt</span>
+          </Link>
+
           <button
             type="button"
             onClick={() => setImportModalOpen(true)}
@@ -373,6 +427,11 @@ export function ExamsCatalogClient({
                           </span>
                         )}
                       </div>
+                      {draft.reviewNotes && (
+                        <p className="rounded-xl bg-amber-50/80 px-3 py-1.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200/70">
+                          Ghi chú duyệt: {draft.reviewNotes}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -400,15 +459,39 @@ export function ExamsCatalogClient({
                         <span>AI-Check</span>
                       </button>
 
-                      <button
-                        type="button"
-                        disabled={isBusy || draft.workflowStatus !== 'ai_checked'}
-                        onClick={() => void handleApprove(draft)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Approve</span>
-                      </button>
+                      {canApprove && (
+                        <button
+                          type="button"
+                          disabled={isBusy || draft.workflowStatus !== 'ai_checked'}
+                          onClick={() => void handleApprove(draft)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Approve</span>
+                        </button>
+                      )}
+
+                      {canApprove && draft.workflowStatus !== 'published' && (
+                        <button
+                          type="button"
+                          disabled={isBusy || (draft.workflowStatus !== 'ai_checked' && draft.workflowStatus !== 'teacher_approved')}
+                          onClick={() => setRejectTarget(draft)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>Từ chối</span>
+                        </button>
+                      )}
+
+                      {draft.publishedExamId && (
+                        <Link
+                          href={`/exams/${draft.publishedExamId}/versions`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>Phiên bản</span>
+                        </Link>
+                      )}
 
                       {canPublish ? (
                         <button
@@ -487,12 +570,15 @@ export function ExamsCatalogClient({
         <>
           {/* Filters */}
           <section className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-12">
-            <div className="relative sm:col-span-5">
+            <div className="relative sm:col-span-4">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm theo slug, tiêu đề hoặc chuẩn thi..."
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCatalogPage(1);
+                }}
+                placeholder="Tìm theo slug, mã đề, tiêu đề..."
                 className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-[#da2527]"
               />
             </div>
@@ -500,9 +586,10 @@ export function ExamsCatalogClient({
               <select
                 aria-label="Lọc chuẩn thi"
                 value={providerFilter}
-                onChange={(e) =>
-                  setProviderFilter(e.target.value as 'all' | 'ÖSD' | 'Goethe' | 'TELC')
-                }
+                onChange={(e) => {
+                  setProviderFilter(e.target.value as 'all' | 'ÖSD' | 'Goethe' | 'TELC');
+                  setCatalogPage(1);
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi chuẩn thi</option>
@@ -515,9 +602,10 @@ export function ExamsCatalogClient({
               <select
                 aria-label="Lọc cấp độ"
                 value={levelFilter}
-                onChange={(e) =>
-                  setLevelFilter(e.target.value as 'all' | 'A1' | 'A2' | 'B1' | 'B2')
-                }
+                onChange={(e) => {
+                  setLevelFilter(e.target.value as 'all' | 'A1' | 'A2' | 'B1' | 'B2');
+                  setCatalogPage(1);
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi cấp độ</option>
@@ -527,18 +615,35 @@ export function ExamsCatalogClient({
                 <option value="B2">B2</option>
               </select>
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <select
                 aria-label="Lọc trạng thái lưu trữ"
                 value={storageFilter}
-                onChange={(e) =>
-                  setStorageFilter(e.target.value as 'all' | 'Seeded DB' | 'JSON Fallback')
-                }
+                onChange={(e) => {
+                  setStorageFilter(e.target.value as 'all' | 'Seeded DB' | 'JSON Fallback');
+                  setCatalogPage(1);
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
               >
-                <option value="all">Tất cả trạng thái DB</option>
-                <option value="Seeded DB">Seeded DB</option>
-                <option value="JSON Fallback">JSON Fallback</option>
+                <option value="all">Mọi nguồn đề</option>
+                <option value="Seeded DB">Seeded DB ({catalog.seededCount})</option>
+                <option value="JSON Fallback">JSON Fallback ({catalog.jsonFallbackCount})</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <select
+                aria-label="Lọc trạng thái xuất bản"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'all' | 'published' | 'archived_only' | 'json_fallback');
+                  setCatalogPage(1);
+                }}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
+              >
+                <option value="all">Mọi trạng thái</option>
+                <option value="published">Đang Publish</option>
+                <option value="archived_only">Đã Archive / Unpublish</option>
+                <option value="json_fallback">Fallback tĩnh</option>
               </select>
             </div>
           </section>
@@ -546,7 +651,7 @@ export function ExamsCatalogClient({
           {/* Catalog Table */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left text-sm">
+              <table className="w-full min-w-[860px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="px-4 py-3">Bộ đề</th>
@@ -554,11 +659,12 @@ export function ExamsCatalogClient({
                     <th className="px-4 py-3">Cấp độ</th>
                     <th className="px-4 py-3">Số câu (Lesen / Hören)</th>
                     <th className="px-4 py-3">Thời lượng</th>
-                    <th className="px-4 py-3">Trạng thái lưu</th>
+                    <th className="px-4 py-3">Nguồn &amp; Phiên bản</th>
+                    <th className="px-4 py-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredCatalog.map((exam) => (
+                  {pagedCatalog.map((exam) => (
                     <tr key={exam.slug} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
@@ -586,16 +692,39 @@ export function ExamsCatalogClient({
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        {exam.storageStatus === 'Seeded DB' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
-                            <Database className="h-3 w-3" />
-                            <span>Seeded DB</span>
-                          </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {exam.storageStatus === 'Seeded DB' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+                              <Database className="h-3 w-3" />
+                              <span>
+                                Seeded DB
+                                {exam.publishedVersionNumber ? ` · v${exam.publishedVersionNumber}` : ''}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800 ring-1 ring-amber-200">
+                              <FileJson className="h-3 w-3" />
+                              <span>JSON Fallback</span>
+                            </span>
+                          )}
+                          {exam.workflowStatus === 'archived_only' && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                              Đã gỡ Publish
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {exam.id ? (
+                          <Link
+                            href={`/exams/${exam.id}/versions`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                            <span>Phiên bản ({exam.versionCount})</span>
+                          </Link>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800 ring-1 ring-amber-200">
-                            <FileJson className="h-3 w-3" />
-                            <span>JSON Fallback</span>
-                          </span>
+                          <span className="text-xs text-slate-400">Chưa seed DB</span>
                         )}
                       </td>
                     </tr>
@@ -603,10 +732,49 @@ export function ExamsCatalogClient({
                 </tbody>
               </table>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+              <span>
+                Hiển thị <strong>{pagedCatalog.length}</strong> /{' '}
+                <strong>{filteredCatalog.length}</strong> đề lọc (Trang{' '}
+                <strong>{safeCatalogPage}</strong> / <strong>{totalCatalogPages}</strong>)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeCatalogPage <= 1}
+                  onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Trang trước
+                </button>
+                <button
+                  type="button"
+                  disabled={safeCatalogPage >= totalCatalogPages}
+                  onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Trang sau
+                </button>
+              </div>
+            </div>
           </section>
         </>
       )}
       {canPublish && activeTab === 'catalog' && <div className="hidden" />}
+
+      <ConfirmModal
+        open={Boolean(rejectTarget)}
+        title="Từ chối duyệt bản nháp đề thi"
+        description={`Bản nháp "${rejectTarget?.title ?? ''}" sẽ chuyển về trạng thái 1. Nháp và xóa dấu duyệt giảng viên để biên soạn lại.`}
+        confirmLabel="Xác nhận từ chối"
+        tone="danger"
+        busy={Boolean(rejectTarget && busyId === rejectTarget.id)}
+        requireReason={true}
+        reasonLabel="Lý do từ chối (bắt buộc)"
+        reasonPlaceholder="Ví dụ: Câu 14 thiếu citation đáp án hoặc audio Hören Teil 2 bị rè..."
+        onCancel={() => setRejectTarget(null)}
+        onConfirm={(reason) => void handleRejectDraft(reason)}
+      />
 
       <ImportJsonModal
         isOpen={importModalOpen}

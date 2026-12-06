@@ -1,11 +1,12 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { DraftMetadataSchema } from '../../../../../../lib/exam-workflow';
+import { UpdateDraftMetadataSchema } from '../../../../../../lib/exam-workflow';
 import { requireAdminApiAccess } from '../../../../../../lib/server/auth';
 import {
   CmsDraftError,
   deleteAdminExamDraft,
   getAdminExamDraftById,
+  listDraftContentReviews,
   updateAdminExamDraft,
 } from '../../../../../../lib/server/exam-drafts-service';
 
@@ -49,7 +50,8 @@ export async function GET(
         { status: 404, headers: { 'cache-control': 'no-store' } },
       );
     }
-    return Response.json({ draft }, { headers: { 'cache-control': 'no-store' } });
+    const reviews = await listDraftContentReviews(id);
+    return Response.json({ draft, reviews }, { headers: { 'cache-control': 'no-store' } });
   } catch (err) {
     return handleDraftError(err, 'Không thể đọc bản nháp đề thi.');
   }
@@ -64,7 +66,7 @@ export async function PATCH(
 
   try {
     const id = IdSchema.parse((await params).id);
-    const body = DraftMetadataSchema.partial().parse(await request.json().catch(() => null));
+    const body = UpdateDraftMetadataSchema.parse(await request.json().catch(() => null));
     const updated = await updateAdminExamDraft(id, body, access.user);
     return Response.json({ draft: updated }, { headers: { 'cache-control': 'no-store' } });
   } catch (err) {

@@ -81,6 +81,10 @@ export function NoCodeExamEditor({
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [draftUpdatedAt, setDraftUpdatedAt] = useState<string | null>(
+    () => initialDraft?.updatedAt ?? null,
+  );
+  const [lockConflict, setLockConflict] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [aiReport, setAiReport] = useState<AiCheckReport | null>(() => {
@@ -419,6 +423,7 @@ export function NoCodeExamEditor({
         ...bodyMeta,
         seoPublicQuestionOrders: [1, 2],
         payload: payloadToSave,
+        ...(mode === 'edit' && draftUpdatedAt ? { expectedUpdatedAt: draftUpdatedAt } : {}),
       };
 
       const targetUrl =
@@ -427,19 +432,28 @@ export function NoCodeExamEditor({
           : `/api/v1/exams/drafts/${initialDraft!.id}`;
       const method = mode === 'create' ? 'POST' : 'PATCH';
 
+      setLockConflict(false);
       const res = await fetch(targetUrl, {
         method,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = (await res.json()) as { draft?: AdminExamDraftRecord; detail?: string };
+      const data = (await res.json()) as {
+        draft?: AdminExamDraftRecord;
+        error?: string;
+        detail?: string;
+      };
       if (!res.ok || !data.draft) {
+        if (res.status === 409 && data.error === 'OPTIMISTIC_LOCK_CONFLICT') {
+          setLockConflict(true);
+        }
         setErrorMsg(data.detail ?? 'Không thể lưu bản nháp đề thi.');
         return;
       }
 
       setBasePayload(data.draft.payload);
       setJsonText(JSON.stringify(data.draft.payload, null, 2));
+      setDraftUpdatedAt(data.draft.updatedAt);
 
       if (runAiCheckAfterSave) {
         const aiRes = await fetch(`/api/v1/exams/drafts/${data.draft.id}/ai-check`, {
@@ -450,6 +464,9 @@ export function NoCodeExamEditor({
           report?: AiCheckReport;
           detail?: string;
         };
+        if (aiData.draft) {
+          setDraftUpdatedAt(aiData.draft.updatedAt);
+        }
         if (aiRes.ok && aiData.report) {
           setAiReport(aiData.report);
           if (aiData.report.passed) {
@@ -510,6 +527,14 @@ export function NoCodeExamEditor({
               <FileJson className="h-4 w-4 text-[#da2527]" />
               <span>Nhập từ tệp JSON</span>
             </button>
+          )}
+          {initialDraft?.publishedExamId && (
+            <Link
+              href={`/exams/${initialDraft.publishedExamId}/versions`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-800 shadow-xs hover:border-[#da2527] hover:text-[#da2527]"
+            >
+              <span>Lịch sử phiên bản</span>
+            </Link>
           )}
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
             <span>L: {Math.round(lesenPoints * 100) / 100} / {state.lesenMaxPoints}đ</span>
@@ -600,9 +625,20 @@ export function NoCodeExamEditor({
         </div>
       )}
       {errorMsg && (
-        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          {lockConflict && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-xl bg-[#da2527] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#b91c1c]"
+            >
+              Tải lại bản nháp mới nhất
+            </button>
+          )}
         </div>
       )}
 

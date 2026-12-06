@@ -14,6 +14,7 @@ export type AdminRouteKey =
   | 'leads'
   | 'settings'
   | 'exams'
+  | 'reviews'
   | 'media'
   | 'gift-codes'
   | 'staff';
@@ -97,7 +98,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Toàn quyền điều hành KPI, Nhân sự/RBAC, Xuất bản Đề, Lead CRM, Gift Code, Website CMS & Hệ thống.',
     legacyAlias: 'super_admin',
-    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'settings', 'exams', 'media', 'gift-codes', 'staff'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'settings', 'exams', 'reviews', 'media', 'gift-codes', 'staff'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: true,
     canSyncCrm: true,
@@ -112,7 +113,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Xem KPI học thuật, Danh mục, Soạn/kiểm định/duyệt đề thi B1 & B2, Bài học & Audio. Bị chặn PII Lead, CMS Website & Gift Code.',
     legacyAlias: 'teacher',
-    allowedRouteKeys: ['dashboard', 'catalog', 'exams', 'media'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'exams', 'reviews', 'media'],
     canRevealPhone: false,
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,
@@ -157,7 +158,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Chỉ đọc KPI, Nhật ký kiểm toán, Danh mục đề, Nhân sự & Danh sách Lead masked; không chỉnh sửa hay mở khóa SĐT.',
     legacyAlias: null,
-    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'exams', 'media', 'gift-codes', 'settings', 'staff'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'exams', 'reviews', 'media', 'gift-codes', 'settings', 'staff'],
     canRevealPhone: false,
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,

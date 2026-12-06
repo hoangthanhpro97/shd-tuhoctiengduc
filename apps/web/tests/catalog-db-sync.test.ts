@@ -62,4 +62,31 @@ describe('@shd/web DB-synced exam catalog', () => {
     expect(catalog.some((item) => item.slug === 'osd-b1-mock-01')).toBe(true);
     expect(catalog.some((item) => item.slug === 'goethe-b1-test-01')).toBe(true);
   });
+
+  it('serves DB-synced published exams from GET /api/v1/exams with no-store cache header (AC-M03-01)', async () => {
+    dbQuery.mockResolvedValue({
+      rows: [
+        {
+          exam_code: 'TELC-B2-LIVE-01',
+          slug: 'telc-b2-live-01',
+          title: 'telc B2 Live Published via CMS',
+          provider_format: 'TELC B2',
+          cefr_level: 'B2',
+          duration_minutes: 95,
+          pass_percentage: 60,
+          source: 'cms_admin',
+          section_count: 2,
+          question_count: 30,
+        },
+      ],
+    });
+
+    const { GET } = await import('../app/api/v1/exams/route');
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = (await res.json()) as { items: Array<{ slug: string; title: string }> };
+    expect(body.items.some((item) => item.slug === 'telc-b2-live-01')).toBe(true);
+    expect(body.items.some((item) => item.slug === 'osd-b1-mock-01')).toBe(true);
+  });
 });
