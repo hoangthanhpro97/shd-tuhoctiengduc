@@ -24,7 +24,7 @@ export default async function AdminSettingsPage() {
 
   return (
     <AdminShell user={user} {...shellConfig}>
-      <SettingsClient initialSettings={initialSettings} />
+      <SettingsClient initialSettings={initialSettings} userRole={user.role} />
     </AdminShell>
   );
 }

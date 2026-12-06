@@ -33,12 +33,28 @@ const sections: MobileSection[] = [
   { label: 'Chép chính tả', href: '/chep-chinh-ta' },
 ];
 
-export function MobileNavigation({ pathname, onNavigate }: { pathname: string; onNavigate: () => void }) {
+export function MobileNavigation({
+  pathname,
+  onNavigate,
+  visibleItems,
+}: {
+  pathname: string;
+  onNavigate: () => void;
+  visibleItems?: Array<{ label: string; href: string }>;
+}) {
   const [open, setOpen] = useState<string | null>(null);
+  const renderedSections = visibleItems
+    ? visibleItems.map((item) => {
+        const preset = sections.find((s) => s.href === item.href);
+        return preset
+          ? { ...preset, label: item.label, href: item.href }
+          : { label: item.label, href: item.href };
+      })
+    : sections;
   return (
     <nav className="mt-2 border-t border-slate-100 pt-2" aria-label="Điều hướng mobile">
       <a className={`block rounded-xl px-3 py-3 text-sm font-bold ${pathname === '/' ? 'bg-red-50 text-[#da2527]' : 'text-slate-700'}`} href="/" onClick={onNavigate}>Trang chủ</a>
-      {sections.map((section) => {
+      {renderedSections.map((section) => {
         const active = Boolean(section.href && pathname.startsWith(section.href));
           const expandable = Boolean(section.links?.length || section.columns?.length);
         return <div className="border-b border-slate-100 last:border-0" key={section.label}>

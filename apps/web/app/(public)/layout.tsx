@@ -7,7 +7,7 @@ export default function PublicLayout({ children }: Readonly<{ children: React.Re
     <AuthProvider>
       <SiteHeader />
       {children}
-      <SiteFooter />
+      <SiteFooter defaultHotline={process.env.SITE_HOTLINE} defaultAddress={process.env.SITE_ADDRESS} />
     </AuthProvider>
   );
 }

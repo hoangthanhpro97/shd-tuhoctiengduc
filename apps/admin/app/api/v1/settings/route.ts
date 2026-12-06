@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { UpdateSiteSettingPayloadSchema } from '@shd/contracts';
 import { z } from 'zod';
 import { requireAdminApiAccess } from '../../../../lib/server/auth';
 import {
@@ -9,12 +10,6 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const UpdateSettingSchema = z.object({
-  key: z.enum(['top_announcement_bar', 'floating_support_bar']),
-  isActive: z.boolean(),
-  value: z.record(z.string(), z.unknown()),
-});
-
 export async function GET(request: NextRequest) {
   const access = await requireAdminApiAccess(request, { permission: 'settings:read' });
   if (!access.ok) return access.response;
@@ -24,7 +19,7 @@ export async function GET(request: NextRequest) {
     });
   } catch {
     return Response.json(
-      { error: 'INTERNAL_ERROR', detail: 'Không thể tải cấu hình Banner.' },
+      { error: 'INTERNAL_ERROR', detail: 'Không thể tải cấu hình Website CMS.' },
       { status: 500, headers: { 'cache-control': 'no-store' } },
     );
   }
@@ -34,13 +29,25 @@ export async function PUT(request: NextRequest) {
   const access = await requireAdminApiAccess(request, { permission: 'settings:write' });
   if (!access.ok) return access.response;
   try {
-    const body = UpdateSettingSchema.parse(await request.json());
+    const rawBody = await request.json();
+    const body = UpdateSiteSettingPayloadSchema.parse(rawBody);
     const updated = await updateAdminSiteSetting(body, access.user);
     return Response.json(updated, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     if (error instanceof z.ZodError) {
+      const firstIssue = error.issues[0];
+      const fieldPath = firstIssue?.path?.length ? `[${firstIssue.path.join('.')}] ` : '';
       return Response.json(
-        { error: 'VALIDATION_FAILED', detail: 'Dữ liệu cấu hình không hợp lệ.' },
+        {
+          error: 'VALIDATION_FAILED',
+          detail: firstIssue
+            ? `${fieldPath}${firstIssue.message}`
+            : 'Dữ liệu cấu hình không hợp lệ.',
+          issues: error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
         { status: 400, headers: { 'cache-control': 'no-store' } },
       );
     }

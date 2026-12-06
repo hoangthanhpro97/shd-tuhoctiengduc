@@ -10,6 +10,12 @@ import { useAuth } from './auth/AuthProvider';
 import { MobileNavigation } from './MobileNavigation';
 import { TopAnnouncementBar } from './layout/TopAnnouncementBar';
 import { shouldShowGlobalAnnouncementBar } from '../lib/banner-visibility';
+import {
+  DEFAULT_NAVIGATION_FOOTER,
+  fetchPublicSiteSettings,
+  sanitizePublicHref,
+  type NavigationFooterClientConfig,
+} from '../lib/public-site-settings';
 
 type LinkItem = { label: string; href: string; description?: string };
 type MenuColumn = { title: string; href?: string; links: LinkItem[] };
@@ -107,6 +113,7 @@ export function SiteHeader() {
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
   const [authOpen, setAuthOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [navFooter, setNavFooter] = useState<NavigationFooterClientConfig>(DEFAULT_NAVIGATION_FOOTER);
   const accountRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname() ?? '/';
@@ -139,14 +146,34 @@ export function SiteHeader() {
   }, []);
 
   const navigate = () => { setOpen(false); setActiveMenu(null); setAccountOpen(false); setNotificationsOpen(false); };
-  const menuItems: Array<{ label: string; href: string; kind?: 'exam' | 'sample' | 'listening' | 'reading' }> = [
-    { label: 'ÖSD & Goethe Online-Test', href: '/de-thi', kind: 'exam' }, { label: 'Luyện Hören', href: '/luyen-nghe', kind: 'listening' }, { label: 'Luyện Lesen', href: '/luyen-doc', kind: 'reading' }, { label: 'Chép chính tả', href: '/chep-chinh-ta' }, { label: 'Bài mẫu', href: '/bai-mau', kind: 'sample' },
-  ];
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicSiteSettings().then((settings) => {
+      if (active) {
+        setNavFooter(settings.navigationFooterConfig);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeNavConfig = navFooter.isActive ? navFooter : DEFAULT_NAVIGATION_FOOTER;
+  const menuItems = [...activeNavConfig.navItems]
+    .sort((a, b) => a.order - b.order)
+    .filter((item) => item.isVisible)
+    .map((item) => ({
+      id: item.id,
+      label: item.label,
+      href: sanitizePublicHref(item.href, '/de-thi'),
+      kind: item.menuKind === 'none' ? undefined : item.menuKind,
+    }));
 
   return <>
     <header className="site-header relative z-50 border-b border-slate-200/85 bg-white"><div className="header-inner relative z-50 flex w-full items-center justify-between px-3 lg:pl-3 lg:pr-6">
       <a href="/" className="brand" onClick={navigate}><img className="brand-logo" src="/logo-shd-tu-hoc-tieng-duc.png" alt={copy.brand} /></a>
-      <nav className="nav text-[15px] font-semibold text-slate-700 lg:text-base" aria-label="Điều hướng chính"><a className={`nav-home ${pathname === '/' ? 'text-[#da2527]' : ''}`} href="/" onClick={navigate}>Trang chủ</a>{menuItems.map((item) => { const active = pathname.startsWith(item.href); return <div className="relative" key={item.label} onMouseEnter={() => item.kind && setActiveMenu(item.label)} onMouseLeave={() => item.kind && setActiveMenu(null)}><a className={`${active ? 'text-[#da2527]' : ''}`} href={item.href} onClick={navigate}>{item.label}{item.kind && <ChevronDown className="ml-1 inline" size={12} />}</a>{item.kind && activeMenu === item.label && <MegaMenu kind={item.kind} onNavigate={navigate} pathname={pathname} />}</div>; })}</nav>
+      <nav className="nav text-[15px] font-semibold text-slate-700 lg:text-base" aria-label="Điều hướng chính"><a className={`nav-home ${pathname === '/' ? 'text-[#da2527]' : ''}`} href="/" onClick={navigate}>Trang chủ</a>{menuItems.map((item) => { const active = pathname.startsWith(item.href); return <div className="relative" key={item.id} onMouseEnter={() => item.kind && setActiveMenu(item.id)} onMouseLeave={() => item.kind && setActiveMenu(null)}><a className={`${active ? 'text-[#da2527]' : ''}`} href={item.href} onClick={navigate}>{item.label}{item.kind && <ChevronDown className="ml-1 inline" size={12} />}</a>{item.kind && activeMenu === item.id && <MegaMenu kind={item.kind} onNavigate={navigate} pathname={pathname} />}</div>; })}</nav>
       <div className="header-right flex items-center gap-3">
       <form
         className="search"
@@ -297,7 +324,7 @@ export function SiteHeader() {
               </div>
               <a href="/hoc-tap" onClick={() => setAccountOpen(false)}>Trang học tập</a>
               <a href="/tai-khoan" onClick={() => setAccountOpen(false)}>Tài khoản &amp; Lịch sử</a>
-              <a href="/tai-khoan-pro" onClick={() => setAccountOpen(false)}>Nâng cấp SHD Pro</a>
+              <a href="/tai-khoan-pro" onClick={() => setAccountOpen(false)}>Kích hoạt Code &amp; Quyền lợi</a>
               <button type="button" onClick={() => { signOut(); setAccountOpen(false); }}>Đăng xuất</button>
             </div>
           )}
@@ -305,7 +332,7 @@ export function SiteHeader() {
       </> : ready ? <button className="button button-primary header-login" type="button" onClick={() => setAuthOpen(true)}><UserRound size={15} /> Đăng nhập</button> : <span className="header-placeholder" />}</div>
       </div>
       <button className="menu-button" type="button" aria-label={open ? 'Đóng menu' : 'Mở menu'} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? <X /> : <Menu />}</button>
-      {open && <div className="absolute right-4 left-4 top-[calc(100%-4px)] z-50 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl lg:hidden"><MobileNavigation onNavigate={navigate} pathname={pathname} /></div>}
+      {open && <div className="absolute right-4 left-4 top-[calc(100%-4px)] z-50 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl lg:hidden"><MobileNavigation onNavigate={navigate} pathname={pathname} visibleItems={menuItems} /></div>}
     </div></header>
     {shouldShowGlobalAnnouncementBar(pathname) && <TopAnnouncementBar />}
     {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}

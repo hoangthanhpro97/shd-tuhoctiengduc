@@ -1,125 +1,166 @@
 import 'server-only';
-import { z } from 'zod';
+import {
+  CtaBlocksConfigSchema,
+  DEFAULT_CTA_BLOCKS_CONFIG,
+  DEFAULT_FLOATING_SUPPORT_VALUE,
+  DEFAULT_HOMEPAGE_HERO_CONFIG,
+  DEFAULT_NAVIGATION_FOOTER_CONFIG,
+  DEFAULT_TOP_ANNOUNCEMENT_VALUE,
+  FloatingSupportValueSchema,
+  HomepageHeroConfigSchema,
+  NavigationFooterConfigSchema,
+  SITE_SETTING_KEYS,
+  TopAnnouncementValueSchema,
+  UpdateSiteSettingPayloadSchema,
+  evaluateAnnouncementSchedule,
+  type CtaBlocksConfig,
+  type FloatingSupportValue,
+  type FullSiteSettingsBundle,
+  type HomepageHeroConfig,
+  type NavigationFooterConfig,
+  type SiteSettingEnvelope,
+  type SiteSettingKey,
+  type TopAnnouncementValue,
+  type UpdateSiteSettingPayload,
+} from '@shd/contracts';
+import type { z } from 'zod';
 import type { AdminUser } from '../roles';
-import { recordAdminAuditLog } from './audit';
+import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
 
-export const TopAnnouncementValueSchema = z.object({
-  badgeEmoji: z.string().max(16).default('✨'),
-  text: z.string().trim().min(1).max(360),
-  ctaLabel: z.string().trim().min(1).max(80),
-  ctaHref: z.string().trim().min(1).max(200),
-  backgroundColor: z.string().regex(/^#[0-9a-fA-F]{3,8}$/).default('#fef6ee'),
-  textColor: z.string().regex(/^#[0-9a-fA-F]{3,8}$/).default('#1e293b'),
-  accentColor: z.string().regex(/^#[0-9a-fA-F]{3,8}$/).default('#da2527'),
-});
-
-export const FloatingSupportValueSchema = z.object({
-  showModules: z.boolean().default(true),
-  showMessenger: z.boolean().default(true),
-  showZalo: z.boolean().default(true),
-  messengerHref: z.string().trim().min(1).max(300).default('https://www.messenger.com'),
-  zaloHref: z.string().trim().min(1).max(300).default('https://zalo.me'),
-  primaryLabel: z.string().trim().min(1).max(60).default('Điểm & Review'),
-  primaryHref: z.string().trim().min(1).max(200).default('/de-thi'),
-  secondaryLabel: z.string().trim().min(1).max(60).default('Du Học Nghề có Lương'),
-  secondaryHref: z.string().trim().min(1).max(200).default('#shd-consult'),
-  tertiaryLabel: z.string().trim().min(1).max(80).default('Tốt Nghiệp ở Việt Nam Làm việc tại Đức'),
-  tertiaryHref: z.string().trim().min(1).max(200).default('/de-thi'),
-});
-
-export type TopAnnouncementValue = z.infer<typeof TopAnnouncementValueSchema>;
-export type FloatingSupportValue = z.infer<typeof FloatingSupportValueSchema>;
-
-export interface SiteSettingRecord<T> {
-  key: 'top_announcement_bar' | 'floating_support_bar';
-  isActive: boolean;
-  value: T;
-  updatedAt: string;
-  updatedBy: string | null;
-}
-
-export interface AdminSiteSettingsPayload {
-  topAnnouncementBar: SiteSettingRecord<TopAnnouncementValue>;
-  floatingSupportBar: SiteSettingRecord<FloatingSupportValue>;
-}
-
-const DEFAULT_TOP_ANNOUNCEMENT: TopAnnouncementValue = {
-  badgeEmoji: '✨',
-  text: 'SHD Education khai giảng các lớp Tiếng Đức Cấp tốc & Tiêu chuẩn (A1 – B2) tại cơ sở Bình Thạnh & Online. Tặng kèm buổi học với Giáo viên bản ngữ!',
-  ctaLabel: 'Xem lịch khai giảng',
-  ctaHref: '/de-thi',
-  backgroundColor: '#fef6ee',
-  textColor: '#1e293b',
-  accentColor: '#da2527',
+export {
+  CtaBlocksConfigSchema,
+  DEFAULT_CTA_BLOCKS_CONFIG,
+  DEFAULT_FLOATING_SUPPORT_VALUE,
+  DEFAULT_HOMEPAGE_HERO_CONFIG,
+  DEFAULT_NAVIGATION_FOOTER_CONFIG,
+  DEFAULT_TOP_ANNOUNCEMENT_VALUE,
+  FloatingSupportValueSchema,
+  HomepageHeroConfigSchema,
+  NavigationFooterConfigSchema,
+  SITE_SETTING_KEYS,
+  TopAnnouncementValueSchema,
+  UpdateSiteSettingPayloadSchema,
+  evaluateAnnouncementSchedule,
+  type CtaBlocksConfig,
+  type FloatingSupportValue,
+  type HomepageHeroConfig,
+  type NavigationFooterConfig,
+  type SiteSettingKey,
+  type TopAnnouncementValue,
+  type UpdateSiteSettingPayload,
 };
 
-const DEFAULT_FLOATING_SUPPORT: FloatingSupportValue = {
-  showModules: true,
-  showMessenger: true,
-  showZalo: true,
-  messengerHref: 'https://www.messenger.com',
-  zaloHref: 'https://zalo.me',
-  primaryLabel: 'Điểm & Review',
-  primaryHref: '/de-thi',
-  secondaryLabel: 'Du Học Nghề có Lương',
-  secondaryHref: '#shd-consult',
-  tertiaryLabel: 'Tốt Nghiệp ở Việt Nam Làm việc tại Đức',
-  tertiaryHref: '/de-thi',
-};
+export interface AdminSiteSettingsPayload extends FullSiteSettingsBundle {
+  auditLogs: AdminAuditRecord[];
+}
+
+interface SiteSettingRow {
+  key: string;
+  value: unknown;
+  is_active: boolean;
+  updated_at: Date | string;
+  updated_by: string | null;
+}
+
+function resolveSettingEnvelope<K extends SiteSettingKey, T>(
+  key: K,
+  row: SiteSettingRow | undefined,
+  schema: z.ZodType<T>,
+  fallbackValue: T,
+  fallbackIso: string,
+): SiteSettingEnvelope<T> {
+  const parsed = schema.safeParse(row?.value ?? fallbackValue);
+  return {
+    key,
+    isActive: row?.is_active ?? true,
+    value: parsed.success ? parsed.data : fallbackValue,
+    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : fallbackIso,
+    updatedBy: row?.updated_by ?? null,
+  };
+}
 
 export async function getAdminSiteSettings(): Promise<AdminSiteSettingsPayload> {
-  const res = await getAdminPool().query<{
-    key: string;
-    value: unknown;
-    is_active: boolean;
-    updated_at: Date | string;
-    updated_by: string | null;
-  }>(
-    `SELECT key, value, is_active, updated_at, updated_by
-       FROM site_settings
-      WHERE key IN ('top_announcement_bar', 'floating_support_bar')`,
+  const pool = getAdminPool();
+  const [settingsRes, allAuditLogs] = await Promise.all([
+    pool.query<SiteSettingRow>(
+      `SELECT key, value, is_active, updated_at, updated_by
+         FROM site_settings
+        WHERE key = ANY($1::text[])`,
+      [Array.from(SITE_SETTING_KEYS)],
+    ),
+    listAdminAuditLogs(40).catch(() => [] as AdminAuditRecord[]),
+  ]);
+
+  const byKey = new Map(settingsRes.rows.map((row) => [row.key, row]));
+  const fallbackIso = new Date().toISOString();
+
+  const homepageHeroConfig = resolveSettingEnvelope(
+    'homepage_hero_config',
+    byKey.get('homepage_hero_config'),
+    HomepageHeroConfigSchema,
+    DEFAULT_HOMEPAGE_HERO_CONFIG,
+    fallbackIso,
   );
 
-  const byKey = new Map(res.rows.map((row) => [row.key, row]));
-  const topRow = byKey.get('top_announcement_bar');
-  const floatRow = byKey.get('floating_support_bar');
+  const topBase = resolveSettingEnvelope(
+    'top_announcement_bar',
+    byKey.get('top_announcement_bar'),
+    TopAnnouncementValueSchema,
+    DEFAULT_TOP_ANNOUNCEMENT_VALUE,
+    fallbackIso,
+  );
+  const topSchedule = evaluateAnnouncementSchedule(topBase.isActive, topBase.value);
 
-  const topParsed = TopAnnouncementValueSchema.safeParse(topRow?.value ?? DEFAULT_TOP_ANNOUNCEMENT);
-  const floatParsed = FloatingSupportValueSchema.safeParse(floatRow?.value ?? DEFAULT_FLOATING_SUPPORT);
+  const floatingSupportBar = resolveSettingEnvelope(
+    'floating_support_bar',
+    byKey.get('floating_support_bar'),
+    FloatingSupportValueSchema,
+    DEFAULT_FLOATING_SUPPORT_VALUE,
+    fallbackIso,
+  );
+
+  const ctaBlocksConfig = resolveSettingEnvelope(
+    'cta_blocks_config',
+    byKey.get('cta_blocks_config'),
+    CtaBlocksConfigSchema,
+    DEFAULT_CTA_BLOCKS_CONFIG,
+    fallbackIso,
+  );
+
+  const navigationFooterConfig = resolveSettingEnvelope(
+    'navigation_footer_config',
+    byKey.get('navigation_footer_config'),
+    NavigationFooterConfigSchema,
+    DEFAULT_NAVIGATION_FOOTER_CONFIG,
+    fallbackIso,
+  );
+
+  const auditLogs = allAuditLogs
+    .filter(
+      (entry) => entry.targetType === 'site_settings' || entry.action === 'UPDATE_SITE_SETTING',
+    )
+    .slice(0, 20);
 
   return {
+    homepageHeroConfig,
     topAnnouncementBar: {
-      key: 'top_announcement_bar',
-      isActive: topRow?.is_active ?? true,
-      value: topParsed.success ? topParsed.data : DEFAULT_TOP_ANNOUNCEMENT,
-      updatedAt: topRow?.updated_at
-        ? new Date(topRow.updated_at).toISOString()
-        : new Date().toISOString(),
-      updatedBy: topRow?.updated_by ?? null,
+      ...topBase,
+      currentlyVisible: topSchedule.currentlyVisible,
+      scheduleStatus: topSchedule.status,
     },
-    floatingSupportBar: {
-      key: 'floating_support_bar',
-      isActive: floatRow?.is_active ?? true,
-      value: floatParsed.success ? floatParsed.data : DEFAULT_FLOATING_SUPPORT,
-      updatedAt: floatRow?.updated_at
-        ? new Date(floatRow.updated_at).toISOString()
-        : new Date().toISOString(),
-      updatedBy: floatRow?.updated_by ?? null,
-    },
+    floatingSupportBar,
+    ctaBlocksConfig,
+    navigationFooterConfig,
+    auditLogs,
   };
 }
 
 export async function updateAdminSiteSetting(
-  input:
-    | { key: 'top_announcement_bar'; isActive: boolean; value: unknown }
-    | { key: 'floating_support_bar'; isActive: boolean; value: unknown },
+  input: { key: SiteSettingKey; isActive: boolean; value: unknown } | UpdateSiteSettingPayload,
   actor: AdminUser,
 ): Promise<AdminSiteSettingsPayload> {
-  const validatedValue =
-    input.key === 'top_announcement_bar'
-      ? TopAnnouncementValueSchema.parse(input.value)
-      : FloatingSupportValueSchema.parse(input.value);
+  const parsed = UpdateSiteSettingPayloadSchema.parse(input);
 
   await getAdminPool().query(
     `INSERT INTO site_settings ("key", "value", "is_active", "updated_at", "updated_by")
@@ -129,7 +170,7 @@ export async function updateAdminSiteSetting(
        "is_active" = EXCLUDED."is_active",
        "updated_at" = now(),
        "updated_by" = EXCLUDED."updated_by"`,
-    [input.key, JSON.stringify(validatedValue), input.isActive, actor.email],
+    [parsed.key, JSON.stringify(parsed.value), parsed.isActive, actor.email],
   );
 
   await recordAdminAuditLog({
@@ -137,8 +178,11 @@ export async function updateAdminSiteSetting(
     actorRole: actor.role,
     action: 'UPDATE_SITE_SETTING',
     targetType: 'site_settings',
-    targetId: input.key,
-    metadata: { isActive: input.isActive },
+    targetId: parsed.key,
+    metadata: {
+      isActive: parsed.isActive,
+      key: parsed.key,
+    },
   });
 
   return getAdminSiteSettings();

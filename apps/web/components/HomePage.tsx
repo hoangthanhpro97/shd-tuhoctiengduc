@@ -23,6 +23,14 @@ import {
 } from './home/HomeLearningShowcase';
 import { RevealOnScroll } from './home/RevealOnScroll';
 import { StudentDashboard } from './home/StudentDashboard';
+import {
+  DEFAULT_CTA_BLOCKS,
+  DEFAULT_HOMEPAGE_HERO,
+  fetchPublicSiteSettings,
+  sanitizePublicHref,
+  type CtaBlocksClientConfig,
+  type HomepageHeroClientConfig,
+} from '../lib/public-site-settings';
 
 const homepageSpeakingCards = [
   { title: 'Goethe B1 Teil 1 · Gemeinsam etwas planen', provider: 'Goethe B1', part: 'Teil 1', itemKey: 'goethe-b1-teil-1', href: '/bai-mau-sprechen/goethe-b1-teil-1-party-planen' },
@@ -69,13 +77,29 @@ const shdPillars = [
   },
 ] as const;
 
-function GuestHome({ data }: { data: HomeData | null }) {
+function GuestHome({
+  data,
+  heroConfig,
+  ctaConfig,
+}: {
+  data: HomeData | null;
+  heroConfig: HomepageHeroClientConfig;
+  ctaConfig: CtaBlocksClientConfig;
+}) {
   const [cookie, setCookie] = useState(true);
   const [authOpen, setAuthOpen] = useState(false);
 
   const heroRef = useRef<HTMLElement>(null);
   const featuresRef = useRef<HTMLElement>(null);
   const roadmapWrapRef = useRef<HTMLDivElement>(null);
+
+  const hero = heroConfig.isActive ? heroConfig : DEFAULT_HOMEPAGE_HERO;
+  const cta = ctaConfig.isActive ? ctaConfig : DEFAULT_CTA_BLOCKS;
+  const showBooks = hero.showFloatingBooks;
+  const heroPrimaryHref = sanitizePublicHref(hero.primaryCtaHref, '/de-thi');
+  const heroSecondaryHref = sanitizePublicHref(hero.secondaryCtaHref, '/hoc-tap');
+  const bottomPrimaryHref = sanitizePublicHref(cta.bottomCta.primaryHref, '/tai-khoan');
+  const bottomSecondaryHref = sanitizePublicHref(cta.bottomCta.secondaryHref, '/de-thi');
 
   return (
     <>
@@ -88,56 +112,76 @@ function GuestHome({ data }: { data: HomeData | null }) {
             data-testid="hero-section"
           >
             {/* 3-Plane Interactive Mouse-Parallax & Autonomous Drifting Books */}
-            <FloatingBooksBackground sceneRef={heroRef} variant="hero" />
+            {showBooks && <FloatingBooksBackground sceneRef={heroRef} variant="hero" />}
 
             {/* Truly Centered Hero Content Block (Horizontally & Vertically Centered below TopAnnouncementBar) */}
             <div className="shd-fb-content mx-auto flex w-full max-w-3xl flex-col items-center justify-center px-4 pb-16 pt-[96px] text-center sm:px-6 sm:pb-20 sm:pt-[108px]">
               <h1 className="text-3xl font-black leading-[1.14] tracking-tight text-slate-900 sm:text-5xl lg:text-[52px]">
-                <span className="block text-slate-900 sm:whitespace-nowrap">Nền tảng tự học</span>
-                <span className="mt-1.5 block text-[#da2527] sm:whitespace-nowrap">Tiếng Đức Online - 4 kỹ năng</span>
-                <span className="mt-2 block font-medium text-slate-800 sm:whitespace-nowrap">Miễn phí và chất lượng</span>
+                <span className="block text-slate-900 sm:whitespace-nowrap">{hero.titleLine1}</span>
+                <span className="mt-1.5 block text-[#da2527] sm:whitespace-nowrap">{hero.titleLine2}</span>
+                <span className="mt-2 block font-medium text-slate-800 sm:whitespace-nowrap">{hero.titleLine3}</span>
               </h1>
 
               <p className="mx-auto mt-6 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-                SHD Tự Học Tiếng Đức cung cấp đầy đủ nội dung chất lượng gồm đề thi mô phỏng chuẩn ÖSD, Goethe &amp; TELC, luyện đề Lesen, Hören &amp; bài mẫu Schreiben, Sprechen kết hợp nghe chép chính tả Diktat được phát triển bởi SHD Education.
+                {hero.description}
               </p>
 
-              <div className="mt-8 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setAuthOpen(true)}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-8 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
-                >
-                  <span>Đăng ký miễn phí ngay</span>
-                  <ArrowRight size={16} aria-hidden="true" />
-                </button>
+              <div className="mt-8 flex flex-wrap justify-center gap-3">
+                {hero.primaryCtaAction === 'link' ? (
+                  <Link
+                    href={heroPrimaryHref}
+                    className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-8 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
+                  >
+                    <span>{hero.primaryCtaLabel}</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-8 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
+                  >
+                    <span>{hero.primaryCtaLabel}</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                )}
+                {hero.secondaryCtaLabel.trim() && (
+                  <Link
+                    href={heroSecondaryHref}
+                    className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50"
+                  >
+                    <span>{hero.secondaryCtaLabel}</span>
+                  </Link>
+                )}
               </div>
             </div>
 
             {/* Discreet accessibility pause/resume motion control centered cleanly at bottom margin */}
-            <FloatingLibraryMotionToggle className="!absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap" />
+            {showBooks && (
+              <FloatingLibraryMotionToggle className="!absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap" />
+            )}
           </section>
 
           {/* ================= 2. FLAT FEATURES ON WHITE: TỰ HỌC TIẾNG ĐỨC CỦA SHD CÓ GÌ? ================= */}
-          <section
-            ref={featuresRef}
-            className="shd-fb-scene relative z-0 pb-10 pt-14 sm:pb-12 sm:pt-16"
-            id="explore"
-          >
-            <FloatingBooksBackground sceneRef={featuresRef} variant="features" />
+          {hero.showPillarsSection && (
+            <section
+              ref={featuresRef}
+              className="shd-fb-scene relative z-0 pb-10 pt-14 sm:pb-12 sm:pt-16"
+              id="explore"
+            >
+              {showBooks && <FloatingBooksBackground sceneRef={featuresRef} variant="features" />}
 
-            <div className="shd-fb-content mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-              <RevealOnScroll>
-                <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
-                  <div className="lg:col-span-4">
-                    <h2 className="text-3xl font-extrabold leading-[1.2] tracking-tight text-slate-900 sm:text-4xl lg:text-[40px]">
-                      Tự học Tiếng Đức <br />của <span className="text-[#da2527]">SHD</span> có gì
-                      <span className="ml-2 inline-block align-baseline text-5xl font-black text-[#da2527] lg:text-6xl">?</span>
-                    </h2>
-                    <p className="mt-4 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">
-                      Kết hợp phòng thi mô phỏng sát thực tế, giải thích đáp án đối chiếu dẫn chứng verbatim và hệ thống rèn luyện 4 kỹ năng chuyên biệt.
-                    </p>
-                  </div>
+              <div className="shd-fb-content mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+                <RevealOnScroll>
+                  <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
+                    <div className="lg:col-span-4">
+                      <h2 className="text-3xl font-extrabold leading-[1.2] tracking-tight text-slate-900 sm:text-4xl lg:text-[40px]">
+                        {hero.pillarsSectionTitle}
+                      </h2>
+                      <p className="mt-4 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">
+                        {hero.pillarsSectionDescription}
+                      </p>
+                    </div>
 
                   <div className="grid grid-cols-1 gap-x-10 gap-y-9 sm:grid-cols-2 lg:col-span-8">
                     {shdPillars.map((feature) => {
@@ -170,6 +214,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
               </RevealOnScroll>
             </div>
           </section>
+          )}
 
           {/* ================= 3. QUICK GOAL FILTER ================= */}
           <section className="px-4 pb-2 sm:px-6 lg:px-8">
@@ -190,43 +235,61 @@ function GuestHome({ data }: { data: HomeData | null }) {
 
           {/* ================= 8. LỘ TRÌNH CEFR A1 – B2 + FLOATING TRANSITION ================= */}
           <div ref={roadmapWrapRef} className="shd-fb-scene relative">
-            <FloatingBooksBackground sceneRef={roadmapWrapRef} variant="roadmap" />
+            {showBooks && <FloatingBooksBackground sceneRef={roadmapWrapRef} variant="roadmap" />}
             <div className="shd-fb-content">
               <CefrLevelRoadmapSection />
             </div>
           </div>
 
           {/* ================= 9. ACCOUNT REGISTRATION CTA ================= */}
-          <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-8" id="contact" aria-labelledby="cta-register-heading">
-            <RevealOnScroll>
-              <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-7 text-white sm:p-10 lg:p-12">
-                <div className="relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
-                  <div className="lg:col-span-6 lg:pr-4">
-                    <h2 id="cta-register-heading" className="text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">
-                      Lưu tiến độ làm bài và học trọn vẹn <span className="text-[#f87171]">miễn phí.</span>
-                    </h2>
+          {cta.bottomCta.enabled && (
+            <section
+              className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-8"
+              id="contact"
+              aria-labelledby="cta-register-heading"
+              data-track-event={cta.bottomCta.trackingEvent}
+              data-campaign-key={cta.bottomCta.campaignKey}
+            >
+              <RevealOnScroll>
+                <div className="relative overflow-hidden rounded-2xl bg-[#0f172a] p-7 text-white sm:p-10 lg:p-12">
+                  <div className="relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+                    <div className="lg:col-span-6 lg:pr-4">
+                      <h2 id="cta-register-heading" className="text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">
+                        {cta.bottomCta.headlinePrefix}{' '}
+                        <span className="text-[#f87171]">{cta.bottomCta.headlineHighlight}</span>
+                      </h2>
 
-                    <p className="mt-3 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                      Tạo tài khoản miễn phí để tiếp tục bài thi đang làm dở trên mọi thiết bị, theo dõi lịch sử điểm số theo từng Teil và nhận gợi ý lộ trình phù hợp mục tiêu A1 – B2.
-                    </p>
+                      <p className="mt-3 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                        {cta.bottomCta.description}
+                      </p>
 
-                    <div className="mt-6 flex flex-wrap items-center gap-3.5">
-                      <button
-                        type="button"
-                        onClick={() => setAuthOpen(true)}
-                        className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-7 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
-                      >
-                        <span>Đăng ký tài khoản miễn phí</span>
-                        <ArrowRight size={15} aria-hidden="true" />
-                      </button>
-                      <Link
-                        href="/de-thi"
-                        className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-white/25 px-6 text-sm font-bold text-white transition-colors hover:bg-white/10"
-                      >
-                        <span>Làm test thử ngay</span>
-                      </Link>
+                      <div className="mt-6 flex flex-wrap items-center gap-3.5">
+                        {cta.bottomCta.primaryAction === 'link' ? (
+                          <Link
+                            href={bottomPrimaryHref}
+                            className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-7 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
+                          >
+                            <span>{cta.bottomCta.primaryLabel}</span>
+                            <ArrowRight size={15} aria-hidden="true" />
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAuthOpen(true)}
+                            className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#da2527] px-7 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
+                          >
+                            <span>{cta.bottomCta.primaryLabel}</span>
+                            <ArrowRight size={15} aria-hidden="true" />
+                          </button>
+                        )}
+                        <Link
+                          href={bottomSecondaryHref}
+                          className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-white/25 px-6 text-sm font-bold text-white transition-colors hover:bg-white/10"
+                        >
+                          <span>{cta.bottomCta.secondaryLabel}</span>
+                        </Link>
+                      </div>
                     </div>
-                  </div>
 
                   {/* Tactile German Textbooks Trio Composition */}
                   <div className="hidden items-center justify-center lg:col-span-6 lg:flex" aria-hidden="true">
@@ -246,6 +309,7 @@ function GuestHome({ data }: { data: HomeData | null }) {
               </div>
             </RevealOnScroll>
           </section>
+          )}
         </main>
       </FloatingLibraryProvider>
 
@@ -266,8 +330,25 @@ function GuestHome({ data }: { data: HomeData | null }) {
 export function HomePage() {
   const { user } = useAuth();
   const [data, setData] = useState<HomeData | null>(null);
+  const [heroConfig, setHeroConfig] = useState<HomepageHeroClientConfig>(DEFAULT_HOMEPAGE_HERO);
+  const [ctaConfig, setCtaConfig] = useState<CtaBlocksClientConfig>(DEFAULT_CTA_BLOCKS);
+
   useEffect(() => {
     getHomeData().then(setData);
+    let active = true;
+    void fetchPublicSiteSettings().then((settings) => {
+      if (!active) return;
+      setHeroConfig(settings.homepageHeroConfig);
+      setCtaConfig(settings.ctaBlocksConfig);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-  return user ? <StudentDashboard data={data} user={user} /> : <GuestHome data={data} />;
+
+  return user ? (
+    <StudentDashboard data={data} user={user} />
+  ) : (
+    <GuestHome data={data} heroConfig={heroConfig} ctaConfig={ctaConfig} />
+  );
 }

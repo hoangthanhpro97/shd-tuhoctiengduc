@@ -6,6 +6,7 @@ export * from './lead.js';
 export * from './lead-lifecycle.js';
 export * from './lessons.js';
 export * from './problem-details.js';
+export * from './site-settings.js';
 export * from './speaking.js';
 export * from './workstation.js';
 export * from './writing.js';

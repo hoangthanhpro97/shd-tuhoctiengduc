@@ -475,7 +475,7 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
 
           <section
             className="relative my-10 overflow-hidden rounded-2xl bg-[#da2527] p-6 text-white sm:p-8 lg:p-11"
-            id="shd-consult"
+            id="shd-entrance-test"
             aria-label="Tư vấn đầu vào SHD"
           >
             <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
@@ -588,7 +588,7 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
                     Gia hạn miễn phí
                   </h3>
                   <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Tìm hiểu khóa học Tiếng Đức tại SHD Education và nhận ngay code tự học 1 tháng trị giá 299.000đ khi đăng ký nhập học hoặc inbox SHD để mua gói nhé!
+                    Tìm hiểu khóa học Tiếng Đức tại SHD Education hoặc nhập ngay Code kích hoạt miễn phí từ cố vấn học thuật để mở rộng bộ đề ôn luyện chuẩn ÖSD &amp; Goethe.
                   </p>
                 </div>
                 <button
@@ -609,8 +609,8 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
                         <User size={20} />
                       </span>
                     </div>
-                    <div className="mt-2 text-right text-sm font-medium text-slate-500">Người dùng</div>
-                    <div className="mt-1.5 text-right text-2xl font-extrabold tracking-tight text-slate-900">299.000đ/ 1tháng</div>
+                    <div className="mt-2 text-right text-sm font-medium text-slate-500">Tự học Cộng đồng</div>
+                    <div className="mt-1.5 text-right text-2xl font-extrabold tracking-tight text-slate-900">Miễn phí 100%</div>
                     <ul className="mt-5 space-y-2.5">
                       {standardPlanFeatures.map((feature) => (
                         <li key={feature} className="flex items-center justify-end gap-2 text-right text-xs font-medium text-slate-700 sm:text-[13px]">
@@ -622,11 +622,11 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
                   </div>
                   <div className="mt-7">
                     <Link
-                      href="/tai-khoan-pro"
+                      href="/tai-khoan"
                       onClick={closeRenewalModal}
                       className="flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 sm:text-sm"
                     >
-                      Inbox để mua gói
+                      Nhập Code kích hoạt
                     </Link>
                   </div>
                 </div>
@@ -651,11 +651,13 @@ export function StudentDashboard({ data, user }: StudentDashboardProps) {
                   </div>
                   <div className="mt-7">
                     <a
-                      href="#shd-consult"
+                      href="https://khoahoc.shdeducation.vn"
+                      target="_blank"
+                      rel="noopener noreferrer"
                       onClick={() => closeRenewalModal()}
                       className="flex w-full items-center justify-center rounded-xl bg-[#da2527] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#b81e20] sm:text-sm"
                     >
-                      Tư vấn miễn phí
+                      Khám phá khóa học SHD
                     </a>
                   </div>
                 </div>

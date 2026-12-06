@@ -2,27 +2,16 @@
 
 import { ArrowUp, Star } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { shouldShowPromoBanners } from '../../lib/banner-visibility';
 import {
   DEFAULT_FLOATING_SUPPORT,
   fetchPublicSiteSettings,
+  sanitizePublicHref,
+  type FloatingSupportCard,
   type FloatingSupportConfig,
 } from '../../lib/public-site-settings';
-
-type RailModuleConfig = {
-  id: string;
-  href: string;
-  label: string;
-  lines: string[];
-  bobDelay: string;
-  frontClass: string;
-  rimClass: string;
-  boxClass: string;
-  textClass: string;
-  renderPeek: () => ReactNode;
-};
 
 function ReviewScorePeek() {
   return (
@@ -114,63 +103,61 @@ function MessengerIcon() {
   );
 }
 
-const railModules: RailModuleConfig[] = [
-  {
-    id: 'rail-review',
-    href: '/de-thi',
-    label: 'Điểm & Review',
-    lines: ['Điểm &', 'Review'],
-    bobDelay: '0s',
-    frontClass: 'bg-gradient-to-br from-emerald-600 to-emerald-700',
-    rimClass: 'border-emerald-500/45',
-    boxClass: 'min-h-[40px] w-[74px] sm:min-h-[56px] sm:w-[98px]',
-    textClass: 'text-[12.5px] sm:text-[15px]',
-    renderPeek: () => <ReviewScorePeek />,
-  },
-  {
-    id: 'rail-vocational',
-    href: '#shd-consult',
-    label: 'Du Học Nghề có Lương',
-    lines: ['Du Học Nghề', 'có Lương'],
-    bobDelay: '-1.8s',
-    frontClass: 'bg-gradient-to-br from-[#da2527] to-[#b81e20]',
-    rimClass: 'border-[#da2527]/45',
-    boxClass: 'min-h-[38px] w-[74px] sm:min-h-[54px] sm:w-[98px]',
-    textClass: 'text-[8.8px] sm:text-[11px]',
-    renderPeek: () => <VocationalCareerPeek />,
-  },
-  {
-    id: 'rail-recognition',
-    href: '/de-thi',
-    label: 'Tốt Nghiệp ở Việt Nam Làm việc tại Đức',
-    lines: ['Tốt Nghiệp', 'ở Việt Nam', 'Làm việc', 'tại Đức'],
-    bobDelay: '-3.5s',
-    frontClass: 'bg-gradient-to-br from-indigo-600 to-violet-700',
-    rimClass: 'border-indigo-500/45',
-    boxClass: 'min-h-[54px] w-[74px] sm:min-h-[74px] sm:w-[98px]',
-    textClass: 'text-[9.5px] sm:text-[12px]',
-    renderPeek: () => <RecognitionDiplomaPeek />,
-  },
-];
-
-function splitLabelLines(label: string, defaultLines: string[]): string[] {
-  const defaultJoined = defaultLines.join(' ');
-  if (label.trim() === defaultJoined) return defaultLines;
-  const words = label.trim().split(/\s+/u);
-  if (words.length <= 2) return [label.trim()];
-  const mid = Math.ceil(words.length / 2);
-  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+function renderPeekForCard(cardId: string, idx: number): ReactNode {
+  if (cardId.includes('ausbildung') || idx === 1) return <VocationalCareerPeek />;
+  if (cardId.includes('18b') || idx === 2) return <RecognitionDiplomaPeek />;
+  return <ReviewScorePeek />;
 }
 
-export function FloatingSupportBar() {
+function RailCardLink({
+  card,
+  href,
+  children,
+  className,
+  style,
+}: {
+  card: FloatingSupportCard;
+  href: string;
+  children: ReactNode;
+  className: string;
+  style: React.CSSProperties;
+}) {
+  const label = `${card.titleLine1}${card.titleLine2 ? ` ${card.titleLine2}` : ''}`;
+  if (href.startsWith('https://')) {
+    return (
+      <a
+        href={href}
+        target={card.openInNewTab ? '_blank' : undefined}
+        rel="noopener noreferrer"
+        aria-label={label}
+        className={className}
+        style={style}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} aria-label={label} className={className} style={style}>
+      {children}
+    </Link>
+  );
+}
+
+export function FloatingSupportBar({
+  initialConfig,
+}: {
+  initialConfig?: FloatingSupportConfig;
+}) {
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   const pathname = usePathname();
-  const router = useRouter();
-  const [config, setConfig] = useState<FloatingSupportConfig>(DEFAULT_FLOATING_SUPPORT);
+  const [config, setConfig] = useState<FloatingSupportConfig>(
+    initialConfig ?? DEFAULT_FLOATING_SUPPORT,
+  );
   const allowed = shouldShowPromoBanners(pathname);
 
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || initialConfig) return;
     let active = true;
     void fetchPublicSiteSettings().then((settings) => {
       if (active) {
@@ -180,71 +167,61 @@ export function FloatingSupportBar() {
     return () => {
       active = false;
     };
-  }, [allowed, pathname]);
+  }, [allowed, initialConfig, pathname]);
 
   if (!allowed || !config.isActive) return null;
 
-  const dynamicModules = railModules.map((mod) => {
-    if (mod.id === 'rail-review') {
-      return { ...mod, label: config.primaryLabel, href: config.primaryHref, lines: splitLabelLines(config.primaryLabel, mod.lines) };
-    }
-    if (mod.id === 'rail-vocational') {
-      return { ...mod, label: config.secondaryLabel, href: config.secondaryHref, lines: splitLabelLines(config.secondaryLabel, mod.lines) };
-    }
-    return { ...mod, label: config.tertiaryLabel, href: config.tertiaryHref, lines: splitLabelLines(config.tertiaryLabel, mod.lines) };
-  });
+  const activeCards = config.cards.filter((card) => card.isActive);
+  const messengerHref = sanitizePublicHref(config.messengerHref, 'https://www.messenger.com');
+  const zaloHref = sanitizePublicHref(config.zaloHref, 'https://zalo.me');
 
   return (
     <aside aria-label="Hỗ trợ học viên trực tuyến" className="select-none">
       {/* Upper Feature Rail: Docked on Right Margin */}
-      {config.showModules && (
+      {config.showModules && activeCards.length > 0 && (
         <div className="fixed bottom-[152px] right-0 z-40 flex flex-col items-end gap-1.5 sm:bottom-auto sm:top-[29%] sm:gap-3">
-          {dynamicModules.map((mod) => (
-            <Link
-              key={mod.id}
-              href={mod.href}
-              aria-label={mod.label}
-              onClick={(event) => {
-                if (!mod.href.startsWith('#')) return;
-                event.preventDefault();
-                const target = document.getElementById(mod.href.slice(1));
-                if (target) {
-                  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                } else {
-                  router.push('/tai-khoan-pro');
-                }
-              }}
-              className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
-              style={{ animationDelay: mod.bobDelay }}
-            >
-              {/* Fanned mini preview cards peeking behind the main front block */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-1 top-0 z-0 flex h-[26px] items-end justify-center -space-x-1 sm:h-[42px]"
+          {activeCards.map((card, index) => {
+            const safeHref = sanitizePublicHref(card.href, '/de-thi');
+            const bobDelay = index === 0 ? '0s' : index === 1 ? '-1.8s' : '-3.5s';
+            return (
+              <RailCardLink
+                key={card.id}
+                card={card}
+                href={safeHref}
+                className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
+                style={{ animationDelay: bobDelay }}
               >
-                {mod.renderPeek()}
-              </div>
-
-              {/* Colored outer rim + crisp white tray creating stacked card depth */}
-              <div className="relative z-10">
                 <div
                   aria-hidden="true"
-                  className={`shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border bg-white/75 sm:rounded-l-[15px] ${mod.rimClass}`}
-                />
-                <div className="shd-rail-tray relative rounded-l-[9px] bg-white p-[2.5px] pr-0.5 shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80 sm:rounded-l-[14px] sm:p-[4px] sm:pr-0.5">
-                  <span
-                    className={`flex flex-col items-center justify-center rounded-l-[7px] rounded-r px-1 py-1 text-center font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 ${mod.boxClass} ${mod.frontClass} ${mod.textClass}`}
-                  >
-                    {mod.lines.map((line) => (
-                      <span key={line} className="whitespace-nowrap">
-                        {line}
-                      </span>
-                    ))}
-                  </span>
+                  className="pointer-events-none absolute inset-x-1 top-0 z-0 flex h-[26px] items-end justify-center -space-x-1 sm:h-[42px]"
+                >
+                  {renderPeekForCard(card.id, index)}
                 </div>
-              </div>
-            </Link>
-          ))}
+
+                <div className="relative z-10">
+                  <div
+                    aria-hidden="true"
+                    className="shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border border-slate-200/70 bg-white/75 sm:rounded-l-[15px]"
+                  />
+                  <div className="shd-rail-tray relative rounded-l-[9px] bg-white p-[2.5px] pr-0.5 shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80 sm:rounded-l-[14px] sm:p-[4px] sm:pr-0.5">
+                    <span
+                      className="flex min-h-[40px] w-[74px] flex-col items-center justify-center rounded-l-[7px] rounded-r px-1.5 py-1 text-center text-[10px] font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:min-h-[56px] sm:w-[98px] sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 sm:text-[12px]"
+                      style={{
+                        background: `linear-gradient(135deg, ${card.gradientFrom}, ${card.gradientTo})`,
+                      }}
+                    >
+                      <span className="truncate max-w-full">{card.titleLine1}</span>
+                      {card.titleLine2 && (
+                        <span className="mt-0.5 truncate max-w-full text-[9px] font-bold opacity-95 sm:text-[10.5px]">
+                          {card.titleLine2}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </RailCardLink>
+            );
+          })}
         </div>
       )}
 
@@ -252,7 +229,7 @@ export function FloatingSupportBar() {
       <div className="fixed bottom-24 right-2 z-40 flex flex-row items-center gap-1.5 sm:bottom-6 sm:right-3 sm:flex-col sm:items-end sm:gap-2.5">
         {config.showMessenger && (
           <a
-            href={config.messengerHref}
+            href={messengerHref}
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-[#006AFF] to-[#00B2FF] text-white shadow-[0_6px_18px_-4px_rgba(0,106,255,0.48)] ring-2 ring-white transition-all duration-200 hover:scale-105 sm:h-10 sm:w-10"
@@ -264,7 +241,7 @@ export function FloatingSupportBar() {
         )}
         {config.showZalo && (
           <a
-            href={config.zaloHref}
+            href={zaloHref}
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-[9px] font-black text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] ring-2 ring-white transition-all duration-200 hover:scale-105 hover:bg-blue-700 sm:h-10 sm:w-10 sm:text-[11px]"
