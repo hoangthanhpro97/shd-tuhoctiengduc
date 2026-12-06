@@ -17,6 +17,8 @@ export type AdminPermission =
   | 'students:read'
   | 'students:manage'
   | 'leads:read'
+  | 'leads:manage'
+  | 'leads:revoke_consent'
   | 'leads:reveal_phone'
   | 'leads:sync_crm'
   | 'gift_codes:read'
@@ -48,6 +50,8 @@ const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'students:read',
   'students:manage',
   'leads:read',
+  'leads:manage',
+  'leads:revoke_consent',
   'leads:reveal_phone',
   'leads:sync_crm',
   'gift_codes:read',
@@ -86,6 +90,8 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'dashboard:read',
     'students:read',
     'leads:read',
+    'leads:manage',
+    'leads:revoke_consent',
     'leads:reveal_phone',
     'leads:sync_crm',
     'gift_codes:read',
@@ -95,6 +101,7 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'dashboard:read',
     'students:read',
     'leads:read',
+    'leads:revoke_consent',
     'leads:reveal_phone',
     'compliance:read',
     'compliance:manage',

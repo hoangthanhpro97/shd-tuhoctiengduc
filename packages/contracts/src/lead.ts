@@ -28,6 +28,8 @@ export const UnlockResultPayloadSchema = z
     ageGroup: AgeGroupSchema,
     learningTarget: z.string().trim().min(1),
     parentPhoneNumber: OptionalVietnamesePhoneNumberSchema,
+    expectedGraduationYear: z.number().int().min(1980).max(2100).optional(),
+    hasRelativesInGermany: z.boolean().optional(),
   })
   .strict()
   .superRefine((payload, context) => {

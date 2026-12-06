@@ -227,3 +227,11 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
   - Tạo hàm `SECURITY DEFINER` `update_learner_learning_goal(...)` (owner `shd_auth_admin`, cấp `EXECUTE` cho `shd_staff_api`) giúp cập nhật mục tiêu học trên `learners` và đồng bộ `leads.learning_goal_id` mà không cấp quyền ghi trực tiếp lên bảng bảo mật `learners`/`leads` (`INV-34`).
   - Mở rộng `chk_admin_audit_logs_action` thêm `VIEW_STUDENT_DETAIL`, `UPDATE_LEARNER_GOAL`.
 - **Hoàn tác an toàn nếu rollback `WP09`:** Deploy lại app ở commit `WP08` (`110105e`); các cột nullable mới hoàn toàn tương thích ngược. Nếu buộc phải hoàn tác DDL về `0039`, khôi phục Neon snapshot chụp trước `0040`.
+
+### 7.8. Ghi nhận Migration `0041` (`WP10` — Lead Lifecycle "Không Bỏ Sót" `/leads` & Kiểm soát Consent)
+- **Migration mới (additive-only, `0` bảng mới):** [0041_lead_lifecycle_and_consent_controls.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0041_lead_lifecycle_and_consent_controls.sql) giữ nguyên **`52` bảng** (`tables.ts` / `EXPECTED_SCHEMA_TABLES`), bảo toàn 100% `31` đề thi, `1678` câu hỏi, `1678` đáp án, `Zero-Direct-Write (INV-34)` và `INV-40`.
+- **Nội dung DDL additive:**
+  - Mở rộng `leads` thêm `lifecycle_group` (5 nhóm vòng đời + `unclassified`), `lifecycle_tier` (`hot | warm | nurture`), `expected_graduation_year`, `has_relatives_in_germany`, `tier_updated_at`, `marketing_opt_out_at` kèm index lọc phân trang.
+  - Tạo các hàm `SECURITY DEFINER` (`update_lead_lifecycle`, `revoke_lead_marketing_consent`, `update_guardian_verification_status`, mở rộng `upsert_learner_lead`) đều có owner `shd_auth_admin`, giữ nguyên không cấp `INSERT/UPDATE/DELETE` trực tiếp cho `shd_staff_api`.
+  - Mở rộng `chk_lead_signals_signal_type` & `chk_admin_audit_logs_action` (`UPDATE_LEAD_LIFECYCLE`, `REVOKE_LEAD_CONSENT`, `UPDATE_GUARDIAN_STATUS`, `REVEAL_PHONE_RATE_LIMITED`).
+- **Hoàn tác an toàn nếu rollback `WP10`:** Deploy lại app ở commit `WP09` (`81e5a80`); các cột & hàm bổ sung tương thích ngược. Nếu buộc phải hoàn tác DDL về `0040`, khôi phục Neon snapshot chụp trước `0041`.

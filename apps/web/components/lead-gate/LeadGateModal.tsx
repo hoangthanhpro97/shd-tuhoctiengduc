@@ -22,6 +22,8 @@ export function LeadGateModal({
     ageGroup: 'university',
     learningTarget: 'B1',
     parentPhoneNumber: '',
+    expectedGraduationYear: '',
+    hasRelativesInGermany: 'unknown',
     // SEC-04: Tuyệt đối không tích sẵn checkbox đồng ý (no pre-check) theo Luật 91/2025/QH15
     consentShdEducation: false,
     consentShdCareer: false,
@@ -55,6 +57,12 @@ export function LeadGateModal({
     setBusy(true);
     setError(null);
     const trimmedParentPhone = form.parentPhoneNumber.trim();
+    const gradYearNum = Number(form.expectedGraduationYear.trim());
+    const hasExpectedGradYear =
+      form.expectedGraduationYear.trim().length === 4 &&
+      Number.isInteger(gradYearNum) &&
+      gradYearNum >= 1980 &&
+      gradYearNum <= 2100;
     const requestBody = {
       fullName: form.fullName,
       phoneNumber: form.phoneNumber,
@@ -64,6 +72,12 @@ export function LeadGateModal({
       consentShdEducation: form.consentShdEducation,
       consentShdCareer: requiresGuardianPhone ? false : form.consentShdCareer,
       ...(requiresGuardianPhone && trimmedParentPhone ? { parentPhoneNumber: trimmedParentPhone } : {}),
+      ...(hasExpectedGradYear ? { expectedGraduationYear: gradYearNum } : {}),
+      ...(form.hasRelativesInGermany === 'yes'
+        ? { hasRelativesInGermany: true }
+        : form.hasRelativesInGermany === 'no'
+          ? { hasRelativesInGermany: false }
+          : {}),
     };
     const response = await fetch(`/api/v1/attempts/${attemptId}/lead-gate`, {
       method: 'POST',
@@ -200,6 +214,34 @@ export function LeadGateModal({
                 onChange={(event) => setForm({ ...form, learningTarget: event.target.value })}
               />
             </label>
+            <div className="form-row">
+              <label>
+                Năm dự kiến tốt nghiệp (tùy chọn)
+                <input
+                  type="number"
+                  min={1980}
+                  max={2100}
+                  placeholder="VD: 2027"
+                  value={form.expectedGraduationYear}
+                  onChange={(event) =>
+                    setForm({ ...form, expectedGraduationYear: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Người thân tại Đức (tùy chọn)
+                <select
+                  value={form.hasRelativesInGermany}
+                  onChange={(event) =>
+                    setForm({ ...form, hasRelativesInGermany: event.target.value })
+                  }
+                >
+                  <option value="unknown">Chưa khai báo</option>
+                  <option value="yes">Có người thân tại Đức</option>
+                  <option value="no">Không có</option>
+                </select>
+              </label>
+            </div>
             <label className="consent-line">
               <input
                 type="checkbox"

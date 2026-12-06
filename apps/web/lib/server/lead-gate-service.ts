@@ -33,11 +33,14 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
   const learnerId = learner.rows[0]?.create_learner;
   if (!learnerId) throw new Error('Unable to create learner');
   await getAppPool().query(`SELECT attach_learner_to_attempt($1, $2, $3)`, [tokenHash, attemptId, learnerId]);
-  await getAppPool().query(`SELECT upsert_learner_lead($1, $2, $3, $4)`, [
+  await getAppPool().query(`SELECT upsert_learner_lead($1, $2, $3, $4, $5, $6, $7)`, [
     tokenHash,
     attemptId,
     learnerId,
     payload.learningTarget,
+    payload.birthYear,
+    payload.expectedGraduationYear ?? null,
+    payload.hasRelativesInGermany ?? null,
   ]);
   if (isUnder18 && payload.parentPhoneNumber) {
     await getAppPool().query(

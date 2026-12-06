@@ -15,20 +15,16 @@ export default async function AdminLeadsPage() {
   if (forbidden) {
     return (
       <AdminShell user={user} {...shellConfig}>
-        <ForbiddenScreen user={user} sectionLabel="Khách hàng & CRM" />
+        <ForbiddenScreen user={user} sectionLabel="M08 · Lead Lifecycle" />
       </AdminShell>
     );
   }
 
-  const leadsData = await listAdminLeads(user);
+  const leadsData = await listAdminLeads(user, { page: 1, pageSize: 20, source: 'live' });
 
   return (
     <AdminShell user={user} {...shellConfig}>
-      <LeadsClient
-        initialItems={leadsData.items}
-        initialAuditLogs={leadsData.auditLogs}
-        user={user}
-      />
+      <LeadsClient initialData={leadsData} user={user} />
     </AdminShell>
   );
 }

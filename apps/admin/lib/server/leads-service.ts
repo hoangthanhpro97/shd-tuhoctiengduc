@@ -1,33 +1,137 @@
 import 'server-only';
+import {
+  LIFECYCLE_GROUP_LABELS,
+  RevokeLeadConsentSchema,
+  UpdateLeadLifecycleSchema,
+  type LifecycleGroup,
+  type LifecycleTier,
+} from '@shd/contracts';
 import { decryptPhoneEnvelope, parsePhoneEnvelope } from '@shd/db';
-import { getRoleCapabilities, type AdminUser, type AnyAdminRole } from '../roles';
+import { getRoleCapabilities, normalizeAdminRole, type AdminUser } from '../roles';
 import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
+import { getAdminEnv } from './env';
+
+export type LeadGuardianStatus = 'not_required' | 'pending' | 'approved' | 'rejected' | 'expired';
+export type LeadConsentStatus = 'granted' | 'revoked' | 'not_granted';
+export type LeadCrmStatus = 'pending' | 'queued' | 'not_configured' | 'synced' | 'blocked';
 
 export interface AdminLeadItem {
   id: string;
+  learnerId: string | null;
+  studentCode: string;
   source: 'demo' | 'live';
   fullName: string;
   email: string | null;
   phoneMasked: string;
   phonePlain: string | null;
   audienceType: 'student_under18' | 'university' | 'worker' | 'parent';
-  guardianStatus: 'not_required' | 'pending' | 'approved' | 'rejected' | 'expired';
+  guardianStatus: LeadGuardianStatus;
+  marketingConsentStatus: LeadConsentStatus;
+  marketingOptOutAt: string | null;
+  lifecycleGroup: LifecycleGroup;
+  lifecycleGroupLabel: string;
+  lifecycleTier: LifecycleTier;
+  leadTier: LifecycleTier;
+  expectedGraduationYear: number | null;
+  hasRelativesInGermany: boolean | null;
   targetProgram: string;
   examSlug: string;
+  examVersionNumber: number | null;
   lesenScore: number | null;
   hoerenScore: number | null;
-  leadTier: 'hot' | 'warm' | 'nurture';
-  crmSyncStatus: 'pending' | 'synced';
+  totalAttemptsCount: number;
+  crmSyncStatus: LeadCrmStatus;
   crmSyncedAt: string | null;
+  tierUpdatedAt: string | null;
   createdAt: string;
+}
+
+export interface ListLeadsQueryOptions {
+  q?: string;
+  program?: string;
+  tier?: string;
+  lifecycleGroup?: string;
+  crmStatus?: string;
+  consentStatus?: string;
+  guardianStatus?: string;
+  source?: 'live' | 'demo';
+  page?: number;
+  pageSize?: number;
 }
 
 export interface LeadsListResult {
   items: AdminLeadItem[];
-  auditLogs: AdminAuditRecord[];
+  total: number;
   totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  sourceMode: 'live' | 'demo';
+  demoAvailable: boolean;
+  auditLogs: AdminAuditRecord[];
 }
+
+export interface LeadSignalRecord {
+  id: string;
+  signalType: string;
+  signalWeight: number;
+  metadata: Record<string, unknown>;
+  capturedAt: string;
+}
+
+export interface LeadSignalsDetailResult {
+  leadId: string;
+  studentCode: string;
+  displayName: string;
+  lifecycleGroup: LifecycleGroup;
+  lifecycleGroupLabel: string;
+  lifecycleTier: LifecycleTier;
+  expectedGraduationYear: number | null;
+  hasRelativesInGermany: boolean | null;
+  guardianStatus: LeadGuardianStatus;
+  marketingConsentStatus: LeadConsentStatus;
+  signals: LeadSignalRecord[];
+  latestExam: {
+    attemptId: string;
+    examTitle: string;
+    examSlug: string;
+    versionNumber: number;
+    cefrEstimateCode: string | null;
+    totalScore: number | null;
+    maxPossibleScore: number | null;
+    percentage: number | null;
+    gradedAt: string | null;
+    sectionScores: Array<{
+      skillCode: string;
+      sectionTitle: string;
+      score: number;
+      maxScore: number;
+      cefrCode: string;
+    }>;
+    incorrectItems: Array<{
+      questionOrder: number;
+      skillCode: string;
+      sectionTitle: string;
+      promptText: string;
+      selectedOptionLabel: string | null;
+    }>;
+  } | null;
+}
+
+export class LeadServiceError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'LeadServiceError';
+  }
+}
+
+export const REVEAL_PHONE_LIMIT_COUNT = 10;
+export const REVEAL_PHONE_WINDOW_MINUTES = 5;
 
 const TARGET_PROGRAM_FROM_GOAL: Record<string, string> = {
   ausbildung: 'Du học nghề Đức',
@@ -36,59 +140,234 @@ const TARGET_PROGRAM_FROM_GOAL: Record<string, string> = {
   certificate: 'Chứng chỉ B1/B2',
 };
 
-function matchesLeadFilter(
-  lead: AdminLeadItem,
-  filters: { q?: string; program?: string; crmStatus?: string },
-): boolean {
-  if (filters.program && filters.program !== 'all' && lead.targetProgram !== filters.program) {
-    return false;
-  }
-  if (filters.crmStatus && filters.crmStatus !== 'all' && lead.crmSyncStatus !== filters.crmStatus) {
-    return false;
-  }
-  if (filters.q) {
-    const needle = filters.q.trim().toLowerCase();
-    if (
-      needle &&
-      !lead.fullName.toLowerCase().includes(needle) &&
-      !(lead.email ?? '').toLowerCase().includes(needle) &&
-      !lead.examSlug.toLowerCase().includes(needle)
-    ) {
-      return false;
-    }
-  }
-  return true;
+function toIsoOrNull(val: Date | string | null | undefined): string | null {
+  if (!val) return null;
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-async function loadRealLeads(role: AnyAdminRole): Promise<AdminLeadItem[]> {
-  const pool = getAdminPool();
-  const canViewDirect = getRoleCapabilities(role).canViewFullPhoneDirectly;
+function maskName(fullName: string): string {
+  const trimmed = fullName.trim();
+  if (!trimmed) return '***';
+  return `${trimmed.slice(0, Math.min(2, trimmed.length))}***`;
+}
 
-  try {
-    const res = await pool.query<{
-      id: string;
-      full_name: string;
-      email: string | null;
-      phone_encrypted: string;
-      age_group: string;
-      guardian_status: string | null;
-      goal_code: string;
-      exam_slug: string | null;
-      lesen_score: string | null;
-      hoeren_score: string | null;
-      lead_temperature: 'hot' | 'warm' | 'nurture';
-      crm_synced_at: Date | string | null;
-      created_at: Date | string;
-    }>(
+function maskEmail(email: string | null): string | null {
+  if (!email) return null;
+  const idx = email.indexOf('@');
+  if (idx <= 0) return '***@***.***';
+  return `${email[0] ?? '*'}***@${email.slice(idx + 1)}`;
+}
+
+function extractMaskedPhone(phoneEncrypted: string | null | undefined): string {
+  if (!phoneEncrypted) return '09x****xxx';
+  const envelope = parsePhoneEnvelope(phoneEncrypted);
+  if (envelope?.masked) return envelope.masked;
+  const digits = phoneEncrypted.replace(/\D/g, '');
+  if (digits.length >= 7) {
+    return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+  }
+  return '09x****xxx';
+}
+
+function normalizeLifecycleGroup(raw: string | null | undefined): LifecycleGroup {
+  if (
+    raw === 'seed_under18' ||
+    raw === 'ausbildung_ready' ||
+    raw === 'university_18b' ||
+    raw === 'skilled_worker_18b' ||
+    raw === 'general_referral'
+  ) {
+    return raw;
+  }
+  return 'unclassified';
+}
+
+function normalizeLifecycleTier(raw: string | null | undefined): LifecycleTier {
+  if (raw === 'hot' || raw === 'warm' || raw === 'nurture') return raw;
+  return 'warm';
+}
+
+function computeCrmStatus(input: {
+  crmStudentId: string | null;
+  crmSyncedAt: Date | string | null;
+  hasPendingOutbox: boolean;
+  isUnder18: boolean;
+  guardianStatus: LeadGuardianStatus;
+  consentStatus: LeadConsentStatus;
+}): LeadCrmStatus {
+  if (input.isUnder18 && input.guardianStatus !== 'approved') {
+    return 'blocked';
+  }
+  if (input.consentStatus !== 'granted') {
+    return 'blocked';
+  }
+  if (input.crmSyncedAt && input.crmStudentId && !input.crmStudentId.startsWith('OC-DEMO-')) {
+    return 'synced';
+  }
+  if (input.hasPendingOutbox) {
+    return 'queued';
+  }
+  return 'not_configured';
+}
+
+interface RawLeadRow {
+  id: string;
+  learner_id: string;
+  full_name: string;
+  email: string | null;
+  phone_encrypted: string;
+  age_group: string;
+  is_under_18: boolean;
+  guardian_status: string | null;
+  latest_career_consent_action: string | null;
+  marketing_opt_out_at: Date | string | null;
+  goal_code: string;
+  lifecycle_group: string | null;
+  lifecycle_tier: string | null;
+  lead_temperature: 'hot' | 'warm' | 'nurture';
+  expected_graduation_year: number | null;
+  has_relatives_in_germany: boolean | null;
+  total_attempts_count: number | null;
+  exam_slug: string | null;
+  exam_version_number: number | null;
+  lesen_score: string | number | null;
+  hoeren_score: string | number | null;
+  one_center_student_id: string | null;
+  crm_synced_at: Date | string | null;
+  has_pending_outbox: boolean | null;
+  tier_updated_at: Date | string | null;
+  created_at: Date | string;
+}
+
+const CONSENT_ACTION_EXPR = `(
+  SELECT mc.action
+  FROM v_masked_consents mc
+  JOIN consent_texts ct ON ct.id = mc.consent_text_id
+  JOIN consent_purposes cp ON cp.id = ct.purpose_id
+  WHERE mc.learner_id = lr.id AND cp.code = 'shd_career'
+  ORDER BY mc.recorded_at DESC, mc.id DESC
+  LIMIT 1
+)`;
+
+async function queryLiveLeads(
+  actor: AdminUser,
+  options: ListLeadsQueryOptions,
+): Promise<{ items: AdminLeadItem[]; total: number }> {
+  const pool = getAdminPool();
+  const canonicalRole = normalizeAdminRole(actor.role);
+  const page = Math.max(1, Math.trunc(options.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
+  const offset = (page - 1) * pageSize;
+
+  const whereClauses: string[] = [];
+  const params: unknown[] = [];
+
+  const q = options.q?.trim();
+  if (q) {
+    params.push(`%${q}%`);
+    const qIdx = params.length;
+    whereClauses.push(
+      `(
+        lr.full_name ILIKE $${qIdx}
+        OR COALESCE(lr.email, '') ILIKE $${qIdx}
+        OR ('HV-' || upper(left(replace(lr.id::text, '-', ''), 8))) ILIKE $${qIdx}
+        OR COALESCE(e.slug, '') ILIKE $${qIdx}
+        OR COALESCE(lg.name, '') ILIKE $${qIdx}
+      )`,
+    );
+  }
+
+  if (options.program && options.program !== 'all') {
+    const matchedGoalCode = Object.entries(TARGET_PROGRAM_FROM_GOAL).find(
+      ([code, label]) => code === options.program || label === options.program,
+    )?.[0];
+    params.push(matchedGoalCode ?? options.program);
+    whereClauses.push(`lg.code = $${params.length}`);
+  }
+
+  if (options.tier && options.tier !== 'all') {
+    params.push(options.tier);
+    whereClauses.push(`COALESCE(ld.lifecycle_tier, ld.lead_temperature) = $${params.length}`);
+  }
+
+  if (options.lifecycleGroup && options.lifecycleGroup !== 'all') {
+    params.push(options.lifecycleGroup);
+    whereClauses.push(`COALESCE(ld.lifecycle_group, 'unclassified') = $${params.length}`);
+  }
+
+  if (options.consentStatus === 'granted') {
+    whereClauses.push(`ld.marketing_opt_out_at IS NULL AND ${CONSENT_ACTION_EXPR} = 'granted'`);
+  } else if (options.consentStatus === 'revoked') {
+    whereClauses.push(`(ld.marketing_opt_out_at IS NOT NULL OR ${CONSENT_ACTION_EXPR} = 'revoked')`);
+  } else if (options.consentStatus === 'not_granted') {
+    whereClauses.push(`ld.marketing_opt_out_at IS NULL AND ${CONSENT_ACTION_EXPR} IS NULL`);
+  }
+
+  if (options.guardianStatus === 'approved') {
+    whereClauses.push(`(lr.is_under_18 = true AND g.verification_status = 'approved')`);
+  } else if (options.guardianStatus === 'pending') {
+    whereClauses.push(`(lr.is_under_18 = true AND COALESCE(g.verification_status, 'pending') = 'pending')`);
+  } else if (options.guardianStatus === 'rejected') {
+    whereClauses.push(`(lr.is_under_18 = true AND g.verification_status IN ('rejected', 'expired'))`);
+  } else if (options.guardianStatus === 'not_required') {
+    whereClauses.push(`lr.is_under_18 = false`);
+  }
+
+  if (options.crmStatus === 'synced') {
+    whereClauses.push(`cl.synced_at IS NOT NULL AND cl.one_center_student_id NOT LIKE 'OC-DEMO-%'`);
+  } else if (options.crmStatus === 'queued') {
+    whereClauses.push(`EXISTS (SELECT 1 FROM crm_outbox co WHERE co.aggregate_id = ld.id AND co.status IN ('pending', 'processing'))`);
+  } else if (options.crmStatus === 'blocked') {
+    whereClauses.push(
+      `(
+        (lr.is_under_18 = true AND COALESCE(g.verification_status, 'pending') <> 'approved')
+        OR ld.marketing_opt_out_at IS NOT NULL
+        OR COALESCE(${CONSENT_ACTION_EXPR}, 'not_granted') <> 'granted'
+      )`,
+    );
+  } else if (options.crmStatus === 'pending' || options.crmStatus === 'not_configured') {
+    whereClauses.push(`(cl.synced_at IS NULL OR cl.one_center_student_id LIKE 'OC-DEMO-%')`);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+  const sharedFrom = `
+    FROM leads ld
+    JOIN learners lr ON lr.id = ld.learner_id
+    JOIN learning_goals lg ON lg.id = ld.learning_goal_id
+    LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
+    LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
+    LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+    LEFT JOIN exams e ON e.id = ev.exam_id
+    LEFT JOIN crm_links cl ON cl.learner_id = lr.id
+  `;
+
+  const [countRes, listRes] = await Promise.all([
+    pool.query<{ total: number | string }>(
+      `SELECT count(*)::int AS total ${sharedFrom} ${whereSql}`,
+      params,
+    ),
+    pool.query<RawLeadRow>(
       `SELECT
          ld.id,
+         ld.learner_id,
          lr.full_name,
          lr.email,
          lr.phone_encrypted,
          lr.age_group,
+         lr.is_under_18,
          g.verification_status AS guardian_status,
+         ${CONSENT_ACTION_EXPR} AS latest_career_consent_action,
+         ld.marketing_opt_out_at,
          lg.code AS goal_code,
+         ld.lifecycle_group,
+         ld.lifecycle_tier,
+         ld.lead_temperature,
+         ld.expected_graduation_year,
+         ld.has_relatives_in_germany,
+         ld.total_attempts_count,
          e.slug AS exam_slug,
+         ev.version_number AS exam_version_number,
          (
            SELECT SUM(rss.score)
            FROM results r
@@ -105,131 +384,207 @@ async function loadRealLeads(role: AnyAdminRole): Promise<AdminLeadItem[]> {
            JOIN skills sk ON sk.id = s.skill_id
            WHERE r.attempt_id = ea.id AND sk.code = 'Hoeren'
          ) AS hoeren_score,
-         ld.lead_temperature,
+         cl.one_center_student_id,
          cl.synced_at AS crm_synced_at,
+         EXISTS (
+           SELECT 1 FROM crm_outbox co
+           WHERE co.aggregate_id = ld.id AND co.status IN ('pending', 'processing')
+         ) AS has_pending_outbox,
+         ld.tier_updated_at,
          ld.created_at
-       FROM leads ld
-       JOIN learners lr ON lr.id = ld.learner_id
-       JOIN learning_goals lg ON lg.id = ld.learning_goal_id
-       LEFT JOIN guardians g ON g.learner_id = lr.id
-       LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
-       LEFT JOIN exam_versions ev ON ev.id = ea.version_id
-       LEFT JOIN exams e ON e.id = ev.exam_id
-       LEFT JOIN crm_links cl ON cl.learner_id = lr.id
-       ORDER BY ld.created_at DESC
-       LIMIT 50`,
-    );
+       ${sharedFrom}
+       ${whereSql}
+       ORDER BY ld.created_at DESC, ld.id ASC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, pageSize, offset],
+    ),
+  ]);
 
-    return res.rows.map((row) => {
-      const envelope = parsePhoneEnvelope(row.phone_encrypted);
-      const decrypted = canViewDirect ? decryptPhoneEnvelope(row.phone_encrypted) : null;
-      const phoneMasked = envelope?.masked ?? '09x****xxx';
-      const phonePlain = canViewDirect
-        ? decrypted ??
-          (row.phone_encrypted.startsWith('0')
-            ? row.phone_encrypted
-            : envelope
-              ? 'Không thể giải mã SĐT (lệch khóa PII)'
-              : 'Hồ sơ cũ trước nâng cấp AES-256-GCM')
-        : null;
+  const total = Number(countRes.rows[0]?.total ?? 0);
+  const items: AdminLeadItem[] = listRes.rows.map((row) => {
+    const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
+    const guardianStatus: LeadGuardianStatus = isUnder18
+      ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
+      : 'not_required';
+    const marketingConsentStatus: LeadConsentStatus =
+      row.marketing_opt_out_at || row.latest_career_consent_action === 'revoked'
+        ? 'revoked'
+        : row.latest_career_consent_action === 'granted'
+          ? 'granted'
+          : 'not_granted';
+    const lifecycleGroup = normalizeLifecycleGroup(row.lifecycle_group);
+    const lifecycleTier = normalizeLifecycleTier(row.lifecycle_tier ?? row.lead_temperature);
+    const studentCode = `HV-${row.learner_id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 
-      return {
-        id: row.id,
-        source: 'live',
-        fullName: row.full_name,
-        email: row.email,
-        phoneMasked,
-        phonePlain,
-        audienceType:
-          row.age_group === 'student_under18' ||
-          row.age_group === 'university' ||
-          row.age_group === 'worker' ||
-          row.age_group === 'parent'
-            ? row.age_group
-            : 'university',
-        guardianStatus:
-          row.age_group === 'student_under18'
-            ? ((row.guardian_status as AdminLeadItem['guardianStatus']) ?? 'pending')
-            : 'not_required',
-        targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
-        examSlug: row.exam_slug ?? 'osd-b1-mock-01',
-        lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
-        hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
-        leadTier: row.lead_temperature,
-        crmSyncStatus: row.crm_synced_at ? 'synced' : 'pending',
-        crmSyncedAt: row.crm_synced_at ? new Date(row.crm_synced_at).toISOString() : null,
-        createdAt: new Date(row.created_at).toISOString(),
-      };
-    });
-  } catch {
-    return [];
-  }
+    return {
+      id: row.id,
+      learnerId: row.learner_id,
+      studentCode,
+      source: 'live',
+      fullName: canonicalRole === 'auditor' ? maskName(row.full_name) : row.full_name,
+      email: canonicalRole === 'auditor' || canonicalRole === 'advisor' ? maskEmail(row.email) : row.email,
+      phoneMasked: extractMaskedPhone(row.phone_encrypted),
+      // Never batch-decrypt on GET /api/v1/leads; force explicit single-record reveal-phone with audit.
+      phonePlain: null,
+      audienceType:
+        row.age_group === 'student_under18' ||
+        row.age_group === 'university' ||
+        row.age_group === 'worker' ||
+        row.age_group === 'parent'
+          ? row.age_group
+          : 'university',
+      guardianStatus,
+      marketingConsentStatus,
+      marketingOptOutAt: toIsoOrNull(row.marketing_opt_out_at),
+      lifecycleGroup,
+      lifecycleGroupLabel: LIFECYCLE_GROUP_LABELS[lifecycleGroup],
+      lifecycleTier,
+      leadTier: lifecycleTier,
+      expectedGraduationYear: row.expected_graduation_year ?? null,
+      hasRelativesInGermany:
+        row.has_relatives_in_germany === null ? null : Boolean(row.has_relatives_in_germany),
+      targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
+      examSlug: row.exam_slug ?? 'chua-gan-de',
+      examVersionNumber: row.exam_version_number !== null ? Number(row.exam_version_number) : null,
+      lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
+      hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
+      totalAttemptsCount: Number(row.total_attempts_count ?? 1),
+      crmSyncStatus: computeCrmStatus({
+        crmStudentId: row.one_center_student_id,
+        crmSyncedAt: row.crm_synced_at,
+        hasPendingOutbox: Boolean(row.has_pending_outbox),
+        isUnder18,
+        guardianStatus,
+        consentStatus: marketingConsentStatus,
+      }),
+      crmSyncedAt:
+        row.crm_synced_at && row.one_center_student_id && !row.one_center_student_id.startsWith('OC-DEMO-')
+          ? toIsoOrNull(row.crm_synced_at)
+          : null,
+      tierUpdatedAt: toIsoOrNull(row.tier_updated_at),
+      createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
+    };
+  });
+
+  return { items, total };
+}
+
+async function queryDemoLeadsOnly(
+  options: ListLeadsQueryOptions,
+): Promise<{ items: AdminLeadItem[]; total: number }> {
+  const pool = getAdminPool();
+  const page = Math.max(1, Math.trunc(options.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
+  const res = await pool.query<{
+    id: string;
+    full_name: string;
+    email: string | null;
+    phone_masked: string;
+    audience_type: 'student_under18' | 'university' | 'worker';
+    guardian_status: 'not_required' | 'pending' | 'approved';
+    target_program: string;
+    exam_slug: string;
+    lesen_score: string | null;
+    hoeren_score: string | null;
+    lead_tier: 'hot' | 'warm' | 'nurture';
+    created_at: Date | string;
+  }>(
+    `SELECT id, full_name, email, phone_masked, audience_type,
+            guardian_status, target_program, exam_slug, lesen_score, hoeren_score,
+            lead_tier, created_at
+       FROM admin_demo_leads
+      ORDER BY created_at DESC`,
+  );
+
+  const mapped: AdminLeadItem[] = res.rows.map((row) => {
+    const lifecycleGroup: LifecycleGroup =
+      row.audience_type === 'student_under18'
+        ? 'seed_under18'
+        : row.audience_type === 'university'
+          ? 'university_18b'
+          : 'unclassified';
+    return {
+      id: row.id,
+      learnerId: null,
+      studentCode: `DEMO-${row.id.slice(0, 8).toUpperCase()}`,
+      source: 'demo',
+      fullName: row.full_name,
+      email: maskEmail(row.email),
+      phoneMasked: row.phone_masked,
+      phonePlain: null,
+      audienceType: row.audience_type,
+      guardianStatus: row.guardian_status,
+      marketingConsentStatus: 'granted',
+      marketingOptOutAt: null,
+      lifecycleGroup,
+      lifecycleGroupLabel: LIFECYCLE_GROUP_LABELS[lifecycleGroup],
+      lifecycleTier: row.lead_tier,
+      leadTier: row.lead_tier,
+      expectedGraduationYear: null,
+      hasRelativesInGermany: null,
+      targetProgram: row.target_program,
+      examSlug: row.exam_slug,
+      examVersionNumber: null,
+      lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
+      hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
+      totalAttemptsCount: 1,
+      crmSyncStatus: 'not_configured',
+      crmSyncedAt: null,
+      tierUpdatedAt: null,
+      createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
+    };
+  });
+
+  const filtered = mapped.filter((item) => {
+    if (options.q?.trim()) {
+      const needle = options.q.trim().toLowerCase();
+      if (
+        !item.fullName.toLowerCase().includes(needle) &&
+        !item.examSlug.toLowerCase().includes(needle)
+      ) {
+        return false;
+      }
+    }
+    if (options.tier && options.tier !== 'all' && item.lifecycleTier !== options.tier) return false;
+    return true;
+  });
+
+  const offset = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(offset, offset + pageSize),
+    total: filtered.length,
+  };
 }
 
 export async function listAdminLeads(
   actor: AdminUser,
-  filters: { q?: string; program?: string; crmStatus?: string } = {},
+  options: ListLeadsQueryOptions = {},
 ): Promise<LeadsListResult> {
-  const pool = getAdminPool();
-  const canViewDirect = getRoleCapabilities(actor.role).canViewFullPhoneDirectly;
+  const env = getAdminEnv();
+  const isProd = env.runtimeStage === 'production';
+  const demoAvailable = !isProd;
+  const sourceMode: 'live' | 'demo' =
+    !isProd && options.source === 'demo' ? 'demo' : 'live';
+  const page = Math.max(1, Math.trunc(options.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
 
-  const [demoRes, liveLeads, auditLogs] = await Promise.all([
-    pool.query<{
-      id: string;
-      full_name: string;
-      email: string | null;
-      phone_masked: string;
-      phone_plain: string;
-      audience_type: 'student_under18' | 'university' | 'worker';
-      guardian_status: 'not_required' | 'pending' | 'approved';
-      target_program: string;
-      exam_slug: string;
-      lesen_score: string | null;
-      hoeren_score: string | null;
-      lead_tier: 'hot' | 'warm' | 'nurture';
-      crm_sync_status: 'pending' | 'synced';
-      crm_synced_at: Date | string | null;
-      created_at: Date | string;
-    }>(
-      `SELECT id, full_name, email, phone_masked, phone_plain, audience_type,
-              guardian_status, target_program, exam_slug, lesen_score, hoeren_score,
-              lead_tier, crm_sync_status, crm_synced_at, created_at
-         FROM admin_demo_leads
-        ORDER BY created_at DESC`,
-    ),
-    loadRealLeads(actor.role),
+  const [leadResult, auditLogs] = await Promise.all([
+    sourceMode === 'demo' ? queryDemoLeadsOnly(options) : queryLiveLeads(actor, options),
     listAdminAuditLogs(25),
   ]);
 
-  const demoLeads: AdminLeadItem[] = demoRes.rows.map((row) => ({
-    id: row.id,
-    source: 'demo',
-    fullName: row.full_name,
-    email: row.email,
-    phoneMasked: row.phone_masked,
-    // Tư vấn viên mặc định bị che SĐT, chỉ mở khi bấm "Mở khóa SĐT" để ghi Audit Log
-    phonePlain: canViewDirect ? row.phone_plain : null,
-    audienceType: row.audience_type,
-    guardianStatus: row.guardian_status,
-    targetProgram: row.target_program,
-    examSlug: row.exam_slug,
-    lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
-    hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
-    leadTier: row.lead_tier,
-    crmSyncStatus: row.crm_sync_status,
-    crmSyncedAt: row.crm_synced_at ? new Date(row.crm_synced_at).toISOString() : null,
-    createdAt: new Date(row.created_at).toISOString(),
-  }));
-
-  const combined = [...liveLeads, ...demoLeads].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
-  const filtered = combined.filter((item) => matchesLeadFilter(item, filters));
+  const totalPages = Math.max(1, Math.ceil(leadResult.total / pageSize));
 
   return {
-    items: filtered,
+    items: leadResult.items,
+    total: leadResult.total,
+    totalCount: leadResult.total,
+    page,
+    pageSize,
+    totalPages,
+    sourceMode,
+    demoAvailable,
     auditLogs,
-    totalCount: combined.length,
   };
 }
 
@@ -238,37 +593,72 @@ export async function revealLeadPhoneNumber(
   actor: AdminUser,
 ): Promise<{ phonePlain: string; auditLog: AdminAuditRecord } | null> {
   const pool = getAdminPool();
-  const demoRes = await pool.query<{ id: string; full_name: string; phone_plain: string }>(
-    `SELECT id, full_name, phone_plain FROM admin_demo_leads WHERE id = $1`,
+  const env = getAdminEnv();
+  const isProd = env.runtimeStage === 'production';
+
+  // Server-side rolling rate limit from persistent admin_audit_logs (serverless safe).
+  const rateRes = await pool.query<{ recent_count: number | string }>(
+    `SELECT count(*)::int AS recent_count
+       FROM admin_audit_logs
+      WHERE actor_email = $1
+        AND action = 'VIEW_LEAD_PHONE'
+        AND created_at >= now() - interval '5 minutes'`,
+    [actor.email],
+  );
+  const recentCount = Number(rateRes.rows[0]?.recent_count ?? 0);
+  if (recentCount >= REVEAL_PHONE_LIMIT_COUNT) {
+    await recordAdminAuditLog({
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'REVEAL_PHONE_RATE_LIMITED',
+      targetType: 'leads',
+      targetId: leadId,
+      metadata: {
+        limit: REVEAL_PHONE_LIMIT_COUNT,
+        windowMinutes: REVEAL_PHONE_WINDOW_MINUTES,
+        recentCount,
+      },
+    });
+    throw new LeadServiceError(
+      429,
+      'RATE_LIMIT_EXCEEDED',
+      `Vượt ngưỡng mở khóa SĐT tối đa ${REVEAL_PHONE_LIMIT_COUNT} hồ sơ / ${REVEAL_PHONE_WINDOW_MINUTES} phút. Vui lòng thử lại sau.`,
+    );
+  }
+
+  let phonePlain: string | null = null;
+  let targetType = 'leads';
+  let fullName = 'Học viên';
+
+  const liveRes = await pool.query<{ id: string; full_name: string; phone_encrypted: string }>(
+    `SELECT ld.id, lr.full_name, lr.phone_encrypted
+       FROM leads ld
+       JOIN learners lr ON lr.id = ld.learner_id
+      WHERE ld.id = $1`,
     [leadId],
   );
-
-  let phonePlain: string | null = demoRes.rows[0]?.phone_plain ?? null;
-  let targetType = 'admin_demo_leads';
-  let fullName = demoRes.rows[0]?.full_name ?? 'Học viên';
-
-  if (!phonePlain) {
-    const liveRes = await pool.query<{ id: string; full_name: string; phone_encrypted: string }>(
-      `SELECT ld.id, lr.full_name, lr.phone_encrypted
-         FROM leads ld
-         JOIN learners lr ON lr.id = ld.learner_id
-        WHERE ld.id = $1`,
+  if (liveRes.rows[0]) {
+    fullName = liveRes.rows[0].full_name;
+    const rawEncrypted = liveRes.rows[0].phone_encrypted;
+    const decrypted = decryptPhoneEnvelope(rawEncrypted);
+    if (decrypted) {
+      phonePlain = decrypted;
+    } else if (rawEncrypted.startsWith('0')) {
+      phonePlain = rawEncrypted;
+    } else if (parsePhoneEnvelope(rawEncrypted)) {
+      phonePlain = 'Không thể giải mã SĐT (lệch khóa PII)';
+    } else {
+      phonePlain = 'Hồ sơ cũ trước nâng cấp AES-256-GCM';
+    }
+  } else if (!isProd) {
+    const demoRes = await pool.query<{ id: string; full_name: string; phone_plain: string }>(
+      `SELECT id, full_name, phone_plain FROM admin_demo_leads WHERE id = $1`,
       [leadId],
     );
-    if (liveRes.rows[0]) {
-      targetType = 'leads';
-      fullName = liveRes.rows[0].full_name;
-      const rawEncrypted = liveRes.rows[0].phone_encrypted;
-      const decrypted = decryptPhoneEnvelope(rawEncrypted);
-      if (decrypted) {
-        phonePlain = decrypted;
-      } else if (rawEncrypted.startsWith('0')) {
-        phonePlain = rawEncrypted;
-      } else if (parsePhoneEnvelope(rawEncrypted)) {
-        phonePlain = 'Không thể giải mã SĐT (lệch khóa PII)';
-      } else {
-        phonePlain = 'Hồ sơ cũ trước nâng cấp AES-256-GCM (chưa lưu ciphertext)';
-      }
+    if (demoRes.rows[0]) {
+      targetType = 'admin_demo_leads';
+      fullName = demoRes.rows[0].full_name;
+      phonePlain = demoRes.rows[0].phone_plain;
     }
   }
 
@@ -286,60 +676,477 @@ export async function revealLeadPhoneNumber(
   return { phonePlain, auditLog };
 }
 
-export async function syncLeadToOneCenterCrm(
+export async function getLeadSignalsDetail(
   leadId: string,
   actor: AdminUser,
-): Promise<{ crmSyncStatus: 'synced'; crmSyncedAt: string; auditLog: AdminAuditRecord } | null> {
+): Promise<LeadSignalsDetailResult | null> {
   const pool = getAdminPool();
-  const res = await pool.query<{ id: string; full_name: string; crm_synced_at: Date | string }>(
-    `UPDATE admin_demo_leads
-        SET crm_sync_status = 'synced',
-            crm_synced_at = COALESCE(crm_synced_at, now())
-      WHERE id = $1
-      RETURNING id, full_name, crm_synced_at`,
+  const canonicalRole = normalizeAdminRole(actor.role);
+  const canRevealOrName = canonicalRole !== 'auditor';
+
+  const leadRes = await pool.query<{
+    lead_id: string;
+    learner_id: string;
+    full_name: string;
+    is_under_18: boolean;
+    age_group: string;
+    guardian_status: string | null;
+    latest_career_consent: string | null;
+    marketing_opt_out_at: Date | string | null;
+    lifecycle_group: string | null;
+    lifecycle_tier: string | null;
+    lead_temperature: 'hot' | 'warm' | 'nurture';
+    expected_graduation_year: number | null;
+    has_relatives_in_germany: boolean | null;
+    latest_attempt_id: string | null;
+  }>(
+    `SELECT
+       ld.id AS lead_id,
+       ld.learner_id,
+       lr.full_name,
+       lr.is_under_18,
+       lr.age_group,
+       g.verification_status AS guardian_status,
+       ${CONSENT_ACTION_EXPR} AS latest_career_consent,
+       ld.marketing_opt_out_at,
+       ld.lifecycle_group,
+       ld.lifecycle_tier,
+       ld.lead_temperature,
+       ld.expected_graduation_year,
+       ld.has_relatives_in_germany,
+       ld.latest_attempt_id
+     FROM leads ld
+     JOIN learners lr ON lr.id = ld.learner_id
+     LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
+     WHERE ld.id = $1
+     LIMIT 1`,
     [leadId],
   );
 
-  let syncedAt: string | null = res.rows[0]?.crm_synced_at
-    ? new Date(res.rows[0].crm_synced_at).toISOString()
-    : null;
-  let targetType = 'admin_demo_leads';
-  let fullName = res.rows[0]?.full_name ?? 'Học viên';
+  const row = leadRes.rows[0];
+  if (!row) return null;
 
-  if (!syncedAt) {
-    const liveRes = await pool.query<{ id: string; learner_id: string; full_name: string }>(
-      `SELECT ld.id, ld.learner_id, lr.full_name
-         FROM leads ld
-         JOIN learners lr ON lr.id = ld.learner_id
-        WHERE ld.id = $1`,
+  const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
+  const guardianStatus: LeadGuardianStatus = isUnder18
+    ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
+    : 'not_required';
+  const marketingConsentStatus: LeadConsentStatus =
+    row.marketing_opt_out_at || row.latest_career_consent === 'revoked'
+      ? 'revoked'
+      : row.latest_career_consent === 'granted'
+        ? 'granted'
+        : 'not_granted';
+
+  const [signalsRes, attemptRes] = await Promise.all([
+    pool.query<{
+      id: string;
+      signal_type: string;
+      signal_weight: string | number;
+      metadata: Record<string, unknown> | null;
+      captured_at: Date | string;
+    }>(
+      `SELECT id, signal_type, signal_weight, metadata, captured_at
+         FROM lead_signals
+        WHERE lead_id = $1
+        ORDER BY captured_at DESC`,
+      [leadId],
+    ),
+    row.latest_attempt_id
+      ? pool.query<{
+          attempt_id: string;
+          result_id: string | null;
+          exam_title: string;
+          exam_slug: string;
+          version_number: number;
+          cefr_estimate_code: string | null;
+          total_score: string | number | null;
+          max_possible_score: string | number | null;
+          percentage: string | number | null;
+          graded_at: Date | string | null;
+        }>(
+          `SELECT
+             ea.id AS attempt_id,
+             r.id AS result_id,
+             e.title AS exam_title,
+             e.slug AS exam_slug,
+             ev.version_number,
+             r.cefr_estimate_code,
+             r.total_score,
+             r.max_possible_score,
+             r.percentage,
+             r.graded_at
+           FROM exam_attempts ea
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN results r ON r.attempt_id = ea.id
+           WHERE ea.id = $1
+           LIMIT 1`,
+          [row.latest_attempt_id],
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const attemptRow = attemptRes.rows[0] ?? null;
+  let latestExam: LeadSignalsDetailResult['latestExam'] = null;
+
+  if (attemptRow) {
+    const [sectionRes, incorrectRes] = attemptRow.result_id
+      ? await Promise.all([
+          pool.query<{
+            skill_code: string;
+            section_title: string;
+            score: string | number;
+            max_score: string | number;
+            cefr_code: string;
+          }>(
+            `SELECT sk.code AS skill_code, s.title AS section_title, rss.score, rss.max_score, rss.cefr_code
+               FROM result_section_scores rss
+               JOIN sections s ON s.id = rss.section_id
+               JOIN skills sk ON sk.id = s.skill_id
+              WHERE rss.result_id = $1
+              ORDER BY s.section_order ASC`,
+            [attemptRow.result_id],
+          ),
+          // Never query answer_keys!
+          pool.query<{
+            question_order: number;
+            skill_code: string;
+            section_title: string;
+            prompt_text: string;
+            selected_option_label: string | null;
+          }>(
+            `SELECT q.question_order, sk.code AS skill_code, s.title AS section_title,
+                    q.prompt_text, aa.selected_option_label
+               FROM result_item_scores ris
+               JOIN questions q ON q.id = ris.question_id
+               JOIN sections s ON s.id = q.section_id
+               JOIN skills sk ON sk.id = s.skill_id
+               LEFT JOIN attempt_answers aa
+                 ON aa.attempt_id = $2 AND aa.question_id = ris.question_id
+              WHERE ris.result_id = $1 AND ris.is_correct = false
+              ORDER BY s.section_order ASC, q.question_order ASC
+              LIMIT 10`,
+            [attemptRow.result_id, attemptRow.attempt_id],
+          ),
+        ])
+      : [{ rows: [] }, { rows: [] }];
+
+    latestExam = {
+      attemptId: attemptRow.attempt_id,
+      examTitle: attemptRow.exam_title,
+      examSlug: attemptRow.exam_slug,
+      versionNumber: Number(attemptRow.version_number),
+      cefrEstimateCode: attemptRow.cefr_estimate_code,
+      totalScore: attemptRow.total_score !== null ? Number(attemptRow.total_score) : null,
+      maxPossibleScore:
+        attemptRow.max_possible_score !== null ? Number(attemptRow.max_possible_score) : null,
+      percentage: attemptRow.percentage !== null ? Number(attemptRow.percentage) : null,
+      gradedAt: toIsoOrNull(attemptRow.graded_at),
+      sectionScores: sectionRes.rows.map((s) => ({
+        skillCode: s.skill_code,
+        sectionTitle: s.section_title,
+        score: Number(s.score),
+        maxScore: Number(s.max_score),
+        cefrCode: s.cefr_code,
+      })),
+      incorrectItems: incorrectRes.rows.map((q) => ({
+        questionOrder: Number(q.question_order),
+        skillCode: q.skill_code,
+        sectionTitle: q.section_title,
+        promptText: q.prompt_text,
+        selectedOptionLabel: q.selected_option_label,
+      })),
+    };
+  }
+
+  const lifecycleGroup = normalizeLifecycleGroup(row.lifecycle_group);
+  const lifecycleTier = normalizeLifecycleTier(row.lifecycle_tier ?? row.lead_temperature);
+
+  return {
+    leadId: row.lead_id,
+    studentCode: `HV-${row.learner_id.replace(/-/g, '').slice(0, 8).toUpperCase()}`,
+    displayName: canRevealOrName ? row.full_name : maskName(row.full_name),
+    lifecycleGroup,
+    lifecycleGroupLabel: LIFECYCLE_GROUP_LABELS[lifecycleGroup],
+    lifecycleTier,
+    expectedGraduationYear: row.expected_graduation_year ?? null,
+    hasRelativesInGermany:
+      row.has_relatives_in_germany === null ? null : Boolean(row.has_relatives_in_germany),
+    guardianStatus,
+    marketingConsentStatus,
+    signals: signalsRes.rows.map((sig) => ({
+      id: sig.id,
+      signalType: sig.signal_type,
+      signalWeight: Number(sig.signal_weight),
+      metadata: sig.metadata ?? {},
+      capturedAt: toIsoOrNull(sig.captured_at) ?? new Date().toISOString(),
+    })),
+    latestExam,
+  };
+}
+
+export async function updateLeadLifecycle(
+  leadId: string,
+  input: unknown,
+  actor: AdminUser,
+): Promise<{
+  leadId: string;
+  lifecycleTier: LifecycleTier;
+  lifecycleGroup: LifecycleGroup;
+  tierUpdatedAt: string;
+  auditLog: AdminAuditRecord;
+}> {
+  const parsed = UpdateLeadLifecycleSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new LeadServiceError(
+      400,
+      'VALIDATION_FAILED',
+      parsed.error.issues[0]?.message ?? 'Dữ liệu phân tầng vòng đời Lead không hợp lệ.',
+    );
+  }
+
+  const pool = getAdminPool();
+  try {
+    const res = await pool.query<{ updated_at: Date | string }>(
+      `SELECT update_lead_lifecycle($1, $2, $3, $4, $5) AS updated_at`,
+      [
+        leadId,
+        parsed.data.lifecycleTier,
+        parsed.data.lifecycleGroup ?? null,
+        parsed.data.reason,
+        actor.email,
+      ],
+    );
+    const updatedRow = await pool.query<{ lifecycle_group: string; lifecycle_tier: string }>(
+      `SELECT lifecycle_group, lifecycle_tier FROM leads WHERE id = $1 LIMIT 1`,
       [leadId],
     );
-    if (!liveRes.rows[0]) return null;
-    targetType = 'leads';
-    fullName = liveRes.rows[0].full_name;
-    syncedAt = new Date().toISOString();
-    await pool.query(
-      `INSERT INTO crm_links (learner_id, one_center_student_id, crm_status, synced_at)
-       VALUES ($1, $2, 'synced', now())
-       ON CONFLICT (learner_id) DO UPDATE SET
-         crm_status = 'synced',
-         synced_at = now()`,
-      [liveRes.rows[0].learner_id, `OC-DEMO-${leadId.slice(0, 8).toUpperCase()}`],
+    const finalGroup = normalizeLifecycleGroup(
+      updatedRow.rows[0]?.lifecycle_group ?? parsed.data.lifecycleGroup,
     );
+    const finalTier = normalizeLifecycleTier(
+      updatedRow.rows[0]?.lifecycle_tier ?? parsed.data.lifecycleTier,
+    );
+
+    const auditLog = await recordAdminAuditLog({
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'UPDATE_LEAD_LIFECYCLE',
+      targetType: 'leads',
+      targetId: leadId,
+      metadata: {
+        lifecycleTier: finalTier,
+        lifecycleGroup: finalGroup,
+        reason: parsed.data.reason,
+      },
+    });
+
+    return {
+      leadId,
+      lifecycleTier: finalTier,
+      lifecycleGroup: finalGroup,
+      tierUpdatedAt: toIsoOrNull(res.rows[0]?.updated_at) ?? new Date().toISOString(),
+      auditLog,
+    };
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+    const message = err instanceof Error ? err.message : '';
+    if (code === 'P0002' || message.includes('NOT_FOUND')) {
+      throw new LeadServiceError(404, 'NOT_FOUND', 'Không tìm thấy hồ sơ Lead.');
+    }
+    if (code === '22000' || message.includes('INVALID_ARGUMENT')) {
+      throw new LeadServiceError(400, 'INVALID_ARGUMENT', 'Giá trị phân tầng hoặc nhóm vòng đời không hợp lệ.');
+    }
+    throw err;
+  }
+}
+
+export async function revokeLeadMarketingConsent(
+  leadId: string,
+  input: unknown,
+  actor: AdminUser,
+): Promise<{
+  leadId: string;
+  marketingConsentStatus: 'revoked';
+  marketingOptOutAt: string;
+  auditLog: AdminAuditRecord;
+}> {
+  const parsed = RevokeLeadConsentSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new LeadServiceError(
+      400,
+      'VALIDATION_FAILED',
+      parsed.error.issues[0]?.message ?? 'Cần nhập lý do thu hồi Consent tiếp thị.',
+    );
+  }
+
+  const pool = getAdminPool();
+  try {
+    const res = await pool.query<{ revoked_at: Date | string }>(
+      `SELECT revoke_lead_marketing_consent($1, $2, $3) AS revoked_at`,
+      [leadId, parsed.data.reason, actor.email],
+    );
+    const revokedAtIso = toIsoOrNull(res.rows[0]?.revoked_at) ?? new Date().toISOString();
+
+    const auditLog = await recordAdminAuditLog({
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'REVOKE_LEAD_CONSENT',
+      targetType: 'leads',
+      targetId: leadId,
+      metadata: {
+        reason: parsed.data.reason,
+        revokedAt: revokedAtIso,
+      },
+    });
+
+    return {
+      leadId,
+      marketingConsentStatus: 'revoked',
+      marketingOptOutAt: revokedAtIso,
+      auditLog,
+    };
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+    const message = err instanceof Error ? err.message : '';
+    if (code === 'P0002' || message.includes('NOT_FOUND')) {
+      throw new LeadServiceError(404, 'NOT_FOUND', 'Không tìm thấy hồ sơ Lead.');
+    }
+    throw err;
+  }
+}
+
+export async function syncLeadToOneCenterCrm(
+  leadId: string,
+  actor: AdminUser,
+): Promise<{
+  crmSyncStatus: 'queued' | 'not_configured';
+  crmConfigured: false;
+  queuedOutboxId: string | null;
+  detail: string;
+  auditLog: AdminAuditRecord;
+} | null> {
+  const pool = getAdminPool();
+  const liveRes = await pool.query<{
+    id: string;
+    learner_id: string;
+    full_name: string;
+    is_under_18: boolean;
+    age_group: string;
+    guardian_status: string | null;
+    latest_career_consent: string | null;
+    marketing_opt_out_at: Date | string | null;
+  }>(
+    `SELECT
+       ld.id,
+       ld.learner_id,
+       lr.full_name,
+       lr.is_under_18,
+       lr.age_group,
+       g.verification_status AS guardian_status,
+       ${CONSENT_ACTION_EXPR} AS latest_career_consent,
+       ld.marketing_opt_out_at
+     FROM leads ld
+     JOIN learners lr ON lr.id = ld.learner_id
+     LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
+     WHERE ld.id = $1`,
+    [leadId],
+  );
+
+  const row = liveRes.rows[0];
+  if (!row) {
+    const env = getAdminEnv();
+    if (env.runtimeStage !== 'production') {
+      const demoCheck = await pool.query<{ id: string }>(
+        `SELECT id FROM admin_demo_leads WHERE id = $1`,
+        [leadId],
+      );
+      if (demoCheck.rows[0]) {
+        throw new LeadServiceError(
+          422,
+          'DEMO_LEAD_READONLY',
+          'Bản ghi Demo mẫu không được đồng bộ sang One Center CRM thật.',
+        );
+      }
+    }
+    return null;
+  }
+
+  const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
+  const guardianStatus: LeadGuardianStatus = isUnder18
+    ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
+    : 'not_required';
+  const marketingConsentStatus: LeadConsentStatus =
+    row.marketing_opt_out_at || row.latest_career_consent === 'revoked'
+      ? 'revoked'
+      : row.latest_career_consent === 'granted'
+        ? 'granted'
+        : 'not_granted';
+
+  // Enforce Law 91/2025/QH15 consent & <18 guardian boundaries (E2E-11 & E2E-12).
+  if (isUnder18 && guardianStatus !== 'approved') {
+    throw new LeadServiceError(
+      409,
+      'CONSENT_OR_GUARDIAN_BLOCKED',
+      'Học viên dưới 18 tuổi chưa được xác nhận Phụ huynh (approved); bị chặn đồng bộ CRM.',
+    );
+  }
+  if (marketingConsentStatus !== 'granted') {
+    throw new LeadServiceError(
+      409,
+      'CONSENT_OR_GUARDIAN_BLOCKED',
+      'Học viên chưa cấp hoặc đã thu hồi Consent tiếp thị; bị chặn đồng bộ CRM.',
+    );
+  }
+
+  // Never fabricate OC-DEMO-* or fake "synced" state while M09 One Center integration is unconfigured.
+  const crmConfigured = Boolean(process.env.ONE_CENTER_CRM_WEBHOOK_URL?.trim());
+  let queuedOutboxId: string | null = null;
+  const idempotencyKey = `lead-sync:${leadId}`;
+
+  try {
+    const outboxRes = await pool.query<{ enqueue_crm_event: string }>(
+      `SELECT enqueue_crm_event('lead.sync_requested', $1::uuid, $2, $3::jsonb) AS enqueue_crm_event`,
+      [leadId, idempotencyKey, JSON.stringify({ leadId, learnerId: row.learner_id })],
+    );
+    queuedOutboxId = outboxRes.rows[0]?.enqueue_crm_event ?? null;
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+    if (code === '23505') {
+      const existingOutbox = await pool.query<{ id: string }>(
+        `SELECT id FROM crm_outbox WHERE idempotency_key = $1 LIMIT 1`,
+        [idempotencyKey],
+      );
+      queuedOutboxId = existingOutbox.rows[0]?.id ?? null;
+    }
   }
 
   const auditLog = await recordAdminAuditLog({
     actorEmail: actor.email,
     actorRole: actor.role,
     action: 'SYNC_LEAD_CRM',
-    targetType,
+    targetType: 'leads',
     targetId: leadId,
-    metadata: { crm: 'One Center CRM', fullName },
+    metadata: {
+      crm: 'One Center CRM',
+      crmConfigured,
+      status: queuedOutboxId ? 'queued' : 'not_configured',
+      queuedOutboxId,
+    },
   });
 
   return {
-    crmSyncStatus: 'synced',
-    crmSyncedAt: syncedAt,
+    crmSyncStatus: queuedOutboxId ? 'queued' : 'not_configured',
+    crmConfigured: false,
+    queuedOutboxId,
+    detail:
+      'One Center CRM chưa cấu hình (M09 thuộc R2). Sự kiện hợp lệ đã ghi nhận vào hàng đợi chờ đồng bộ.',
     auditLog,
+  };
+}
+
+export function getLeadRevealCapabilities(actor: AdminUser): { canViewDirect: boolean } {
+  return {
+    canViewDirect: getRoleCapabilities(actor.role).canViewFullPhoneDirectly,
   };
 }

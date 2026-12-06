@@ -792,11 +792,17 @@ export const leads = pgTable(
       .notNull()
       .references(() => personaTypes.id, { onDelete: 'restrict' }),
     leadTemperature: varchar('lead_temperature', { length: 16 }).notNull().default('nurture'),
+    lifecycleGroup: varchar('lifecycle_group', { length: 32 }).notNull().default('unclassified'),
+    lifecycleTier: varchar('lifecycle_tier', { length: 16 }).notNull().default('warm'),
+    expectedGraduationYear: integer('expected_graduation_year'),
+    hasRelativesInGermany: boolean('has_relatives_in_germany'),
     totalAttemptsCount: integer('total_attempts_count').notNull().default(1),
     lastTemperatureCalculatedAt: timestamp('last_temperature_calculated_at', {
       withTimezone: true,
       mode: 'date',
     }),
+    tierUpdatedAt: timestamp('tier_updated_at', { withTimezone: true, mode: 'date' }),
+    marketingOptOutAt: timestamp('marketing_opt_out_at', { withTimezone: true, mode: 'date' }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -808,6 +814,20 @@ export const leads = pgTable(
       'chk_leads_lead_temperature',
       sql`${table.leadTemperature} IN ('hot', 'warm', 'nurture')`
     ),
+    check(
+      'chk_leads_lifecycle_group',
+      sql`${table.lifecycleGroup} IN ('seed_under18', 'ausbildung_ready', 'university_18b', 'skilled_worker_18b', 'general_referral', 'unclassified')`
+    ),
+    check(
+      'chk_leads_lifecycle_tier',
+      sql`${table.lifecycleTier} IN ('hot', 'warm', 'nurture')`
+    ),
+    check(
+      'chk_leads_expected_graduation_year',
+      sql`${table.expectedGraduationYear} IS NULL OR (${table.expectedGraduationYear} BETWEEN 1980 AND 2100)`
+    ),
+    index('idx_leads_lifecycle_filter').on(table.lifecycleTier, table.lifecycleGroup, table.createdAt),
+    index('idx_leads_optout_created').on(table.marketingOptOutAt, table.createdAt),
   ]
 );
 
@@ -827,8 +847,9 @@ export const leadSignals = pgTable(
   (table) => [
     check(
       'chk_lead_signals_signal_type',
-      sql`${table.signalType} IN ('registered_1on1_test', 'timeline_urgent_1m', 'timeline_1_3m', 'score_extreme_low', 'score_near_pass', 'goal_ausbildung_18b', 'full_exam_completed', 'multiple_replays')`
+      sql`${table.signalType} IN ('registered_1on1_test', 'timeline_urgent_1m', 'timeline_1_3m', 'score_extreme_low', 'score_near_pass', 'goal_ausbildung_18b', 'full_exam_completed', 'multiple_replays', 'lifecycle_manual_update', 'consent_revoked', 'guardian_status_updated')`
     ),
+    index('idx_lead_signals_lead_captured').on(table.leadId, table.capturedAt),
   ]
 );
 
@@ -989,7 +1010,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'VIEW_STUDENT_DETAIL', 'UPDATE_LEARNER_GOAL', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'VIEW_STUDENT_DETAIL', 'UPDATE_LEARNER_GOAL', 'UPDATE_LEAD_LIFECYCLE', 'REVOKE_LEAD_CONSENT', 'UPDATE_GUARDIAN_STATUS', 'REVEAL_PHONE_RATE_LIMITED', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );

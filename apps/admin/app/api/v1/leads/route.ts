@@ -10,11 +10,22 @@ export async function GET(request: NextRequest) {
   if (!access.ok) return access.response;
 
   try {
-    const searchParams = request.nextUrl.searchParams;
+    const sp = request.nextUrl.searchParams;
+    const rawPage = Number(sp.get('page') ?? 1);
+    const rawPageSize = Number(sp.get('pageSize') ?? 20);
+    const sourceParam = sp.get('source') === 'demo' ? 'demo' : 'live';
+
     const data = await listAdminLeads(access.user, {
-      q: searchParams.get('q') ?? undefined,
-      program: searchParams.get('program') ?? undefined,
-      crmStatus: searchParams.get('crmStatus') ?? undefined,
+      q: sp.get('q') ?? undefined,
+      program: sp.get('program') ?? undefined,
+      tier: sp.get('tier') ?? undefined,
+      lifecycleGroup: sp.get('lifecycleGroup') ?? undefined,
+      crmStatus: sp.get('crmStatus') ?? undefined,
+      consentStatus: sp.get('consentStatus') ?? undefined,
+      guardianStatus: sp.get('guardianStatus') ?? undefined,
+      source: sourceParam,
+      page: Number.isFinite(rawPage) ? rawPage : 1,
+      pageSize: Number.isFinite(rawPageSize) ? rawPageSize : 20,
     });
     return Response.json(data, { headers: { 'cache-control': 'no-store' } });
   } catch {
