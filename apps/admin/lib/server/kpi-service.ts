@@ -343,12 +343,12 @@ export async function getDashboardKpiData(options?: {
           stale_pending_cnt: number;
         }>(
           `SELECT
-             COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_cnt,
-             COUNT(*) FILTER (WHERE status = 'ai_checked')::int AS ai_checked_cnt,
-             COUNT(*) FILTER (WHERE status = 'approved')::int AS approved_cnt,
-             COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected_cnt,
-             COUNT(*) FILTER (WHERE status = 'published')::int AS published_cnt,
-             COUNT(*) FILTER (WHERE status IN ('draft', 'ai_checked') AND updated_at < now() - interval '48 hours')::int AS stale_pending_cnt
+             COUNT(*) FILTER (WHERE workflow_status = 'draft')::int AS draft_cnt,
+             COUNT(*) FILTER (WHERE workflow_status = 'ai_checked')::int AS ai_checked_cnt,
+             COUNT(*) FILTER (WHERE workflow_status IN ('teacher_approved', 'approved'))::int AS approved_cnt,
+             COUNT(*) FILTER (WHERE workflow_status = 'rejected')::int AS rejected_cnt,
+             COUNT(*) FILTER (WHERE workflow_status = 'published')::int AS published_cnt,
+             COUNT(*) FILTER (WHERE workflow_status IN ('draft', 'ai_checked') AND updated_at < now() - interval '48 hours')::int AS stale_pending_cnt
            FROM admin_exam_drafts`,
         )
       : Promise.resolve({ rows: [] }),

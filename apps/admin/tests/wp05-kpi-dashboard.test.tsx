@@ -216,12 +216,20 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(adminJson.alerts.map((a) => a.id)).toContain('under18-guardian-pending');
     expect(adminJson.alerts.map((a) => a.id)).toContain('drafts-pending-review');
 
-    // Check cutoff parameter was passed to SQL
+    // Check cutoff parameter and admin_exam_drafts.workflow_status SQL column
     const attemptQueryCall = mockAdminQuery.mock.calls.find(([sql]) =>
       String(sql).includes('AS total_attempts'),
     );
     expect(attemptQueryCall?.[1]?.[0]).toBeInstanceOf(Date);
     expect(attemptQueryCall?.[1]?.[1]).toBe('osd');
+
+    const draftStatsCall = mockAdminQuery.mock.calls.find(([sql]) =>
+      String(sql).includes('FROM admin_exam_drafts'),
+    );
+    const draftStatsSql = String(draftStatsCall?.[0] ?? '');
+    expect(draftStatsSql).toContain("WHERE workflow_status = 'draft'");
+    expect(draftStatsSql).toContain("workflow_status IN ('teacher_approved', 'approved')");
+    expect(draftStatsSql).not.toMatch(/WHERE\s+status\b/i);
 
     // Teacher MUST NOT receive conversion KPI, crm_outbox, or Lead/CRM/PII alerts
     const teacherRes = await GET(buildRoleRequest('http://localhost:3001/api/v1/dashboard', 'teacher'));

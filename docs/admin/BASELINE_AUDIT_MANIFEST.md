@@ -236,54 +236,59 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
   - Mở rộng `chk_lead_signals_signal_type` & `chk_admin_audit_logs_action` (`UPDATE_LEAD_LIFECYCLE`, `REVOKE_LEAD_CONSENT`, `UPDATE_GUARDIAN_STATUS`, `REVEAL_PHONE_RATE_LIMITED`).
 - **Hoàn tác an toàn nếu rollback `WP10`:** Deploy lại app ở commit `WP09` (`81e5a80`); các cột & hàm bổ sung tương thích ngược. Nếu buộc phải hoàn tác DDL về `0040`, khôi phục Neon snapshot chụp trước `0041`.
 
+### 7.9. Ghi nhận Migration `0042` (`R1-HOTFIX` — Sửa quyền đọc view `v_masked_consents`) & Hoàn tác
+- **Migration mới (additive-only, `0` bảng mới):** [0042_fix_v_masked_consents_grants.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0042_fix_v_masked_consents_grants.sql) giữ nguyên **`52` bảng**, bảo toàn 100% `31` đề thi, `1678` câu hỏi, `1678` đáp án và `INV-34` (Zero-Direct-Write).
+- **Nội dung:** `GRANT SELECT ON TABLE "consents" TO shd_auth_admin;` (chỉ đọc cho chủ sở hữu view `v_masked_consents`, không cấp bất kỳ quyền `INSERT/UPDATE/DELETE` nào) và `GRANT SELECT ON TABLE "v_masked_consents" TO shd_staff_api, shd_app, shd_worker, shd_readonly;`. Đã kiểm tra chéo cả `10/10` security views trên Neon: `10/10` views truy vấn `OK`.
+- **Hoàn tác an toàn nếu rollback `0042`:** Chạy `REVOKE SELECT ON TABLE "consents" FROM shd_auth_admin;` (không ảnh hưởng dữ liệu bảng hoặc schema). Lưu ý lỗi `INV-40` có sẵn từ `0032` (`shd_staff_api` có `SELECT ON learners`) vẫn tồn lưu và tiếp tục theo dõi xử lý tại `WP12 (SEC-06)`.
+
 ---
 
-## 8. Tổng hợp Thực thi R1 (`WP01`–`WP11`, Schema `52` bảng) & Runtime Smoke Test (`06/12/2026`)
+## 8. Tổng hợp Thực thi R1 (`WP01`–`WP11` + `R1-HOTFIX`, Schema `52` bảng) & Runtime Smoke Test (`06/12/2026`)
 
-> **Ràng buộc trung thực:** Kết quả dưới đây ghi nhận đúng sự thật từ các lệnh build/test tự động và lần chạy Runtime Smoke Test `next start` ngày `06/12/2026`. **Tuyệt đối không đánh dấu `M3`, `M4`, `UAT Passed` hay `Production Ready`**; yêu cầu Product Owner kiểm tra 02 lỗi Runtime Smoke trên `/` & `/leads` và UAT trực tiếp trên trình duyệt trước khi ký chốt cổng R1 (`G2A`).
+> **Ràng buộc trung thực:** Kết quả dưới đây ghi nhận đúng sự thật từ các lệnh DB/CI/build tự động và lần chạy Runtime Smoke Test `next start` sau `R1-HOTFIX` ngày `06/12/2026`. **Tuyệt đối không đánh dấu `M3`, `M4`, `UAT Passed` hay `Production Ready`**; yêu cầu Product Owner trực tiếp UAT trên trình duyệt trước khi ký chốt cổng R1 (`G2A`).
 
-### 8.1. Chuỗi Commit Cục bộ R1 (`6380fef..dc14264` — chưa `git push`)
+### 8.1. Chuỗi Commit Cục bộ R1 (`6380fef..HEAD` — chưa `git push`)
 
-| Work Package | Commit | Phạm vi chính | Migration DDL | Trạng thái sau Smoke Test |
+| Work Package | Commit | Phạm vi chính | Migration DDL | Trạng thái sau `R1-HOTFIX` Smoke |
 |---|---|---|---|---|
 | **WP01** | `9f6c378` | `docs/admin/` Single Source of Truth (`FND-01`, `FND-02`), `.gitignore` `docs/references/` | Không | Đã phê duyệt (G1 Conditional) |
-| **WP02** | `4a8102c` | Navigation Shell 5 nhóm theo role & Shared UI Kit (`FND-03`, `FND-04`) | Không | `M2` (Pre-UAT Ready) |
+| **WP02** | `4a8102c` | Navigation Shell 5 nhóm theo role & Shared UI Kit (`FND-03`, `FND-04`) | Không | `M2` (Pre-UAT Ready · Smoke PASS) |
 | **WP03** | `49e32b1` | Demo isolation, secret/answer-key scan, freeze guard, check-drift (`FND-05..07`) | Không | G1 Conditional Pass |
-| **WP04** | `2f48f03` | Auth thật `staff_users`, chuẩn 5 role, session revocation, fail-closed PII (`M13`, `SEC-03`) | `0035` (`49` bảng) | `M2` (Pre-UAT Ready · Smoke PASS) |
-| **WP05** | `bacbb3c` | Chặn RAM fallback `/attempts/*`, vá consent/`<18`, KPI real-only (`SEC-04`, `SEC-05`, `SEC-07`, `M01`) | Không | Unit PASS; **Smoke `/` `500` (cột `workflow_status`)** |
+| **WP04** | `2f48f03` | Auth thật `staff_users`, chuẩn 5 role, session revocation, fail-closed PII (`M13`, `SEC-03`) | `0035` (`49` bảng) | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
+| **WP05** | `bacbb3c` | Chặn RAM fallback `/attempts/*`, vá consent/`<18`, KPI real-only (`SEC-04`, `SEC-05`, `SEC-07`, `M01`) | Không | `M2` (Pre-UAT Ready · Smoke `/` & API `200` sau `R1-HOTFIX`) |
 | **WP06** | `cee25dd` | Master Catalog `/catalog` & R2 Media Vault `/media` (`M02`, `M06`) | `0036` (`51` bảng) | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
 | **WP07** | `6893be7` | Quy trình 4 bước, optimistic lock `409`, `/exams/reviews`, rollback version (`M03`, `M04`) | `0037`, `0038` | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
 | **WP08** | `110105e` | CMS bài học 4 kỹ năng, Diktat/Shadowing, Lộ trình CEFR & đồng bộ public (`M05`) | `0039` (`52` bảng) | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
 | **WP09** | `81e5a80` | Hồ sơ học viên `/students`, ẩn PII với `teacher`, kết quả theo version, mục tiêu (`M07`) | `0040` (`52` bảng) | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
-| **WP10** | `81ec0a8` | Lead Lifecycle `/leads`, 5 nhóm vòng đời, `lead_signals`, consent/guardian & rate-limit (`M08`) | `0041` (`52` bảng) | Unit PASS; **Smoke `/leads` `500` (`42501` view `v_masked_consents`)** |
+| **WP10** | `81ec0a8` | Lead Lifecycle `/leads`, 5 nhóm vòng đời, `lead_signals`, consent/guardian & rate-limit (`M08`) | `0041` (`52` bảng) | `M2` (Pre-UAT Ready · Smoke `/leads` & API `200` sau `0042`) |
 | **WP11** | `dc14264` | Website CMS 5 tab `/settings`, XSS sanitizer, lịch `Asia/Ho_Chi_Minh`, gỡ `299.000đ` & `#shd-consult` (`M11`, §5.1) | Không (`0`) | `M2` (Pre-UAT Ready · Smoke PASS `200`) |
+| **R1-Closeout & Hotfix** | `69e82cc` + `R1-HOTFIX` | Sửa `admin_exam_drafts.workflow_status` tại `kpi-service.ts`, cấp `GRANT SELECT ON consents TO shd_auth_admin` (`0042`), đồng bộ hồ sơ | `0042` (`52` bảng) | `11/11` Admin HTTP `200` & `3/3` Web PASS |
 
 ### 8.2. Tình trạng Schema DB Live (Neon PostgreSQL · `06/12/2026`)
-- **Migrations áp dụng (`__shd_migrations`):** Tới **`0041_lead_lifecycle_and_consent_controls.sql`** (`52` bảng nghiệp vụ theo `packages/db/src/schema/tables.ts`).
+- **Migrations áp dụng (`__shd_migrations`):** Tới **`0042_fix_v_masked_consents_grants.sql`** (`52/52` bảng nghiệp vụ khớp `tables.ts`, `10/10` security views hoạt động).
+- **Kiểm định Drift (`node scripts/check-drift.mjs`):** `52/52` bảng khớp, `10/10` views khớp, **`INV-34` (Zero-Direct-Write) PASS**; ghi nhận lỗi tồn lưu từ `0032` là `INV-40` (`shd_staff_api` có `SELECT ON learners`, theo dõi đóng tại `WP12 / SEC-06`).
 - **Tồn kho học liệu (`node scripts/verify-seed.mjs`):** **`31 exams, 1678 questions, 1678 answer keys`** (khớp parity, không bị thay đổi).
 - **Nhân sự hạt giống (`staff_users`):** Đủ `5` tài khoản chuẩn đang `is_active = true` (`admin@shd.edu.vn`, `teacher@shd.edu.vn`, `advisor@shd.edu.vn`, `dpo@shd.edu.vn`, `auditor@shd.edu.vn`).
 
-### 8.3. Bộ Kiểm tra Tự động Sau WP11 (`dc14264`)
+### 8.3. Bộ Kiểm tra Tự động Sau `R1-HOTFIX`
 - `pnpm lint`: **PASS** (`0` errors, `0` warnings).
 - `pnpm typecheck`: **PASS** (`tsc -b`, `@shd/web`, `@shd/admin`).
 - `pnpm check:deps`: **PASS** (`151 modules, 290 dependencies cruised`, `0` violations).
-- `pnpm check:secrets`: **PASS** (`704 tracked files scanned. No secrets or public answer-key leaks found.`).
-- `pnpm test`: **40 passed | 1 skipped (41) test files**, **`249 passed | 2 skipped (251) tests`** (`exam-ui-freeze-guard.test.ts` `9/9` PASS; `2` test DB integration tại `packages/db/tests/integration/database.integration.test.ts` ở trạng thái skipped).
+- `pnpm check:secrets`: **PASS** (`709` files tracked sạch trước hotfix; chạy lại sau cập nhật docs).
+- `pnpm test`: **40 passed | 1 skipped (41) test files**, **`249 passed | 2 skipped (251) tests`** (`wp05-kpi-dashboard.test.tsx` đã bổ sung assert SQL `workflow_status`, `exam-ui-freeze-guard.test.ts` `9/9` PASS; `2` test DB integration tại `packages/db/tests/integration/database.integration.test.ts` ở trạng thái skipped).
 - `pnpm --filter @shd/web build`: **PASS** (`11/11` static pages + dynamic APIs).
 - `pnpm --filter @shd/admin build`: **PASS** (`7/7` static pages + dynamic APIs).
 
-### 8.4. Kết quả Runtime Smoke Test trên `next start` Nối Neon DB (`SHD_RUNTIME_STAGE=demo`, `ALLOW_ADMIN_DEMO_LOGIN=false`)
+### 8.4. Kết quả Runtime Smoke Test (Post-`R1-HOTFIX`) trên `next start` Nối Neon DB (`SHD_RUNTIME_STAGE=demo`, `ALLOW_ADMIN_DEMO_LOGIN=false`)
 
-1. **Auth thật & RBAC (`M13` + `E2E-10` — PASS):**
+1. **Auth thật, RBAC & Core Admin APIs (`M13` + `E2E-10` — PASS):**
    - `GET /api/v1/leads` & `GET /api/v1/settings` không cookie → **`401 Unauthorized`**.
    - `POST /api/auth/demo-login` khi `ALLOW_ADMIN_DEMO_LOGIN=false` → **`403 Forbidden`**.
    - `POST /api/auth/login` (`admin@shd.edu.vn`) → **`200`** + cookie `shd_admin_session`; `GET /api/auth/me` → **`200`** (`role: "admin"`).
+   - `GET /api/v1/dashboard` (phiên `admin`) → **`200`**; `GET /api/v1/leads` (phiên `admin`) → **`200`** (`total: 1`).
    - `POST /api/auth/login` (`teacher@shd.edu.vn`) → **`200`**; `GET /api/v1/leads` → **`403 Forbidden`**; `GET /api/v1/students` → **`200`** (`4` hồ sơ, `phoneMasked: null` & `email: null` 100%); kết thúc đã gọi `POST /api/auth/logout` thu hồi sạch các phiên thử.
-2. **10 trang phân hệ R1 + `/gift-codes` trên `@shd/admin` (`8/10 + /gift-codes` PASS `200`, `2` trang `500`):**
-   - **HTTP `200`:** `/catalog`, `/exams`, `/exams/reviews`, `/lessons`, `/media`, `/students`, `/settings`, `/staff`, `/gift-codes`.
-   - **HTTP `500` (`BLOCKED HOTFIX` — phát hiện khi chạy DB live):**
-     - `/`: Lỗi PostgreSQL `42703 column "status" does not exist` tại `apps/admin/lib/server/kpi-service.ts:346-352` (truy vấn `admin_exam_drafts.status` thay vì `workflow_status`).
-     - `/leads`: Lỗi PostgreSQL `42501 permission denied for table consents` tại `apps/admin/lib/server/leads-service.ts:245` khi đọc view `v_masked_consents` (view owner `shd_auth_admin` thiếu quyền `SELECT` trên `consents` thuộc owner `shd_ledger_admin`).
+2. **`11/11` Trang `@shd/admin` (Phiên `admin` — ALL PASS HTTP `200`):**
+   - `/` (**`200`**), `/catalog` (**`200`**), `/exams` (**`200`**), `/exams/reviews` (**`200`**), `/lessons` (**`200`**), `/media` (**`200`**), `/students` (**`200`**), `/leads` (**`200`**), `/settings` (**`200`**), `/staff` (**`200`**), `/gift-codes` (**`200`**).
 3. **Đồng bộ & Tuân thủ §5.1 trên `@shd/web` (PASS):**
    - `GET /api/v1/public/settings`: **`200`**, header `cache-control: no-store, no-cache, must-revalidate, max-age=0`, đủ `5` key (`homepageHeroConfig`, `topAnnouncementBar`, `floatingSupportBar`, `ctaBlocksConfig`, `navigationFooterConfig`).
    - `GET /api/v1/exams`: **`200`**, trả `37` đề `published`, `containsDraft: false`, `leaksGradingKeys: false`.
