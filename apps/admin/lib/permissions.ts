@@ -15,6 +15,7 @@ export type AdminPermission =
   | 'media:presign'
   | 'media:manage'
   | 'students:read'
+  | 'students:manage'
   | 'leads:read'
   | 'leads:reveal_phone'
   | 'leads:sync_crm'
@@ -45,6 +46,7 @@ const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'media:presign',
   'media:manage',
   'students:read',
+  'students:manage',
   'leads:read',
   'leads:reveal_phone',
   'leads:sync_crm',

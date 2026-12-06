@@ -439,6 +439,17 @@ export const learners = pgTable(
     ageGroup: varchar('age_group', { length: 32 }).notNull(),
     isUnder18: boolean('is_under_18').notNull().default(false),
     phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true, mode: 'date' }),
+    learningGoalCode: varchar('learning_goal_code', { length: 32 }).references(
+      () => learningGoals.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    targetLevelCode: varchar('target_level_code', { length: 16 }).references(
+      () => levels.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    academicNotes: text('academic_notes'),
+    goalUpdatedAt: timestamp('goal_updated_at', { withTimezone: true, mode: 'date' }),
+    goalUpdatedBy: varchar('goal_updated_by', { length: 160 }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     anonymizedAt: timestamp('anonymized_at', { withTimezone: true, mode: 'date' }),
   },
@@ -978,7 +989,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'VIEW_STUDENT_DETAIL', 'UPDATE_LEARNER_GOAL', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );

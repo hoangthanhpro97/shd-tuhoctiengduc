@@ -17,6 +17,7 @@ export type AdminRouteKey =
   | 'reviews'
   | 'lessons'
   | 'media'
+  | 'students'
   | 'gift-codes'
   | 'staff';
 
@@ -99,7 +100,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Toàn quyền điều hành KPI, Nhân sự/RBAC, Xuất bản Đề, Lead CRM, Gift Code, Website CMS & Hệ thống.',
     legacyAlias: 'super_admin',
-    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'settings', 'exams', 'reviews', 'lessons', 'media', 'gift-codes', 'staff'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'settings', 'exams', 'reviews', 'lessons', 'media', 'students', 'gift-codes', 'staff'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: true,
     canSyncCrm: true,
@@ -114,7 +115,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Xem KPI học thuật, Danh mục, Soạn/kiểm định/duyệt đề thi B1 & B2, Bài học & Audio. Bị chặn PII Lead, CMS Website & Gift Code.',
     legacyAlias: 'teacher',
-    allowedRouteKeys: ['dashboard', 'catalog', 'exams', 'reviews', 'lessons', 'media'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'exams', 'reviews', 'lessons', 'media', 'students'],
     canRevealPhone: false,
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,
@@ -129,7 +130,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Xem KPI, xử lý Lead Lifecycle/CRM, mở khóa SĐT có Audit và tra cứu Gift Code. Bị chặn soạn đề, CMS Website & Nhân sự.',
     legacyAlias: 'consultant',
-    allowedRouteKeys: ['dashboard', 'leads', 'gift-codes'],
+    allowedRouteKeys: ['dashboard', 'students', 'leads', 'gift-codes'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: false,
     canSyncCrm: true,
@@ -144,7 +145,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Giám sát Consent, xác minh Phụ huynh <18, Lead/Audit Log tuân thủ Luật 91/2025/QH15. Chỉ đọc nhân sự, bị chặn soạn đề & chỉnh CMS.',
     legacyAlias: null,
-    allowedRouteKeys: ['dashboard', 'leads', 'staff'],
+    allowedRouteKeys: ['dashboard', 'students', 'leads', 'staff'],
     canRevealPhone: true,
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,
@@ -159,7 +160,7 @@ export const STAFF_ROLE_DEFINITIONS: Record<StaffCanonicalRole, StaffRoleMeta> =
     description:
       'Chỉ đọc KPI, Nhật ký kiểm toán, Danh mục đề, Nhân sự & Danh sách Lead masked; không chỉnh sửa hay mở khóa SĐT.',
     legacyAlias: null,
-    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'exams', 'reviews', 'lessons', 'media', 'gift-codes', 'settings', 'staff'],
+    allowedRouteKeys: ['dashboard', 'catalog', 'leads', 'exams', 'reviews', 'lessons', 'media', 'students', 'gift-codes', 'settings', 'staff'],
     canRevealPhone: false,
     canViewFullPhoneDirectly: false,
     canSyncCrm: false,

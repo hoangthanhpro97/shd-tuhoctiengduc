@@ -219,3 +219,11 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
   - Tạo bảng `learning_lessons` (`slug`, `lesson_type`, `level_code` tham chiếu `levels.code`, `exam_standard_code`, `title`, `summary`, `status` gồm `draft | published | archived`, `display_order`, `audio_asset_id` tham chiếu `assets.id ON DELETE RESTRICT`, `payload` JSONB, `created_by`, `updated_by`, `published_at`, `created_at`, `updated_at`) kèm index `(lesson_type, level_code, status, display_order)`.
   - Mở rộng `chk_admin_audit_logs_action` thêm `CREATE_LESSON`, `UPDATE_LESSON`, `PUBLISH_LESSON`, `ARCHIVE_LESSON`, `REORDER_LESSONS` và cấp quyền least-privilege (`shd_app` chỉ `SELECT` bài `published` ở tầng ứng dụng).
 - **Hoàn tác an toàn nếu rollback `WP08`:** Deploy lại app ở commit `WP07` (`6893be7`); Web tự động đọc fixture tĩnh nếu chưa truy vấn `learning_lessons`. Nếu buộc phải hoàn tác DDL về `0038`, khôi phục Neon snapshot chụp trước `0039`.
+
+### 7.7. Ghi nhận Migration `0040` (`WP09` — Quản lý Học viên `/students`, Mục tiêu học & Audit)
+- **Migration mới (additive-only, `0` bảng mới):** [0040_student_learning_goals_and_audit.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0040_student_learning_goals_and_audit.sql) giữ nguyên **`52` bảng** (`tables.ts` / `EXPECTED_SCHEMA_TABLES`), bảo toàn 100% `31` đề thi, `1678` câu hỏi, `1678` đáp án và bất biến `Zero-Direct-Write (INV-34)`.
+- **Nội dung DDL additive:**
+  - Bổ sung 5 cột nullable trên `learners` (`learning_goal_code`, `target_level_code`, `academic_notes`, `goal_updated_at`, `goal_updated_by`) và index phục vụ phân trang/lịch sử (`idx_learners_created_at_desc`, `idx_exam_attempts_learner_started`, `idx_learning_events_visitor_created`).
+  - Tạo hàm `SECURITY DEFINER` `update_learner_learning_goal(...)` (owner `shd_auth_admin`, cấp `EXECUTE` cho `shd_staff_api`) giúp cập nhật mục tiêu học trên `learners` và đồng bộ `leads.learning_goal_id` mà không cấp quyền ghi trực tiếp lên bảng bảo mật `learners`/`leads` (`INV-34`).
+  - Mở rộng `chk_admin_audit_logs_action` thêm `VIEW_STUDENT_DETAIL`, `UPDATE_LEARNER_GOAL`.
+- **Hoàn tác an toàn nếu rollback `WP09`:** Deploy lại app ở commit `WP08` (`110105e`); các cột nullable mới hoàn toàn tương thích ngược. Nếu buộc phải hoàn tác DDL về `0039`, khôi phục Neon snapshot chụp trước `0040`.
