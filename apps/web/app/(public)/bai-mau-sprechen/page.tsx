@@ -1,3 +1,22 @@
 import { ModelAnswersHub } from '../../../components/model-answers/ModelAnswersHub';
+import {
+  listPublishedSpeakingTasks,
+  listPublishedWritingTasks,
+} from '../../../lib/server/learning-content-service';
 
-export default function SprechenPage() { return <ModelAnswersHub initialTab="speaking" />; }
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+export default async function SprechenPage() {
+  const [writingItems, speakingItems] = await Promise.all([
+    listPublishedWritingTasks(),
+    listPublishedSpeakingTasks(),
+  ]);
+  return (
+    <ModelAnswersHub
+      initialTab="speaking"
+      writingItemsProp={writingItems}
+      speakingItemsProp={speakingItems}
+    />
+  );
+}

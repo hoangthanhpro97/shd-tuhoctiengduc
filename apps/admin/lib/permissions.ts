@@ -9,6 +9,7 @@ export type AdminPermission =
   | 'exams:approve'
   | 'exams:publish'
   | 'exams:delete_published'
+  | 'lessons:read'
   | 'lessons:manage'
   | 'media:read'
   | 'media:presign'
@@ -38,6 +39,7 @@ const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'exams:approve',
   'exams:publish',
   'exams:delete_published',
+  'lessons:read',
   'lessons:manage',
   'media:read',
   'media:presign',
@@ -71,6 +73,7 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'exams:read',
     'exams:edit',
     'exams:approve',
+    'lessons:read',
     'lessons:manage',
     'media:read',
     'media:presign',
@@ -101,6 +104,7 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'dashboard:read',
     'catalog:read',
     'exams:read',
+    'lessons:read',
     'media:read',
     'students:read',
     'leads:read',

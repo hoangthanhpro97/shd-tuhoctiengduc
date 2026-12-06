@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@shd/db', '@shd/contracts'],
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
-    '/*': ['../../content/exams/*.json'],
+    '/*': ['../../content/exams/*.json', '../../apps/web/data/diktat-imported.ts'],
   },
   async headers() {
     return [

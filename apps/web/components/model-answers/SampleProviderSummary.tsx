@@ -1,5 +1,6 @@
 'use client';
 
+import type { SpeakingTask, WritingTask } from '@shd/contracts';
 import Link from 'next/link';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { speakingTasks } from '../../data/speaking-fixtures';
@@ -168,7 +169,15 @@ function UpcomingProviderSection({
   );
 }
 
-export function SampleProviderSummary({ provider }: { provider: Provider }) {
+export function SampleProviderSummary({
+  provider,
+  writingItemsProp = writingTasks,
+  speakingItemsProp = speakingTasks,
+}: {
+  provider: Provider;
+  writingItemsProp?: WritingTask[];
+  speakingItemsProp?: SpeakingTask[];
+}) {
   const sections: SectionKey[] = ['schreiben-b1', 'schreiben-b2', 'sprechen-b1', 'sprechen-b2'];
   const config = providerHeaderConfigs[provider] ?? providerHeaderConfigs.goethe;
   const providerLabel = providerLabels[provider];
@@ -221,10 +230,10 @@ export function SampleProviderSummary({ provider }: { provider: Provider }) {
           {sections.map((section) => {
             const isWriting = section.startsWith('schreiben');
             const level = section.endsWith('b1') ? 'B1' : 'B2';
-            const writingItems = writingTasks.filter(
+            const writingItems = writingItemsProp.filter(
               (task) => task.level === level && sampleProviderMatches(provider, task.examProvider),
             );
-            const speakingItems = speakingTasks.filter(
+            const speakingItems = speakingItemsProp.filter(
               (task) => task.level === level && sampleProviderMatches(provider, task.examProvider),
             );
             const itemCount = isWriting ? writingItems.length : speakingItems.length;

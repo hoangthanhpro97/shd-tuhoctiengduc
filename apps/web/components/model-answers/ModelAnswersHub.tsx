@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight, Mic2, PenLine, RotateCcw, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import type { SpeakingTask, WritingTask } from '@shd/contracts';
 import { speakingProviderLabels, speakingTaskTypeLabels, speakingTasks } from '../../data/speaking-fixtures';
 import { writingProviderLabels, writingTaskTypeLabels, writingTasks } from '../../data/writing-fixtures';
 import { TopAnnouncementBar } from '../layout/TopAnnouncementBar';
@@ -31,8 +32,11 @@ function normalizeText(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/gu, '').replace(/đ/gu, 'd');
 }
 
-function buildSampleItems(): SampleCardItem[] {
-  const speakingItems: SampleCardItem[] = speakingTasks.map((task) => {
+function buildSampleItems(
+  speakingSource: SpeakingTask[],
+  writingSource: WritingTask[],
+): SampleCardItem[] {
+  const speakingItems: SampleCardItem[] = speakingSource.map((task) => {
     const provider = task.examProvider.startsWith('goethe') ? 'Goethe' : 'ÖSD';
     const providerLabel = speakingProviderLabels[task.examProvider];
     const taskTypeLabel = speakingTaskTypeLabels[task.taskType];
@@ -53,7 +57,7 @@ function buildSampleItems(): SampleCardItem[] {
     };
   });
 
-  const writingItems: SampleCardItem[] = writingTasks.map((task) => {
+  const writingItems: SampleCardItem[] = writingSource.map((task) => {
     const provider = task.examProvider.startsWith('goethe') ? 'Goethe' : 'ÖSD';
     const providerLabel = writingProviderLabels[task.examProvider];
     const taskTypeLabel = `${writingTaskTypeLabels[task.taskType]} · ${task.writingTarget.textTypeLabel}`;
@@ -77,8 +81,6 @@ function buildSampleItems(): SampleCardItem[] {
   return [...speakingItems, ...writingItems];
 }
 
-const allSampleItems = buildSampleItems();
-
 const levelOptions = [
   { value: 'B1', label: 'B1' },
   { value: 'B2', label: 'B2' },
@@ -92,7 +94,19 @@ const providerOptions = [
   { value: 'TELC', label: 'telc Deutsch', note: 'Sắp ra mắt' },
 ] as const;
 
-export function ModelAnswersHub({ initialTab = 'speaking' }: { initialTab?: SampleSkill }) {
+export function ModelAnswersHub({
+  initialTab = 'speaking',
+  writingItemsProp = writingTasks,
+  speakingItemsProp = speakingTasks,
+}: {
+  initialTab?: SampleSkill;
+  writingItemsProp?: WritingTask[];
+  speakingItemsProp?: SpeakingTask[];
+}) {
+  const allSampleItems = useMemo(
+    () => buildSampleItems(speakingItemsProp, writingItemsProp),
+    [speakingItemsProp, writingItemsProp],
+  );
   const [tab, setTab] = useState<'all' | SampleSkill>(initialTab);
   const [query, setQuery] = useState('');
   const [levels, setLevels] = useState<string[]>([]);
@@ -120,7 +134,7 @@ export function ModelAnswersHub({ initialTab = 'speaking' }: { initialTab?: Samp
       if (words.length && !words.every((word) => item.searchText.includes(word))) return false;
       return true;
     });
-  }, [tab, query, levels, providers]);
+  }, [allSampleItems, tab, query, levels, providers]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);

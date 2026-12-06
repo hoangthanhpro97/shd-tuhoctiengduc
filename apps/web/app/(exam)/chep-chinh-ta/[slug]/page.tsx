@@ -1,26 +1,17 @@
 import { notFound } from 'next/navigation';
 import { DiktatWorkspace } from '../../../../components/diktat/DiktatWorkspace';
-import {
-  getDiktatExerciseBySlug,
-  type DiktatExercisePackage,
-} from '../../../../data/diktat-imported';
-import { diktatExercises } from '../../../../data/learning-fixtures';
+import { getPublishedDiktatPackageBySlug } from '../../../../lib/server/learning-content-service';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const importedPkg = getDiktatExerciseBySlug(slug);
-  if (importedPkg) {
+  const pkg = await getPublishedDiktatPackageBySlug(slug);
+  if (pkg) {
     return {
-      title: `${importedPkg.title} | Chép chính tả Diktat SHD`,
-      description: `${importedPkg.subtitle} · ${importedPkg.questionCount} câu trình độ B1.`,
-    };
-  }
-  const legacy = diktatExercises.find((candidate) => candidate.slug === slug);
-  if (legacy) {
-    return {
-      title: `${legacy.title} | Chép chính tả Diktat SHD`,
+      title: `${pkg.title} | Chép chính tả Diktat SHD`,
+      description: `${pkg.subtitle} · ${pkg.questionCount} câu trình độ B1.`,
     };
   }
   return { title: 'Chép chính tả Diktat | SHD Tự học tiếng Đức' };
@@ -32,34 +23,8 @@ export default async function DiktatPracticeRoomPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const importedPkg = getDiktatExerciseBySlug(slug);
+  const pkg = await getPublishedDiktatPackageBySlug(slug);
+  if (!pkg) notFound();
 
-  if (importedPkg) {
-    return <DiktatWorkspace exercise={importedPkg} />;
-  }
-
-  // Fallback support for legacy 3 fixtures
-  const legacy = diktatExercises.find((candidate) => candidate.slug === slug);
-  if (!legacy) notFound();
-
-  const adaptedPackage: DiktatExercisePackage = {
-    slug: legacy.slug,
-    title: legacy.title,
-    subtitle: 'Luyện nghe chép chính tả và phản xạ tiếng Đức',
-    level: legacy.level === 'B1' ? 'B1' : 'B1',
-    questionCount: legacy.sentences.length,
-    items: legacy.sentences.map((sentence, idx) => ({
-      id: `legacy-${idx + 1}`,
-      textDe: sentence,
-      textVi: 'Bản dịch đang được cập nhật.',
-      voice: 'male' as const,
-      audioUrlMale: null,
-      audioUrlFemale: null,
-      audioUrl: '',
-      wordCount: sentence.split(/\s+/u).filter(Boolean).length,
-      vocabulary: [],
-    })),
-  };
-
-  return <DiktatWorkspace exercise={adaptedPackage} />;
+  return <DiktatWorkspace exercise={pkg} />;
 }

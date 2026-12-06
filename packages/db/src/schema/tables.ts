@@ -978,7 +978,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
     ),
   ]
 );
@@ -1074,5 +1074,47 @@ export const giftCodes = pgTable(
   },
   (table) => [
     check('chk_gift_codes_uppercase', sql`${table.code} = upper(btrim(${table.code})) AND length(${table.code}) >= 3`),
+  ]
+);
+
+// 52. learning_lessons (M05 CMS Bai hoc 4 ky nang, Diktat/Shadowing & Lo trinh CEFR)
+export const learningLessons = pgTable(
+  'learning_lessons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: varchar('slug', { length: 140 }).notNull().unique(),
+    lessonType: varchar('lesson_type', { length: 24 }).notNull(),
+    levelCode: varchar('level_code', { length: 16 })
+      .notNull()
+      .references(() => levels.code, { onUpdate: 'cascade', onDelete: 'restrict' }),
+    examStandardCode: varchar('exam_standard_code', { length: 64 }),
+    title: varchar('title', { length: 240 }).notNull(),
+    summary: text('summary').notNull().default(''),
+    status: varchar('status', { length: 24 }).notNull().default('draft'),
+    displayOrder: integer('display_order').notNull().default(10),
+    audioAssetId: uuid('audio_asset_id').references(() => assets.id, { onDelete: 'restrict' }),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: varchar('created_by', { length: 160 }).notNull(),
+    updatedBy: varchar('updated_by', { length: 160 }).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_learning_lessons_type',
+      sql`${table.lessonType} IN ('hoeren', 'lesen', 'schreiben', 'sprechen', 'diktat', 'shadowing')`
+    ),
+    check(
+      'chk_learning_lessons_status',
+      sql`${table.status} IN ('draft', 'published', 'archived')`
+    ),
+    index('idx_learning_lessons_type_level_status_order').on(
+      table.lessonType,
+      table.levelCode,
+      table.status,
+      table.displayOrder,
+      table.updatedAt
+    ),
   ]
 );

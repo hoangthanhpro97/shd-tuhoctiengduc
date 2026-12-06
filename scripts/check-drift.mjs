@@ -55,6 +55,7 @@ export const EXPECTED_SCHEMA_TABLES = [
   'admin_demo_leads',
   'admin_exam_drafts',
   'gift_codes',
+  'learning_lessons',
 ];
 
 export const EXPECTED_VIEWS = [

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { importedDiktatPackages } from '../../data/diktat-imported';
 import { diktatExercises } from '../../data/learning-fixtures';
+import type { PublicDiktatCatalogEntry } from '../../lib/server/learning-content-service';
 import { DynamicTopicThumbnail } from '../thumbnails/DynamicTopicThumbnail';
 
 const levelOptions = [
@@ -47,10 +48,26 @@ function normalizeText(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/gu, '').replace(/đ/gu, 'd');
 }
 
-export function DiktatCatalogView() {
+export function DiktatCatalogView({
+  packagesProp,
+}: {
+  packagesProp?: PublicDiktatCatalogEntry[];
+}) {
   const [query, setQuery] = useState('');
   const [levels, setLevels] = useState<string[]>([]);
   const [modes, setModes] = useState<string[]>([]);
+  const sourcePackages = useMemo(
+    () =>
+      packagesProp && packagesProp.length > 0
+        ? packagesProp
+        : combinedExercises.map((e, idx) => ({
+            ...e,
+            level: e.level as 'A1' | 'A2' | 'B1' | 'B2',
+            mode: 'diktat' as const,
+            displayOrder: idx,
+          })),
+    [packagesProp],
+  );
 
   const toggleValue = (setter: React.Dispatch<React.SetStateAction<string[]>>, value: string) => {
     setter((prev) => (prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value]));
@@ -64,13 +81,14 @@ export function DiktatCatalogView() {
 
   const filtered = useMemo(() => {
     const words = normalizeText(query).trim().split(/\s+/u).filter(Boolean);
-    return combinedExercises.filter((item) => {
+    return sourcePackages.filter((item) => {
       if (levels.length && !levels.includes(item.level)) return false;
+      if (modes.length && 'mode' in item && !modes.includes(item.mode)) return false;
       const haystack = normalizeText(`${item.title} ${item.level} ${item.subtitle ?? ''} ${item.slug}`);
       if (words.length && !words.every((word) => haystack.includes(word))) return false;
       return true;
     });
-  }, [query, levels]);
+  }, [sourcePackages, query, levels, modes]);
 
   const hasFilters = Boolean(query || levels.length || modes.length);
 

@@ -565,7 +565,7 @@ export async function deleteMediaAsset(assetId: string, actor: AdminUser) {
   }
 
   const cleanKey = asset.storage_path.replace(/^\/(?:audio|media)\//u, '').replace(/^\/+/u, '');
-  const [stimuliRefsRes, draftRefsRes] = await Promise.all([
+  const [stimuliRefsRes, draftRefsRes, lessonRefsRes] = await Promise.all([
     pool.query<{ id: string; exam_slug: string; section_title: string }>(
       `SELECT st.id, e.slug AS exam_slug, sc.title AS section_title
          FROM stimuli st
@@ -582,6 +582,12 @@ export async function deleteMediaAsset(assetId: string, actor: AdminUser) {
            OR ($2::text <> '' AND payload::text ILIKE $2)`,
       [`%${asset.storage_path}%`, cleanKey ? `%${cleanKey}%` : ''],
     ),
+    pool.query<{ id: string; slug: string; title: string }>(
+      `SELECT id, slug, title
+         FROM learning_lessons
+        WHERE audio_asset_id = $1`,
+      [assetId],
+    ),
   ]);
 
   const references: MediaReferenceInfo[] = [
@@ -594,6 +600,11 @@ export async function deleteMediaAsset(assetId: string, actor: AdminUser) {
       kind: 'exam_draft' as const,
       id: d.id,
       label: `Bản nháp: ${d.slug}`,
+    })),
+    ...lessonRefsRes.rows.map((l) => ({
+      kind: 'exam_draft' as const,
+      id: l.id,
+      label: `Bài học: ${l.slug}`,
     })),
   ];
 

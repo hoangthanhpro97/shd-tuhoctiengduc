@@ -1,11 +1,28 @@
 import type { Metadata } from 'next';
 import { SampleProviderSummary } from '../../../../components/model-answers/SampleProviderSummary';
+import {
+  listPublishedSpeakingTasks,
+  listPublishedWritingTasks,
+} from '../../../../lib/server/learning-content-service';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: 'ÖSD · Bài mẫu Schreiben & Sprechen B1 - B2 | SHD Tự Học Tiếng Đức',
   description: 'Kho bài mẫu Sprechen & Schreiben chuẩn cấu trúc đề thi ÖSD Zertifikat B1 - B2 miễn phí tại SHD Tự Học Tiếng Đức.',
 };
 
-export default function OsdSampleSummaryPage() {
-  return <SampleProviderSummary provider="osd" />;
+export default async function OsdSampleSummaryPage() {
+  const [writingItems, speakingItems] = await Promise.all([
+    listPublishedWritingTasks(),
+    listPublishedSpeakingTasks(),
+  ]);
+  return (
+    <SampleProviderSummary
+      provider="osd"
+      writingItemsProp={writingItems}
+      speakingItemsProp={speakingItems}
+    />
+  );
 }

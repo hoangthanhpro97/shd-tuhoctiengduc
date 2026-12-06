@@ -3,6 +3,7 @@ export * from './exam.js';
 export * from './fixture.js';
 export * from './grading.js';
 export * from './lead.js';
+export * from './lessons.js';
 export * from './problem-details.js';
 export * from './speaking.js';
 export * from './workstation.js';
