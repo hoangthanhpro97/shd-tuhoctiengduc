@@ -20,6 +20,12 @@ export type AdminEnv = z.infer<typeof AdminEnvSchema> & {
 };
 
 const DEV_FALLBACK_SESSION_SECRET = 'shd-admin-dev-key';
+const PRODUCTION_MIN_SESSION_SECRET_LENGTH = 32;
+const DISALLOWED_PRODUCTION_SECRETS = new Set([
+  DEV_FALLBACK_SESSION_SECRET,
+  'shd-demo-pii-encryption-key',
+  'development-only-visitor-pepper',
+]);
 
 let cachedEnv: AdminEnv | null = null;
 
@@ -45,41 +51,51 @@ export function parseAdminEnv(rawEnv: Record<string, string | undefined>): Admin
   const explicitAllowDemo = parseOptionalBoolean(rawEnv.ALLOW_ADMIN_DEMO_LOGIN);
   const explicitDemoMode = parseOptionalBoolean(rawEnv.SHD_DEMO_MODE);
 
-  const explicitSigningKey =
-    rawEnv.ADMIN_SESSION_SECRET?.trim() ||
-    rawEnv.VISITOR_TOKEN_PEPPER?.trim() ||
-    rawEnv.PHONE_HASH_PEPPER?.trim() ||
-    '';
+  // Q07: Dedicated ADMIN_SESSION_SECRET only — never fall back to PII_ENCRYPTION_KEY,
+  // DATABASE_URL, VISITOR_TOKEN_PEPPER, or PHONE_HASH_PEPPER.
+  const dedicatedSessionSecret = rawEnv.ADMIN_SESSION_SECRET?.trim() ?? '';
 
-  if (explicitStageRaw === 'production') {
-    if (explicitAllowDemo === true || explicitDemoMode === true) {
-      throw new Error(
-        'DEMO_MISCONFIGURED_IN_PRODUCTION: ALLOW_ADMIN_DEMO_LOGIN and SHD_DEMO_MODE must not be true when SHD_RUNTIME_STAGE=production.',
-      );
-    }
-    if (explicitSigningKey.length < 16) {
-      throw new Error(
-        'MISSING_ADMIN_SESSION_SECRET: A real ADMIN_SESSION_SECRET (>= 16 chars) is required when SHD_RUNTIME_STAGE=production.',
-      );
-    }
+  const validStages = new Set<AdminRuntimeStage>(['development', 'test', 'demo', 'production']);
+  if (explicitStageRaw && !validStages.has(explicitStageRaw as AdminRuntimeStage)) {
+    throw new Error(
+      `INVALID_RUNTIME_STAGE: SHD_RUNTIME_STAGE="${explicitStageRaw}" is invalid (expected development | test | demo | production).`,
+    );
   }
 
+  // Q07: Never silently infer demo mode when NODE_ENV=production unless SHD_RUNTIME_STAGE=demo is explicit.
   let runtimeStage: AdminRuntimeStage;
-  if (
-    explicitStageRaw === 'development' ||
-    explicitStageRaw === 'test' ||
-    explicitStageRaw === 'demo' ||
-    explicitStageRaw === 'production'
-  ) {
-    runtimeStage = explicitStageRaw;
+  if (nodeEnv === 'production') {
+    if (explicitStageRaw === 'demo') {
+      runtimeStage = 'demo';
+    } else if (explicitStageRaw === 'development' || explicitStageRaw === 'test') {
+      throw new Error(
+        `DEMO_MISCONFIGURED_IN_PRODUCTION: SHD_RUNTIME_STAGE="${explicitStageRaw}" is invalid when NODE_ENV=production.`,
+      );
+    } else {
+      runtimeStage = 'production';
+    }
+  } else if (explicitStageRaw) {
+    runtimeStage = explicitStageRaw as AdminRuntimeStage;
   } else if (nodeEnv === 'test') {
     runtimeStage = 'test';
-  } else if (nodeEnv === 'development') {
-    runtimeStage = 'development';
-  } else if (explicitAllowDemo === true || explicitDemoMode === true) {
-    runtimeStage = 'demo';
   } else {
-    runtimeStage = 'production';
+    runtimeStage = 'development';
+  }
+
+  if (runtimeStage === 'production') {
+    if (explicitAllowDemo === true || explicitDemoMode === true) {
+      throw new Error(
+        'DEMO_MISCONFIGURED_IN_PRODUCTION: ALLOW_ADMIN_DEMO_LOGIN and SHD_DEMO_MODE must not be true in production (set SHD_RUNTIME_STAGE=demo on isolated demo deployments only).',
+      );
+    }
+    if (
+      dedicatedSessionSecret.length < PRODUCTION_MIN_SESSION_SECRET_LENGTH ||
+      DISALLOWED_PRODUCTION_SECRETS.has(dedicatedSessionSecret)
+    ) {
+      throw new Error(
+        `MISSING_ADMIN_SESSION_SECRET: A dedicated ADMIN_SESSION_SECRET (>= ${PRODUCTION_MIN_SESSION_SECRET_LENGTH} chars) is required in production; fallback secrets are forbidden.`,
+      );
+    }
   }
 
   const isDemoMode =
@@ -97,20 +113,13 @@ export function parseAdminEnv(rawEnv: Record<string, string | undefined>): Admin
         : (explicitAllowDemo ?? true) && isDemoMode;
 
   let demoConfigWarning: string | null = null;
-  if (
-    nodeEnv === 'production' &&
-    explicitStageRaw !== 'demo' &&
-    (explicitAllowDemo === true || explicitDemoMode === true)
-  ) {
+  if (runtimeStage === 'demo' && nodeEnv === 'production' && dedicatedSessionSecret.length < 16) {
     demoConfigWarning =
-      'Chế độ Demo đang bật khi NODE_ENV=production mà chưa khai báo SHD_RUNTIME_STAGE=demo; tuyệt đối không dùng cấu hình này cho dữ liệu thật Production.';
-  } else if (runtimeStage === 'production' && !explicitSigningKey) {
-    demoConfigWarning =
-      'Thiếu ADMIN_SESSION_SECRET trên môi trường production; hãy đặt SHD_RUNTIME_STAGE=production và cấu hình khóa bí mật riêng.';
+      'Môi trường Demo (SHD_RUNTIME_STAGE=demo): nên đặt ADMIN_SESSION_SECRET tối thiểu 16-32 ký tự và tách DB riêng.';
   }
 
   const signingKey =
-    explicitSigningKey || (runtimeStage === 'production' ? '' : DEV_FALLBACK_SESSION_SECRET);
+    dedicatedSessionSecret || (runtimeStage === 'production' ? '' : DEV_FALLBACK_SESSION_SECRET);
 
   const parsed = AdminEnvSchema.parse({
     DATABASE_URL: rawEnv.DATABASE_URL,

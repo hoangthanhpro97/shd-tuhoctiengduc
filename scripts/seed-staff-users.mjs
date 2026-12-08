@@ -47,8 +47,8 @@ function hashScryptPassword(plainPassword) {
 function isStrictProduction(env) {
   const stage = env.SHD_RUNTIME_STAGE?.trim();
   if (stage === 'production') return true;
-  if (stage === 'demo' || stage === 'development' || stage === 'test') return false;
-  return env.NODE_ENV === 'production' && env.ALLOW_ADMIN_DEMO_LOGIN !== 'true' && env.SHD_DEMO_MODE !== 'true';
+  if (stage === 'demo') return false;
+  return env.NODE_ENV === 'production';
 }
 
 function resolveSeedPassword(role, env) {

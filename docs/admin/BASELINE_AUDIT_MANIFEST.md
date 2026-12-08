@@ -239,7 +239,15 @@ Các hạng mục sau chưa thể kiểm chứng trực tiếp bằng công cụ
 ### 7.9. Ghi nhận Migration `0042` (`R1-HOTFIX` — Sửa quyền đọc view `v_masked_consents`) & Hoàn tác
 - **Migration mới (additive-only, `0` bảng mới):** [0042_fix_v_masked_consents_grants.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0042_fix_v_masked_consents_grants.sql) giữ nguyên **`52` bảng**, bảo toàn 100% `31` đề thi, `1678` câu hỏi, `1678` đáp án và `INV-34` (Zero-Direct-Write).
 - **Nội dung:** `GRANT SELECT ON TABLE "consents" TO shd_auth_admin;` (chỉ đọc cho chủ sở hữu view `v_masked_consents`, không cấp bất kỳ quyền `INSERT/UPDATE/DELETE` nào) và `GRANT SELECT ON TABLE "v_masked_consents" TO shd_staff_api, shd_app, shd_worker, shd_readonly;`. Đã kiểm tra chéo cả `10/10` security views trên Neon: `10/10` views truy vấn `OK`.
-- **Hoàn tác an toàn nếu rollback `0042`:** Chạy `REVOKE SELECT ON TABLE "consents" FROM shd_auth_admin;` (không ảnh hưởng dữ liệu bảng hoặc schema). Lưu ý lỗi `INV-40` có sẵn từ `0032` (`shd_staff_api` có `SELECT ON learners`) vẫn tồn lưu và tiếp tục theo dõi xử lý tại `WP12 (SEC-06)`.
+- **Hoàn tác an toàn nếu rollback `0042`:** Chạy `REVOKE SELECT ON TABLE "consents" FROM shd_auth_admin;` (không ảnh hưởng dữ liệu bảng hoặc schema). Lưu ý lỗi `INV-40` có sẵn từ `0032` (`shd_staff_api` có `SELECT ON learners`) đã được xử lý tiếp theo tại Migration `0043` (`QH-02`).
+
+### 7.10. Ghi nhận Migration `0043` (`QH-02 / Q08` — Đóng `INV-40` & Database Least Privilege) & Hoàn tác
+- **Migration mới (additive-only + siết quyền, `0` bảng mới, `1` Security Barrier View mới):** [0043_db_least_privilege_inv40.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0043_db_least_privilege_inv40.sql) giữ nguyên **`52` bảng**, `31` đề thi, `1678` câu hỏi, `1678` đáp án, `32` bài học CMS và bất biến `INV-34`.
+- **Nội dung DDL & Phân quyền:**
+  - Tạo Security Barrier View `v_staff_learners` (`WITH (security_barrier = true)`, owner `shd_auth_admin`, `GRANT SELECT` chỉ cấp cho `shd_staff_api`) cung cấp cột học vụ/vận hành + `phone_masked` trích ngay trong SQL mà tuyệt đối không xuất `phone_hash` hay `phone_encrypted`.
+  - Tạo hàm `SECURITY DEFINER` `get_lead_phone_envelope_for_reveal(p_lead_id uuid)` (owner `shd_auth_admin`, cấp `EXECUTE` riêng cho `shd_staff_api`) phục vụ luồng giải mã SĐT 1 bản ghi sau RBAC + rate limit + audit.
+  - Chạy `REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE "learners", "guardians" FROM PUBLIC, shd_staff_api, shd_readonly, shd_worker, shd_app;` đóng dứt điểm vi phạm **`INV-40`** (`node scripts/check-drift.mjs` Exit 0: `52/52` bảng, `11/11` views, `INV-34` PASS, `INV-40` PASS).
+- **Hoàn tác an toàn nếu rollback `0043`:** Redeploy commit `QH-01` (`3fedfb7`) nếu cần đọc lại bảng trực tiếp trong trường hợp khẩn cấp và chạy `GRANT SELECT ON TABLE "learners" TO shd_staff_api, shd_readonly;` (không khuyến nghị trừ khi rollback khẩn cấp); view `v_staff_learners` & hàm `get_lead_phone_envelope_for_reveal` không ảnh hưởng schema bảng gốc. Khôi phục đầy đủ qua Neon Branch snapshot chụp trước `0043` nếu cần quay nguyên trạng DDL.
 
 ---
 

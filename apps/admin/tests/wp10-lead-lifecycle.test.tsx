@@ -155,7 +155,7 @@ const mockQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     return { rows: [{ total: filtered.length }], rowCount: 1 };
   }
 
-  if (normalized.includes('FROM leads ld JOIN learners lr ON lr.id = ld.learner_id') && normalized.includes('LIMIT $')) {
+  if (normalized.includes('FROM leads ld JOIN v_staff_learners lr ON lr.id = ld.learner_id') && normalized.includes('LIMIT $')) {
     const limit = Number(params[params.length - 2] ?? 20);
     const offset = Number(params[params.length - 1] ?? 0);
     const filtered = filterLiveLeads(normalized, params.slice(0, params.length - 2));
@@ -163,7 +163,23 @@ const mockQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     return { rows: sliced, rowCount: sliced.length };
   }
 
-  if (normalized.includes('FROM leads ld JOIN learners lr ON lr.id = ld.learner_id') && normalized.includes('WHERE ld.id = $1')) {
+  if (normalized.includes('FROM get_lead_phone_envelope_for_reveal(')) {
+    const leadId = String(params[0] ?? '');
+    const row = mockLeads.get(leadId);
+    if (!row) return { rows: [], rowCount: 0 };
+    return {
+      rows: [
+        {
+          id: row.id,
+          full_name: row.full_name,
+          phone_encrypted: row.phone_encrypted,
+        },
+      ],
+      rowCount: 1,
+    };
+  }
+
+  if (normalized.includes('FROM leads ld JOIN v_staff_learners lr ON lr.id = ld.learner_id') && normalized.includes('WHERE ld.id = $1')) {
     const leadId = String(params[0] ?? '');
     const row = mockLeads.get(leadId);
     if (!row) return { rows: [], rowCount: 0 };
@@ -480,7 +496,7 @@ describe('@shd/admin WP10 M08 Lead Lifecycle, Consent Controls & PII Rate-Limit'
     vi.clearAllMocks();
     resetAdminEnvCacheForTests();
     (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
-    process.env.SHD_RUNTIME_STAGE = 'staging';
+    process.env.SHD_RUNTIME_STAGE = 'demo';
     process.env.ALLOW_ADMIN_DEMO_LOGIN = 'true';
     process.env.SHD_DEMO_MODE = 'true';
     process.env.ADMIN_SESSION_SECRET = SESSION_SECRET;
@@ -515,7 +531,7 @@ describe('@shd/admin WP10 M08 Lead Lifecycle, Consent Controls & PII Rate-Limit'
     expect(JSON.stringify(prodData)).not.toContain('0901234155');
 
     // Switch back to staging/demo for sync-crm & dedup checks
-    process.env.SHD_RUNTIME_STAGE = 'staging';
+    process.env.SHD_RUNTIME_STAGE = 'demo';
     process.env.ALLOW_ADMIN_DEMO_LOGIN = 'true';
     process.env.SHD_DEMO_MODE = 'true';
     resetAdminEnvCacheForTests();

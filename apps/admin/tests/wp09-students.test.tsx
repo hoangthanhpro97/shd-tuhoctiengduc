@@ -142,12 +142,12 @@ const mockQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     return { rows: LEVEL_CATALOG, rowCount: LEVEL_CATALOG.length };
   }
 
-  if (normalized.startsWith('SELECT count(*)::int AS total FROM learners lr')) {
+  if (normalized.startsWith('SELECT count(*)::int AS total FROM v_staff_learners lr')) {
     const filtered = filterMockLearners(normalized, params);
     return { rows: [{ total: filtered.length }], rowCount: 1 };
   }
 
-  if (normalized.startsWith('SELECT lr.id, lr.full_name, lr.phone_encrypted') && normalized.includes('LIMIT $')) {
+  if (normalized.startsWith('SELECT lr.id, lr.full_name, lr.phone_masked') && normalized.includes('LIMIT $')) {
     const limit = Number(params[params.length - 2] ?? 20);
     const offset = Number(params[params.length - 1] ?? 0);
     const filterParams = params.slice(0, params.length - 2);
@@ -156,12 +156,12 @@ const mockQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     return { rows: pageRows, rowCount: pageRows.length };
   }
 
-  if (normalized.startsWith('SELECT lr.id, lr.full_name, lr.phone_encrypted') && normalized.includes('WHERE lr.id = $1')) {
+  if (normalized.startsWith('SELECT lr.id, lr.full_name, lr.phone_masked') && normalized.includes('WHERE lr.id = $1')) {
     const row = mockLearners.get(String(params[0] ?? ''));
     return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
   }
 
-  if (normalized.startsWith('SELECT id, learning_goal_code, target_level_code, academic_notes FROM learners WHERE id = $1')) {
+  if (normalized.startsWith('SELECT id, learning_goal_code, target_level_code, academic_notes FROM v_staff_learners WHERE id = $1')) {
     const row = mockLearners.get(String(params[0] ?? ''));
     return {
       rows: row
@@ -483,7 +483,7 @@ describe('@shd/admin WP09 M07 Students Management & PII RBAC', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
-    process.env.SHD_RUNTIME_STAGE = 'staging';
+    process.env.SHD_RUNTIME_STAGE = 'demo';
     process.env.ALLOW_ADMIN_DEMO_LOGIN = 'true';
     process.env.SHD_DEMO_MODE = 'true';
     process.env.ADMIN_SESSION_SECRET = 'wp09-admin-session-secret-32-chars!';

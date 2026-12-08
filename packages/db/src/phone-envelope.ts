@@ -30,17 +30,15 @@ export function isStrictProductionPiiContext(envMap: Record<string, string | und
   if (stage === 'production') {
     return true;
   }
-  if (stage === 'demo' || stage === 'development' || stage === 'test') {
+  if (stage === 'demo') {
     return false;
   }
   const nodeEnv = envMap.NODE_ENV?.trim();
-  if (nodeEnv !== 'production') {
-    return false;
+  if (nodeEnv === 'production') {
+    // Q07: Fail closed when NODE_ENV=production unless SHD_RUNTIME_STAGE=demo is explicitly set.
+    return true;
   }
-  const allowDemo =
-    envMap.ALLOW_ADMIN_DEMO_LOGIN?.trim() === 'true' ||
-    envMap.SHD_DEMO_MODE?.trim() === 'true';
-  return !allowDemo;
+  return false;
 }
 
 /**

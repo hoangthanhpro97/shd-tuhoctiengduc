@@ -8,7 +8,11 @@ interface AdminSessionPayload extends AdminUser {
 }
 
 function signDigest(encodedPayload: string, signingKey: string): Buffer {
-  return createHmac('sha256', signingKey).update(encodedPayload).digest();
+  const normalizedKey = signingKey.trim();
+  if (normalizedKey.length < 8) {
+    throw new Error('INVALID_ADMIN_SESSION_SIGNING_KEY: Signing key must not be empty or shorter than 8 characters.');
+  }
+  return createHmac('sha256', normalizedKey).update(encodedPayload).digest();
 }
 
 export function createAdminSessionToken(
@@ -30,7 +34,7 @@ export function verifyAdminSessionToken(
   signingKey: string,
   nowMs = Date.now(),
 ): AdminUser | null {
-  if (!rawToken) return null;
+  if (!rawToken || signingKey.trim().length < 8) return null;
   const parts = rawToken.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, encodedSig] = parts;

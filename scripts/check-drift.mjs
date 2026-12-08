@@ -62,6 +62,7 @@ export const EXPECTED_VIEWS = [
   'v_public_explanations',
   'v_attempt_item_scores',
   'v_masked_learners',
+  'v_staff_learners',
   'v_masked_guardians',
   'v_masked_leads',
   'v_masked_otp_challenges',
@@ -82,6 +83,7 @@ export const EXPECTED_FUNCTIONS = [
   'get_attempt_result',
   'create_guardian',
   'get_verified_otp_learner',
+  'get_lead_phone_envelope_for_reveal',
 ];
 
 export const PROTECTED_TABLES = [

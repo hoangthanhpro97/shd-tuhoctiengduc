@@ -67,6 +67,9 @@ jobs:
       - name: Run automated test suite
         run: pnpm test
 
-      - name: Audit dependencies (report-only)
+      - name: Audit production dependencies (enforce clean runtime)
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Audit all dependencies including dev-only tools (report-only)
         run: pnpm audit || true
 

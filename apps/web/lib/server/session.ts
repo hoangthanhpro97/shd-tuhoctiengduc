@@ -7,7 +7,14 @@ import { getServerEnv } from './env';
 export const VISITOR_COOKIE = 'shd_visitor';
 
 export function hashVisitorToken(rawToken: string): string {
-  return createHmac('sha256', getServerEnv().VISITOR_TOKEN_PEPPER ?? 'development-only-visitor-pepper').update(rawToken).digest('hex');
+  const env = getServerEnv();
+  const pepper =
+    env.VISITOR_TOKEN_PEPPER ??
+    (env.runtimeStage === 'production' ? '' : 'development-only-visitor-pepper');
+  if (!pepper) {
+    throw new Error('MISSING_VISITOR_TOKEN_PEPPER: VISITOR_TOKEN_PEPPER is required in production.');
+  }
+  return createHmac('sha256', pepper).update(rawToken).digest('hex');
 }
 
 export async function ensureVisitor(request: NextRequest, response: NextResponse): Promise<string> {

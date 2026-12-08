@@ -247,8 +247,8 @@ function maskEmailAddress(email: string | null | undefined): string | null {
   return `${local[0] ?? '*'}***@${domain}`;
 }
 
-function maskDisplayNameShort(fullName: string, studentCode: string, isAnonymized: boolean): string {
-  if (isAnonymized) return `Đã ẩn danh · ${studentCode}`;
+function maskDisplayNameShort(fullName: string | null | undefined, studentCode: string, isAnonymized: boolean): string {
+  if (isAnonymized || !fullName) return `Đã ẩn danh · ${studentCode}`;
   const trimmed = fullName.trim();
   if (!trimmed) return studentCode;
   const prefix = trimmed.slice(0, Math.min(2, trimmed.length));
@@ -257,8 +257,9 @@ function maskDisplayNameShort(fullName: string, studentCode: string, isAnonymize
 
 interface RawLearnerRow {
   id: string;
-  full_name: string;
-  phone_encrypted: string | null;
+  full_name: string | null;
+  phone_masked?: string | null;
+  phone_encrypted?: string | null;
   email: string | null;
   age_group: 'student_under18' | 'university' | 'worker' | 'parent';
   is_under_18: boolean;
@@ -329,7 +330,7 @@ function projectStudentPii(
     return {
       studentCode,
       displayName: maskDisplayNameShort(row.full_name, studentCode, isAnonymized),
-      phoneMasked: isAnonymized ? null : extractMaskedPhone(row.phone_encrypted),
+      phoneMasked: isAnonymized ? null : (row.phone_masked ?? extractMaskedPhone(row.phone_encrypted)),
       email: isAnonymized ? null : maskEmailAddress(row.email),
       piiPolicy: policy,
     };
@@ -338,8 +339,8 @@ function projectStudentPii(
   if (canonical === 'advisor') {
     return {
       studentCode,
-      displayName: isAnonymized ? `Đã ẩn danh · ${studentCode}` : row.full_name,
-      phoneMasked: isAnonymized ? null : extractMaskedPhone(row.phone_encrypted),
+      displayName: isAnonymized ? `Đã ẩn danh · ${studentCode}` : (row.full_name ?? studentCode),
+      phoneMasked: isAnonymized ? null : (row.phone_masked ?? extractMaskedPhone(row.phone_encrypted)),
       email: isAnonymized ? null : maskEmailAddress(row.email),
       piiPolicy: policy,
     };
@@ -348,8 +349,8 @@ function projectStudentPii(
   // admin & dpo: masked phone by default (no batch decryption), email visible unless anonymized.
   return {
     studentCode,
-    displayName: isAnonymized ? `Đã ẩn danh · ${studentCode}` : row.full_name,
-    phoneMasked: isAnonymized ? null : extractMaskedPhone(row.phone_encrypted),
+    displayName: isAnonymized ? `Đã ẩn danh · ${studentCode}` : (row.full_name ?? studentCode),
+    phoneMasked: isAnonymized ? null : (row.phone_masked ?? extractMaskedPhone(row.phone_encrypted)),
     email: isAnonymized ? null : row.email,
     piiPolicy: policy,
   };
@@ -481,7 +482,7 @@ export async function listStudents(
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
   const sharedFrom = `
-    FROM learners lr
+    FROM v_staff_learners lr
     LEFT JOIN leads ld ON ld.learner_id = lr.id
     LEFT JOIN learning_goals lg ON lg.code = lr.learning_goal_code
     LEFT JOIN learning_goals ldg ON ldg.id = ld.learning_goal_id
@@ -524,7 +525,7 @@ export async function listStudents(
       `SELECT
          lr.id,
          lr.full_name,
-         lr.phone_encrypted,
+         lr.phone_masked,
          lr.email,
          lr.age_group,
          lr.is_under_18,
@@ -613,7 +614,7 @@ export async function getStudentDetail(
     `SELECT
        lr.id,
        lr.full_name,
-       lr.phone_encrypted,
+       lr.phone_masked,
        lr.email,
        lr.age_group,
        lr.is_under_18,
@@ -697,7 +698,7 @@ export async function getStudentDetail(
        ) AS latest_max_score,
        (SELECT max(ea.started_at) FROM exam_attempts ea WHERE ea.learner_id = lr.id) AS last_attempt_at,
        lr.created_at
-     FROM learners lr
+     FROM v_staff_learners lr
      LEFT JOIN leads ld ON ld.learner_id = lr.id
      LEFT JOIN learning_goals lg ON lg.code = lr.learning_goal_code
      LEFT JOIN learning_goals ldg ON ldg.id = ld.learning_goal_id
@@ -1137,7 +1138,7 @@ export async function updateStudentGoal(
     academic_notes: string | null;
   }>(
     `SELECT id, learning_goal_code, target_level_code, academic_notes
-     FROM learners
+     FROM v_staff_learners
      WHERE id = $1
      LIMIT 1`,
     [learnerId],

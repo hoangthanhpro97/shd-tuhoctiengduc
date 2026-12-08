@@ -443,7 +443,7 @@ export async function getDashboardKpiData(options?: {
              )::int AS cohort_confirmed_crm_learners
            FROM cohort_actors ca
            LEFT JOIN leads ld ON ld.learner_id = ca.resolved_learner_id
-           LEFT JOIN learners lr ON lr.id = ca.resolved_learner_id
+           LEFT JOIN v_masked_learners lr ON lr.id = ca.resolved_learner_id
            LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
            LEFT JOIN crm_links cl ON cl.learner_id = lr.id`,
           [cutoff, filters.standard, crmConfigured],
@@ -478,7 +478,7 @@ export async function getDashboardKpiData(options?: {
                  AND COALESCE(g.verification_status, 'pending') <> 'approved'
              )::int AS under18_pending_guardian
            FROM leads ld
-           JOIN learners lr ON lr.id = ld.learner_id
+           JOIN v_masked_learners lr ON lr.id = ld.learner_id
            LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
            LEFT JOIN crm_links cl ON cl.learner_id = lr.id
            LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id

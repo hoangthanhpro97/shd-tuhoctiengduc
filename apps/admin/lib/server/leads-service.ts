@@ -216,9 +216,10 @@ function normalizeLifecycleTier(raw: string | null | undefined): LifecycleTier {
 interface RawLeadRow {
   id: string;
   learner_id: string;
-  full_name: string;
+  full_name: string | null;
   email: string | null;
-  phone_encrypted: string;
+  phone_masked?: string | null;
+  phone_encrypted?: string | null;
   phone_verified_at?: Date | string | null;
   age_group: string;
   is_under_18: boolean;
@@ -344,7 +345,7 @@ async function queryLiveLeads(
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
   const sharedFrom = `
     FROM leads ld
-    JOIN learners lr ON lr.id = ld.learner_id
+    JOIN v_staff_learners lr ON lr.id = ld.learner_id
     JOIN learning_goals lg ON lg.id = ld.learning_goal_id
     LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
     LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
@@ -364,7 +365,7 @@ async function queryLiveLeads(
          ld.learner_id,
          lr.full_name,
          lr.email,
-         lr.phone_encrypted,
+         lr.phone_masked,
          lr.phone_verified_at,
          lr.age_group,
          lr.is_under_18,
@@ -450,9 +451,12 @@ async function queryLiveLeads(
       learnerId: row.learner_id,
       studentCode,
       source: 'live',
-      fullName: canonicalRole === 'auditor' ? maskName(row.full_name) : row.full_name,
+      fullName:
+        canonicalRole === 'auditor'
+          ? maskName(row.full_name ?? 'Đã ẩn danh')
+          : (row.full_name ?? `Đã ẩn danh · ${studentCode}`),
       email: canonicalRole === 'auditor' || canonicalRole === 'advisor' ? maskEmail(row.email) : row.email,
-      phoneMasked: extractMaskedPhone(row.phone_encrypted),
+      phoneMasked: row.phone_masked ?? extractMaskedPhone(row.phone_encrypted),
       // Never batch-decrypt on GET /api/v1/leads; force explicit single-record reveal-phone with audit.
       phonePlain: null,
       audienceType:
@@ -663,24 +667,26 @@ export async function revealLeadPhoneNumber(
   let fullName = 'Học viên';
 
   const liveRes = await pool.query<{ id: string; full_name: string; phone_encrypted: string }>(
-    `SELECT ld.id, lr.full_name, lr.phone_encrypted
-       FROM leads ld
-       JOIN learners lr ON lr.id = ld.learner_id
-      WHERE ld.id = $1`,
+    `SELECT lead_id AS id, full_name, phone_encrypted
+       FROM get_lead_phone_envelope_for_reveal($1::uuid)`,
     [leadId],
   );
   if (liveRes.rows[0]) {
     fullName = liveRes.rows[0].full_name;
     const rawEncrypted = liveRes.rows[0].phone_encrypted;
-    const decrypted = decryptPhoneEnvelope(rawEncrypted);
-    if (decrypted) {
-      phonePlain = decrypted;
-    } else if (rawEncrypted.startsWith('0')) {
-      phonePlain = rawEncrypted;
-    } else if (parsePhoneEnvelope(rawEncrypted)) {
-      phonePlain = 'Không thể giải mã SĐT (lệch khóa PII)';
+    if (!rawEncrypted) {
+      phonePlain = 'Hồ sơ đã ẩn danh theo quyền riêng tư';
     } else {
-      phonePlain = 'Hồ sơ cũ trước nâng cấp AES-256-GCM';
+      const decrypted = decryptPhoneEnvelope(rawEncrypted);
+      if (decrypted) {
+        phonePlain = decrypted;
+      } else if (rawEncrypted.startsWith('0')) {
+        phonePlain = rawEncrypted;
+      } else if (parsePhoneEnvelope(rawEncrypted)) {
+        phonePlain = 'Không thể giải mã SĐT (lệch khóa PII)';
+      } else {
+        phonePlain = 'Hồ sơ cũ trước nâng cấp AES-256-GCM';
+      }
     }
   } else if (!isProd) {
     const demoRes = await pool.query<{ id: string; full_name: string; phone_plain: string }>(
@@ -751,7 +757,7 @@ export async function getLeadSignalsDetail(
        ld.has_relatives_in_germany,
        ld.latest_attempt_id
      FROM leads ld
-     JOIN learners lr ON lr.id = ld.learner_id
+     JOIN v_staff_learners lr ON lr.id = ld.learner_id
      LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
      WHERE ld.id = $1
      LIMIT 1`,
@@ -1124,7 +1130,7 @@ export async function syncLeadToOneCenterCrm(
        ${CONSENT_ACTION_EXPR} AS latest_career_consent,
        ld.marketing_opt_out_at
      FROM leads ld
-     JOIN learners lr ON lr.id = ld.learner_id
+     JOIN v_staff_learners lr ON lr.id = ld.learner_id
      LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
      WHERE ld.id = $1`,
     [leadId],

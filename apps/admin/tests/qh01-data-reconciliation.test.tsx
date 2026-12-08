@@ -56,7 +56,7 @@ describe('QH-01 Data Accuracy & KPI Reconciliation (M01, M07, M08)', () => {
     Reflect.set(process.env, 'NODE_ENV', 'test');
     process.env.DATABASE_URL = 'postgresql://shd_staff_api:test@127.0.0.1:5432/shd_tuhoctiengduc';
     process.env.ADMIN_SESSION_SECRET = 'qh01-session-secret-minimum-32-chars!!';
-    process.env.SHD_RUNTIME_STAGE = 'staging';
+    process.env.SHD_RUNTIME_STAGE = 'demo';
     process.env.ALLOW_ADMIN_DEMO_LOGIN = 'false';
     process.env.SHD_DEMO_MODE = 'false';
     process.env.PII_ENCRYPTION_KEY = PII_SECRET;
@@ -547,7 +547,7 @@ describe('QH-01 Data Accuracy & KPI Reconciliation (M01, M07, M08)', () => {
     const b2StudentId = '00000000-0000-4000-c000-000000000001';
     const b2Executor = {
       query: vi.fn(async (sql: string) => {
-        if (sql.includes('FROM learners lr') && sql.includes('WHERE lr.id = $1')) {
+        if (sql.includes('FROM v_staff_learners lr') && sql.includes('WHERE lr.id = $1')) {
           return {
             rows: [
               {

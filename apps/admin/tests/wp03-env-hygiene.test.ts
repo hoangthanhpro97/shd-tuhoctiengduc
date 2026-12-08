@@ -89,15 +89,23 @@ describe('@shd/admin WP03 Demo Isolation, Noindex & Security Hygiene (FND-05 / F
     expect(isolatedDemo.ALLOW_ADMIN_DEMO_LOGIN).toBe(true);
     expect(isolatedDemo.demoConfigWarning).toBeNull();
 
-    const legacyDemo = parseAdminEnv({
-      DATABASE_URL: baseDb,
-      NODE_ENV: 'production',
-      ALLOW_ADMIN_DEMO_LOGIN: 'true',
-      ADMIN_SESSION_SECRET: 'demo-staging-secret-1234',
-    });
-    expect(legacyDemo.runtimeStage).toBe('demo');
-    expect(legacyDemo.isDemoMode).toBe(true);
-    expect(legacyDemo.demoConfigWarning).toContain('SHD_RUNTIME_STAGE=demo');
+    // Q07: NODE_ENV=production without explicit SHD_RUNTIME_STAGE=demo MUST fail closed
+    expect(() =>
+      parseAdminEnv({
+        DATABASE_URL: baseDb,
+        NODE_ENV: 'production',
+        ALLOW_ADMIN_DEMO_LOGIN: 'true',
+        ADMIN_SESSION_SECRET: 'real-production-secret-32-characters',
+      }),
+    ).toThrow(/DEMO_MISCONFIGURED_IN_PRODUCTION/u);
+
+    expect(() =>
+      parseAdminEnv({
+        DATABASE_URL: baseDb,
+        NODE_ENV: 'production',
+        VISITOR_TOKEN_PEPPER: 'visitor-pepper-must-not-be-used-for-admin-session',
+      }),
+    ).toThrow(/MISSING_ADMIN_SESSION_SECRET/u);
   });
 
   it('renders demo isolation and misconfiguration banners in AdminShell and DemoLoginClient', () => {
