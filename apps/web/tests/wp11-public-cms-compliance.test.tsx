@@ -8,10 +8,15 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProPage from '../app/(public)/tai-khoan-pro/page';
+import { HomePage } from '../components/HomePage';
 import { SiteFooter } from '../components/SiteFooter';
 import { FloatingSupportBar } from '../components/layout/FloatingSupportBar';
 import { TopAnnouncementBar } from '../components/layout/TopAnnouncementBar';
 import { parsePublicSiteSettingsJson } from '../lib/public-site-settings';
+
+vi.mock('../components/auth/AuthProvider', () => ({
+  useAuth: () => ({ user: null, ready: true, signIn: vi.fn(), signOut: vi.fn() }),
+}));
 
 vi.mock('next/link', () => ({
   default: ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => (
@@ -155,6 +160,18 @@ describe('WP11 Public Web Sync & Proposal §5.1 Non-Commercial Compliance', () =
     );
     expect(floatingHtml).toContain('shd-rail-card shd-rail-bob');
     expect(floatingHtml).not.toContain('shd-consult');
+    expect(floatingHtml).not.toContain('truncate');
+    expect(floatingHtml).toContain('from-emerald-600 to-emerald-700');
+    expect(floatingHtml).toContain('from-[#da2527] to-[#b81e20]');
+    expect(floatingHtml).toContain('from-indigo-600 to-violet-700');
+    expect(floatingHtml).toContain('sm:min-h-[74px]');
+    expect(floatingHtml).toContain('Điểm &amp;');
+    expect(floatingHtml).toContain('Du Học Nghề');
+    expect(floatingHtml).toContain('có Lương');
+    expect(floatingHtml).toContain('Tốt Nghiệp');
+    expect(floatingHtml).toContain('ở Việt Nam');
+    expect(floatingHtml).toContain('Làm việc');
+    expect(floatingHtml).toContain('tại Đức');
     expect(floatingHtml).toContain('https://shdeducation.vn');
 
     const footerHtml = renderToStaticMarkup(
@@ -167,11 +184,20 @@ describe('WP11 Public Web Sync & Proposal §5.1 Non-Commercial Compliance', () =
         }}
       />,
     );
+    expect(footerHtml).toContain('lg:col-span-5');
+    expect(footerHtml).toContain('Học tập &amp; Tài khoản');
+    expect(footerHtml).toContain('Gia hạn miễn phí');
     expect(footerHtml).toContain('https://shdeducation.vn');
     expect(footerHtml).toContain('https://tuhoctiengduc.shdeducation.vn');
     expect(footerHtml).toContain('https://khoahoc.shdeducation.vn');
     expect(footerHtml).toContain('mailto:cskh@shdeducation.vn');
     expect(footerHtml).toContain('028 6276 0276');
+
+    const homeHtml = renderToStaticMarkup(<HomePage />);
+    expect(homeHtml).toContain('Tự học Tiếng Đức <br/>của <span class="text-[#da2527]">SHD</span> có gì');
+    expect(homeHtml).toContain('text-5xl font-black text-[#da2527] lg:text-6xl');
+    expect(homeHtml).toContain('Nền tảng tự học');
+    expect(homeHtml).toContain('Tiếng Đức Online - 4 kỹ năng');
 
     const bannerHtml = renderToStaticMarkup(<TopAnnouncementBar />);
     expect(bannerHtml).toContain('data-testid="announcement-bar"');

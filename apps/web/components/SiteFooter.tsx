@@ -47,7 +47,7 @@ export function SiteFooter({
     <footer className="mt-20 border-t border-slate-800/80 bg-[#0f172a] text-slate-300">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-12">
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-5">
             <Link
               href="/"
               className="inline-flex items-center gap-2.5 text-lg font-black tracking-tight text-white"
@@ -73,6 +73,29 @@ export function SiteFooter({
               </p>
             )}
             {address && <p className="mt-1 text-xs text-slate-400">Địa chỉ: {address}</p>}
+            {visibleEcosystem.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                {visibleEcosystem.map((eco) => {
+                  const safeHref = sanitizeContactHref(eco.href, 'https://shdeducation.vn');
+                  const isExternal = safeHref.startsWith('https://');
+                  return isExternal ? (
+                    <a
+                      key={eco.id}
+                      href={safeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="transition-colors hover:text-white"
+                    >
+                      {eco.label}
+                    </a>
+                  ) : (
+                    <Link key={eco.id} href={safeHref} className="transition-colors hover:text-white">
+                      {eco.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-3">
@@ -131,9 +154,9 @@ export function SiteFooter({
             </ul>
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Hệ sinh thái SHD &amp; Tài khoản
+              Học tập &amp; Tài khoản
             </h3>
             <ul className="mt-4 space-y-2.5 text-xs text-slate-400">
               <li>
@@ -143,36 +166,14 @@ export function SiteFooter({
               </li>
               <li>
                 <Link href="/tai-khoan" className="transition-colors hover:text-white">
-                  Tiến độ &amp; Nhập Code SHD
+                  Tiến độ &amp; Lịch sử
                 </Link>
               </li>
               <li>
                 <Link href="/tai-khoan-pro" className="transition-colors hover:text-white">
-                  Quyền lợi Học viên SHD (Miễn phí)
+                  Gia hạn miễn phí
                 </Link>
               </li>
-              {visibleEcosystem.map((eco) => {
-                const safeHref = sanitizeContactHref(eco.href, 'https://shdeducation.vn');
-                const isExternal = safeHref.startsWith('https://');
-                return (
-                  <li key={eco.id}>
-                    {isExternal ? (
-                      <a
-                        href={safeHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="transition-colors hover:text-white"
-                      >
-                        {eco.label}
-                      </a>
-                    ) : (
-                      <Link href={safeHref} className="transition-colors hover:text-white">
-                        {eco.label}
-                      </Link>
-                    )}
-                  </li>
-                );
-              })}
             </ul>
           </div>
         </div>

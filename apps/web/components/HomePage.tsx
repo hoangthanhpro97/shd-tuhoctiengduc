@@ -126,7 +126,7 @@ function GuestHome({
                 {hero.description}
               </p>
 
-              <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <div className={hero.secondaryCtaLabel.trim() ? 'mt-8 flex flex-wrap justify-center gap-3' : 'mt-8 flex justify-center'}>
                 {hero.primaryCtaAction === 'link' ? (
                   <Link
                     href={heroPrimaryHref}
@@ -176,7 +176,14 @@ function GuestHome({
                   <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
                     <div className="lg:col-span-4">
                       <h2 className="text-3xl font-extrabold leading-[1.2] tracking-tight text-slate-900 sm:text-4xl lg:text-[40px]">
-                        {hero.pillarsSectionTitle}
+                        {hero.pillarsSectionTitle.trim() === 'Tự học Tiếng Đức của SHD có gì?' ? (
+                          <>
+                            Tự học Tiếng Đức <br />của <span className="text-[#da2527]">SHD</span> có gì
+                            <span className="ml-2 inline-block align-baseline text-5xl font-black text-[#da2527] lg:text-6xl">?</span>
+                          </>
+                        ) : (
+                          hero.pillarsSectionTitle
+                        )}
                       </h2>
                       <p className="mt-4 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">
                         {hero.pillarsSectionDescription}

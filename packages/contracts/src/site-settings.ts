@@ -295,22 +295,22 @@ export type FloatingSupportCard = z.infer<typeof FloatingSupportCardSchema>;
 export const DEFAULT_FLOATING_SUPPORT_CARDS: FloatingSupportCard[] = [
   {
     id: 'card-review',
-    titleLine1: 'Điểm & Review',
-    titleLine2: 'học viên SHD',
+    titleLine1: 'Điểm &',
+    titleLine2: 'Review',
     badgeEmoji: '🎯',
-    gradientFrom: '#f8d23a',
-    gradientTo: '#e59a16',
+    gradientFrom: '#059669',
+    gradientTo: '#047857',
     href: '/de-thi',
     openInNewTab: false,
     isActive: true,
   },
   {
     id: 'card-ausbildung',
-    titleLine1: 'Du Học Nghề có Lương',
-    titleLine2: 'CHLB Đức',
+    titleLine1: 'Du Học Nghề',
+    titleLine2: 'có Lương',
     badgeEmoji: '🇩🇪',
-    gradientFrom: '#1f7cf3',
-    gradientTo: '#0c56c7',
+    gradientFrom: '#da2527',
+    gradientTo: '#b81e20',
     href: 'https://shdeducation.vn',
     openInNewTab: true,
     isActive: true,
@@ -320,13 +320,22 @@ export const DEFAULT_FLOATING_SUPPORT_CARDS: FloatingSupportCard[] = [
     titleLine1: 'Tốt Nghiệp ở Việt Nam',
     titleLine2: 'Làm việc tại Đức',
     badgeEmoji: '💼',
-    gradientFrom: '#ff5263',
-    gradientTo: '#da2527',
+    gradientFrom: '#4f46e5',
+    gradientTo: '#6d28d9',
     href: 'https://khoahoc.shdeducation.vn',
     openInNewTab: true,
     isActive: true,
   },
 ];
+
+function splitCustomCardLines(label: string, defaultCard: FloatingSupportCard): { titleLine1: string; titleLine2: string } {
+  const normalized = label.trim().replace(/\s+/gu, ' ');
+  const defaultCombined = [defaultCard.titleLine1, defaultCard.titleLine2].filter(Boolean).join(' ').trim();
+  if (normalized === defaultCombined) {
+    return { titleLine1: defaultCard.titleLine1, titleLine2: defaultCard.titleLine2 };
+  }
+  return { titleLine1: normalized, titleLine2: '' };
+}
 
 export const FloatingSupportValueSchema = z
   .object({
@@ -353,28 +362,31 @@ export const FloatingSupportValueSchema = z
         : [
             {
               ...DEFAULT_FLOATING_SUPPORT_CARDS[0]!,
-              titleLine1: val.primaryLabel,
+              ...splitCustomCardLines(val.primaryLabel, DEFAULT_FLOATING_SUPPORT_CARDS[0]!),
               href: legacyHrefFix(val.primaryHref, '/de-thi'),
             },
             {
               ...DEFAULT_FLOATING_SUPPORT_CARDS[1]!,
-              titleLine1: val.secondaryLabel,
+              ...splitCustomCardLines(val.secondaryLabel, DEFAULT_FLOATING_SUPPORT_CARDS[1]!),
               href: legacyHrefFix(val.secondaryHref, 'https://shdeducation.vn'),
             },
             {
               ...DEFAULT_FLOATING_SUPPORT_CARDS[2]!,
-              titleLine1: val.tertiaryLabel,
+              ...splitCustomCardLines(val.tertiaryLabel, DEFAULT_FLOATING_SUPPORT_CARDS[2]!),
               href: legacyHrefFix(val.tertiaryHref, 'https://khoahoc.shdeducation.vn'),
             },
           ];
 
+    const joinCardLabel = (card: FloatingSupportCard | undefined, fallback: string) =>
+      card ? [card.titleLine1, card.titleLine2].filter(Boolean).join(' ').trim() || fallback : fallback;
+
     return {
       ...val,
-      primaryLabel: cards[0]?.titleLine1 ?? val.primaryLabel,
+      primaryLabel: joinCardLabel(cards[0], val.primaryLabel),
       primaryHref: cards[0]?.href ?? val.primaryHref,
-      secondaryLabel: cards[1]?.titleLine1 ?? val.secondaryLabel,
+      secondaryLabel: joinCardLabel(cards[1], val.secondaryLabel),
       secondaryHref: cards[1]?.href ?? val.secondaryHref,
-      tertiaryLabel: cards[2]?.titleLine1 ?? val.tertiaryLabel,
+      tertiaryLabel: joinCardLabel(cards[2], val.tertiaryLabel),
       tertiaryHref: cards[2]?.href ?? val.tertiaryHref,
       cards,
     };

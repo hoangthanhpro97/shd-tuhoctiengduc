@@ -103,10 +103,72 @@ function MessengerIcon() {
   );
 }
 
-function renderPeekForCard(cardId: string, idx: number): ReactNode {
-  if (cardId.includes('ausbildung') || idx === 1) return <VocationalCareerPeek />;
-  if (cardId.includes('18b') || idx === 2) return <RecognitionDiplomaPeek />;
-  return <ReviewScorePeek />;
+type RailPreset = {
+  defaultFullLabel: string;
+  defaultLines: string[];
+  defaultColors: [string, string];
+  defaultHref: string;
+  bobDelay: string;
+  frontClass: string;
+  rimClass: string;
+  boxClass: string;
+  textClass: string;
+  renderPeek: () => ReactNode;
+};
+
+const RAIL_PRESETS: RailPreset[] = [
+  {
+    defaultFullLabel: 'Điểm & Review',
+    defaultLines: ['Điểm &', 'Review'],
+    defaultColors: ['#059669', '#047857'],
+    defaultHref: '/de-thi',
+    bobDelay: '0s',
+    frontClass: 'bg-gradient-to-br from-emerald-600 to-emerald-700',
+    rimClass: 'border-emerald-500/45',
+    boxClass: 'min-h-[40px] w-[74px] sm:min-h-[56px] sm:w-[98px]',
+    textClass: 'text-[12.5px] sm:text-[15px]',
+    renderPeek: () => <ReviewScorePeek />,
+  },
+  {
+    defaultFullLabel: 'Du Học Nghề có Lương',
+    defaultLines: ['Du Học Nghề', 'có Lương'],
+    defaultColors: ['#da2527', '#b81e20'],
+    defaultHref: 'https://shdeducation.vn',
+    bobDelay: '-1.8s',
+    frontClass: 'bg-gradient-to-br from-[#da2527] to-[#b81e20]',
+    rimClass: 'border-[#da2527]/45',
+    boxClass: 'min-h-[38px] w-[74px] sm:min-h-[54px] sm:w-[98px]',
+    textClass: 'text-[8.8px] sm:text-[11px]',
+    renderPeek: () => <VocationalCareerPeek />,
+  },
+  {
+    defaultFullLabel: 'Tốt Nghiệp ở Việt Nam Làm việc tại Đức',
+    defaultLines: ['Tốt Nghiệp', 'ở Việt Nam', 'Làm việc', 'tại Đức'],
+    defaultColors: ['#4f46e5', '#6d28d9'],
+    defaultHref: 'https://khoahoc.shdeducation.vn',
+    bobDelay: '-3.5s',
+    frontClass: 'bg-gradient-to-br from-indigo-600 to-violet-700',
+    rimClass: 'border-indigo-500/45',
+    boxClass: 'min-h-[54px] w-[74px] sm:min-h-[74px] sm:w-[98px]',
+    textClass: 'text-[9.5px] sm:text-[12px]',
+    renderPeek: () => <RecognitionDiplomaPeek />,
+  },
+];
+
+function resolveRailPreset(cardId: string, idx: number): RailPreset {
+  if (cardId === 'card-ausbildung' || cardId.includes('ausbildung')) return RAIL_PRESETS[1]!;
+  if (cardId === 'card-18b' || cardId.includes('18b')) return RAIL_PRESETS[2]!;
+  if (cardId === 'card-review' || cardId.includes('review')) return RAIL_PRESETS[0]!;
+  return RAIL_PRESETS[idx % RAIL_PRESETS.length]!;
+}
+
+function resolveCardLines(card: FloatingSupportCard, preset: RailPreset): { lines: string[]; isDefaultExact: boolean } {
+  const joined = [card.titleLine1, card.titleLine2].filter(Boolean).join(' ').replace(/\s+/gu, ' ').trim();
+  if (joined === preset.defaultFullLabel) {
+    return { lines: preset.defaultLines, isDefaultExact: true };
+  }
+  const explicitLines = [card.titleLine1.trim(), card.titleLine2.trim()].filter(Boolean);
+  return { lines: explicitLines.length > 0 ? explicitLines : preset.defaultLines, isDefaultExact: false };
 }
 
 function RailCardLink({
@@ -122,7 +184,7 @@ function RailCardLink({
   className: string;
   style: React.CSSProperties;
 }) {
-  const label = `${card.titleLine1}${card.titleLine2 ? ` ${card.titleLine2}` : ''}`;
+  const label = [card.titleLine1, card.titleLine2].filter(Boolean).join(' ').trim();
   if (href.startsWith('https://')) {
     return (
       <a
@@ -181,41 +243,56 @@ export function FloatingSupportBar({
       {config.showModules && activeCards.length > 0 && (
         <div className="fixed bottom-[152px] right-0 z-40 flex flex-col items-end gap-1.5 sm:bottom-auto sm:top-[29%] sm:gap-3">
           {activeCards.map((card, index) => {
-            const safeHref = sanitizePublicHref(card.href, '/de-thi');
-            const bobDelay = index === 0 ? '0s' : index === 1 ? '-1.8s' : '-3.5s';
+            const preset = resolveRailPreset(card.id, index);
+            const safeHref = sanitizePublicHref(card.href, preset.defaultHref);
+            const { lines, isDefaultExact } = resolveCardLines(card, preset);
+            const isDefaultPalette =
+              card.gradientFrom.toLowerCase() === preset.defaultColors[0] &&
+              card.gradientTo.toLowerCase() === preset.defaultColors[1];
+
             return (
               <RailCardLink
                 key={card.id}
                 card={card}
                 href={safeHref}
                 className="shd-rail-card shd-rail-bob group relative block pt-2 focus:outline-none sm:pt-5"
-                style={{ animationDelay: bobDelay }}
+                style={{ animationDelay: preset.bobDelay }}
               >
+                {/* Fanned mini preview cards peeking behind the main front block */}
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-x-1 top-0 z-0 flex h-[26px] items-end justify-center -space-x-1 sm:h-[42px]"
                 >
-                  {renderPeekForCard(card.id, index)}
+                  {preset.renderPeek()}
                 </div>
 
+                {/* Colored outer rim + crisp white tray creating stacked card depth */}
                 <div className="relative z-10">
                   <div
                     aria-hidden="true"
-                    className="shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border border-slate-200/70 bg-white/75 sm:rounded-l-[15px]"
+                    className={`shd-rail-rim pointer-events-none absolute inset-0 rounded-l-[10px] rounded-r-none border bg-white/75 sm:rounded-l-[15px] ${
+                      isDefaultPalette ? preset.rimClass : 'border-slate-300/60'
+                    }`}
                   />
                   <div className="shd-rail-tray relative rounded-l-[9px] bg-white p-[2.5px] pr-0.5 shadow-[0_8px_18px_-6px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80 sm:rounded-l-[14px] sm:p-[4px] sm:pr-0.5">
                     <span
-                      className="flex min-h-[40px] w-[74px] flex-col items-center justify-center rounded-l-[7px] rounded-r px-1.5 py-1 text-center text-[10px] font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:min-h-[56px] sm:w-[98px] sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 sm:text-[12px]"
-                      style={{
-                        background: `linear-gradient(135deg, ${card.gradientFrom}, ${card.gradientTo})`,
-                      }}
+                      className={`flex flex-col items-center justify-center rounded-l-[7px] rounded-r px-1 py-1 text-center font-extrabold leading-[1.18] tracking-[-0.01em] text-white shadow-inner sm:rounded-l-[10px] sm:rounded-r-md sm:px-1.5 sm:py-1.5 ${preset.boxClass} ${
+                        isDefaultPalette ? preset.frontClass : ''
+                      } ${preset.textClass}`}
+                      style={
+                        isDefaultPalette
+                          ? undefined
+                          : { background: `linear-gradient(135deg, ${card.gradientFrom}, ${card.gradientTo})` }
+                      }
                     >
-                      <span className="truncate max-w-full">{card.titleLine1}</span>
-                      {card.titleLine2 && (
-                        <span className="mt-0.5 truncate max-w-full text-[9px] font-bold opacity-95 sm:text-[10.5px]">
-                          {card.titleLine2}
+                      {lines.map((line) => (
+                        <span
+                          key={line}
+                          className={isDefaultExact ? 'whitespace-nowrap' : 'whitespace-normal break-words'}
+                        >
+                          {line}
                         </span>
-                      )}
+                      ))}
                     </span>
                   </div>
                 </div>
