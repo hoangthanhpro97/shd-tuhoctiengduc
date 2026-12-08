@@ -325,6 +325,10 @@ describe('@shd/admin WP08 M05 Learning Lessons CMS & CEFR Roadmap', () => {
   });
 
   it('imports static Web fixtures (11 Diktat packages = 172 sentences, 8 Schreiben, 9 Sprechen, 4 Skill)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const { validateLessonPayloadByType } = await import('@shd/contracts');
     const { collectStaticLessonSeedRecords } = await import('../lib/server/static-learning-importer');
     const seeds = await collectStaticLessonSeedRecords();
 
@@ -339,6 +343,125 @@ describe('@shd/admin WP08 M05 Learning Lessons CMS & CEFR Roadmap', () => {
       0,
     );
     expect(totalDiktatItems).toBe(172);
+
+    for (const seed of seeds) {
+      expect(() => validateLessonPayloadByType(seed.lessonType, seed.payload)).not.toThrow();
+    }
+
+    // Verify bundled JSON matches apps/web/data/diktat-imported.ts source of truth
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const webSource = readFileSync(
+      path.resolve(testDir, '../../web/data/diktat-imported.ts'),
+      'utf8',
+    );
+    const startMarker = 'export const importedDiktatPackages: DiktatExercisePackage[] = ';
+    const startIdx = webSource.indexOf(startMarker);
+    const arrStart = webSource.indexOf('[', startIdx + startMarker.length);
+    const semiIdx = webSource.lastIndexOf(';', webSource.indexOf('const legacySlugAliasMap', arrStart));
+    const webPackages = JSON.parse(webSource.slice(arrStart, semiIdx)) as Array<{
+      slug: string;
+      items: unknown[];
+    }>;
+    expect(byType('diktat').map((d) => d.slug)).toEqual(webPackages.map((w) => w.slug));
+  });
+
+  it('executes single-transaction bulk import-static cleanly, enforces idempotency, and maps Postgres errors safely', async () => {
+    const { POST: importStaticPost } = await import('../app/api/v1/lessons/import-static/route');
+
+    // RBAC: auditor read-only -> 403
+    const forbiddenRes = await importStaticPost(
+      makeReq('http://localhost:3001/api/v1/lessons/import-static', 'POST', 'auditor', {}),
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // Run 1: atomic transaction inserts all 32 seeds in 1 bulk query + 1 audit log
+    const client1Queries: string[] = [];
+    const client1Release = vi.fn();
+    const client1 = {
+      query: vi.fn(async (sql: string) => {
+        client1Queries.push(sql);
+        if (sql.includes('INSERT INTO learning_lessons')) {
+          return {
+            rows: Array.from({ length: 32 }, (_, idx) => ({ id: `seed-${idx + 1}` })),
+          };
+        }
+        return { rows: [] };
+      }),
+      release: client1Release,
+    };
+    mockConnect.mockResolvedValueOnce(client1);
+
+    const okRes = await importStaticPost(
+      makeReq('http://localhost:3001/api/v1/lessons/import-static', 'POST', 'teacher', {
+        initialStatus: 'published',
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({
+      importedCount: 32,
+      skippedCount: 0,
+      totalSeeds: 32,
+    });
+    expect(client1Queries[0]).toBe('BEGIN');
+    expect(client1Queries[1]).toContain('jsonb_array_elements($1::jsonb)');
+    expect(client1Queries[1]).toContain('$2::varchar');
+    expect(client1Queries[1]).not.toContain('CASE WHEN $7 =');
+    expect(client1Queries[2]).toBe('COMMIT');
+    expect(client1Release).toHaveBeenCalledTimes(1);
+    expect(mockRecordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'CREATE_LESSON',
+        targetId: 'static-import',
+        metadata: expect.objectContaining({ importedCount: 32, skippedCount: 0, totalSeeds: 32 }),
+      }),
+      client1,
+    );
+
+    // Run 2: idempotent repeat skips all 32 without redundant audit spam
+    mockRecordAudit.mockClear();
+    const client2Release = vi.fn();
+    mockConnect.mockResolvedValueOnce({
+      query: vi.fn(async () => ({ rows: [] })),
+      release: client2Release,
+    });
+    const repeatRes = await importStaticPost(
+      makeReq('http://localhost:3001/api/v1/lessons/import-static', 'POST', 'teacher', {}),
+    );
+    expect(repeatRes.status).toBe(200);
+    expect(await repeatRes.json()).toEqual({
+      importedCount: 0,
+      skippedCount: 32,
+      totalSeeds: 32,
+    });
+    expect(client2Release).toHaveBeenCalledTimes(1);
+    expect(mockRecordAudit).not.toHaveBeenCalled();
+
+    // Error handling: Postgres FK failure rolls back cleanly without leaking secrets
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client3Queries: string[] = [];
+    const client3Release = vi.fn();
+    mockConnect.mockResolvedValueOnce({
+      query: vi.fn(async (sql: string) => {
+        client3Queries.push(sql);
+        if (sql.includes('INSERT INTO learning_lessons')) {
+          const fkErr = new Error('insert or update on table "learning_lessons" violates fk');
+          (fkErr as unknown as { code: string }).code = '23503';
+          throw fkErr;
+        }
+        return { rows: [] };
+      }),
+      release: client3Release,
+    });
+    const errRes = await importStaticPost(
+      makeReq('http://localhost:3001/api/v1/lessons/import-static', 'POST', 'teacher', {}),
+    );
+    consoleSpy.mockRestore();
+    expect(errRes.status).toBe(400);
+    const errBody = (await errRes.json()) as { error: string; detail: string };
+    expect(errBody.error).toBe('DB_FOREIGN_KEY_ERROR');
+    expect(errBody.detail).not.toContain('postgres://');
+    expect(client3Queries).toContain('ROLLBACK');
+    expect(client3Release).toHaveBeenCalledTimes(1);
   });
 
   it('renders LessonsClient UI cleanly with M05.01-M05.05 tabs', () => {

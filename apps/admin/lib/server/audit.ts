@@ -52,15 +52,22 @@ export interface AdminAuditRecord {
   createdAt: string;
 }
 
-export async function recordAdminAuditLog(input: {
-  actorEmail: string;
-  actorRole: string;
-  action: AdminAuditAction;
-  targetType: string;
-  targetId: string;
-  metadata?: Record<string, unknown>;
-}): Promise<AdminAuditRecord> {
-  const res = await getAdminPool().query<{
+export interface AuditQueryExecutor {
+  query: ReturnType<typeof getAdminPool>['query'];
+}
+
+export async function recordAdminAuditLog(
+  input: {
+    actorEmail: string;
+    actorRole: string;
+    action: AdminAuditAction;
+    targetType: string;
+    targetId: string;
+    metadata?: Record<string, unknown>;
+  },
+  executor: AuditQueryExecutor = getAdminPool(),
+): Promise<AdminAuditRecord> {
+  const res = await executor.query<{
     id: string;
     actor_email: string;
     actor_role: string;

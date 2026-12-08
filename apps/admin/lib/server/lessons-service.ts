@@ -547,64 +547,183 @@ export async function reorderLearningLessons(
   return { updatedCount: parsed.data.items.length };
 }
 
+function mapLessonImportDbError(err: unknown): LessonServiceError {
+  if (err instanceof LessonServiceError) {
+    return err;
+  }
+  const pgErr = err as { code?: string; constraint?: string; message?: string };
+  const code = pgErr?.code ?? '';
+  const sanitizedMessage = pgErr?.message ? pgErr.message.slice(0, 200) : 'unknown_error';
+  console.error('[lessons-service:importStaticFixturesToLessons]', {
+    code: code || null,
+    constraint: pgErr?.constraint ?? null,
+    message: sanitizedMessage,
+  });
+
+  if (code === '23503') {
+    return new LessonServiceError(
+      400,
+      'DB_FOREIGN_KEY_ERROR',
+      'Trình độ CEFR trong học liệu mẫu chưa được khởi tạo trong bảng levels.',
+    );
+  }
+  if (code === '23514') {
+    return new LessonServiceError(
+      400,
+      'DB_CHECK_VIOLATION',
+      `Học liệu mẫu vi phạm ràng buộc dữ liệu (${pgErr.constraint ?? 'check_constraint'}).`,
+    );
+  }
+  if (code === '42P01') {
+    return new LessonServiceError(
+      500,
+      'DB_SCHEMA_MISSING',
+      'Bảng learning_lessons hoặc levels chưa tồn tại trên DB. Vui lòng kiểm tra migration 0039.',
+    );
+  }
+  if (code === '42501') {
+    return new LessonServiceError(
+      500,
+      'DB_PERMISSION_DENIED',
+      'Tài khoản DB không đủ quyền ghi vào bảng learning_lessons hoặc admin_audit_logs.',
+    );
+  }
+  if (code === '42P08' || code === '22P02') {
+    return new LessonServiceError(
+      500,
+      'DB_QUERY_TYPE_ERROR',
+      'Lỗi kiểu dữ liệu SQL khi nạp học liệu mẫu vào PostgreSQL.',
+    );
+  }
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    code === '57P01' ||
+    code.startsWith('08')
+  ) {
+    return new LessonServiceError(
+      503,
+      'DB_CONNECTION_ERROR',
+      'Không thể kết nối tới cơ sở dữ liệu PostgreSQL khi nạp học liệu mẫu.',
+    );
+  }
+  return new LessonServiceError(
+    500,
+    'LESSON_IMPORT_FAILED',
+    'Không thể nạp học liệu mẫu vào cơ sở dữ liệu.',
+  );
+}
+
 export async function importStaticFixturesToLessons(
   actor: AdminUser,
   initialStatus: 'draft' | 'published' = 'published',
 ): Promise<{ importedCount: number; skippedCount: number; totalSeeds: number }> {
   const seeds = await collectStaticLessonSeedRecords();
-  let importedCount = 0;
-  let skippedCount = 0;
+  if (seeds.length === 0) {
+    throw new LessonServiceError(
+      500,
+      'EMPTY_STATIC_SEEDS',
+      'Không tìm thấy bộ học liệu mẫu hợp lệ trong gói ứng dụng.',
+    );
+  }
 
-  const pool = getAdminPool();
-  for (const seed of seeds) {
-    const validatedPayload = validateLessonPayloadByType(seed.lessonType, seed.payload);
-    const res = await pool.query<{ id: string }>(
+  const serializedSeeds = seeds.map((seed) => {
+    try {
+      const validatedPayload = validateLessonPayloadByType(seed.lessonType, seed.payload);
+      return {
+        slug: seed.slug,
+        lessonType: seed.lessonType,
+        levelCode: seed.levelCode,
+        examStandardCode: seed.examStandardCode ?? '',
+        title: seed.title,
+        summary: seed.summary ?? '',
+        displayOrder: seed.displayOrder,
+        payload: validatedPayload,
+      };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Payload học liệu mẫu không hợp lệ.';
+      throw new LessonServiceError(
+        400,
+        'VALIDATION_FAILED',
+        `Học liệu mẫu "${seed.slug}" chưa hợp lệ: ${detail}`,
+      );
+    }
+  });
+
+  const client = await getAdminPool().connect();
+  let inTransaction = false;
+  try {
+    await client.query('BEGIN');
+    inTransaction = true;
+
+    const inserted = await client.query<{ id: string }>(
       `INSERT INTO learning_lessons (
-         slug, lesson_type, level_code, exam_standard_code, title, summary,
-         status, display_order, payload, created_by, updated_by, published_at
-       ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $10,
-         CASE WHEN $7 = 'published' THEN now() ELSE NULL END
+         slug,
+         lesson_type,
+         level_code,
+         exam_standard_code,
+         title,
+         summary,
+         status,
+         display_order,
+         payload,
+         created_by,
+         updated_by,
+         published_at
        )
+       SELECT
+         (item->>'slug')::varchar,
+         (item->>'lessonType')::varchar,
+         (item->>'levelCode')::varchar,
+         NULLIF(item->>'examStandardCode', '')::varchar,
+         item->>'title',
+         COALESCE(item->>'summary', ''),
+         $2::varchar,
+         (item->>'displayOrder')::integer,
+         item->'payload',
+         $3::varchar,
+         $3::varchar,
+         CASE WHEN $2::varchar = 'published' THEN now() ELSE NULL END
+       FROM jsonb_array_elements($1::jsonb) AS item
        ON CONFLICT (slug) DO NOTHING
        RETURNING id`,
-      [
-        seed.slug,
-        seed.lessonType,
-        seed.levelCode,
-        seed.examStandardCode,
-        seed.title,
-        seed.summary,
-        initialStatus,
-        seed.displayOrder,
-        JSON.stringify(validatedPayload),
-        actor.email,
-      ],
+      [JSON.stringify(serializedSeeds), initialStatus, actor.email],
     );
-    if (res.rows[0]) {
-      importedCount += 1;
-    } else {
-      skippedCount += 1;
+
+    const importedCount = inserted.rows.length;
+    const skippedCount = serializedSeeds.length - importedCount;
+
+    if (importedCount > 0) {
+      await recordAdminAuditLog(
+        {
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'CREATE_LESSON',
+          targetType: 'learning_lessons',
+          targetId: 'static-import',
+          metadata: {
+            importedCount,
+            skippedCount,
+            totalSeeds: serializedSeeds.length,
+            initialStatus,
+          },
+        },
+        client,
+      );
     }
-  }
 
-  if (importedCount > 0) {
-    await recordAdminAuditLog({
-      actorEmail: actor.email,
-      actorRole: actor.role,
-      action: 'CREATE_LESSON',
-      targetType: 'learning_lessons',
-      targetId: 'static-import',
-      metadata: {
-        importedCount,
-        skippedCount,
-        totalSeeds: seeds.length,
-        initialStatus,
-      },
-    });
+    await client.query('COMMIT');
+    inTransaction = false;
+    return { importedCount, skippedCount, totalSeeds: serializedSeeds.length };
+  } catch (err) {
+    if (inTransaction) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    throw mapLessonImportDbError(err);
+  } finally {
+    client.release();
   }
-
-  return { importedCount, skippedCount, totalSeeds: seeds.length };
 }
 
 export async function listLessonAuditLogs(limit = 30): Promise<AdminAuditRecord[]> {

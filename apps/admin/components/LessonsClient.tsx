@@ -544,10 +544,12 @@ export function LessonsClient({
         importedCount?: number;
         skippedCount?: number;
         totalSeeds?: number;
+        error?: string;
         detail?: string;
       };
       if (!res.ok) {
-        setErrorMsg(data.detail ?? 'Không thể nạp học liệu tĩnh.');
+        const prefix = data.error ? `[${data.error}] ` : '';
+        setErrorMsg(`${prefix}${data.detail ?? 'Không thể nạp học liệu tĩnh.'}`);
         return;
       }
       setNotice(

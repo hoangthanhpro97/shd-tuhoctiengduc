@@ -1,10 +1,9 @@
 import 'server-only';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type {
   LearningLessonLevelCode,
   LearningLessonType,
 } from '@shd/contracts';
+import staticDiktatPackages from './static-diktat-packages.json';
 
 export interface StaticLessonSeedRecord {
   slug: string;
@@ -17,66 +16,34 @@ export interface StaticLessonSeedRecord {
   payload: Record<string, unknown>;
 }
 
-const diktatFileCandidates = [
-  path.resolve(process.cwd(), 'apps/web/data/diktat-imported.ts'),
-  path.resolve(process.cwd(), '../../apps/web/data/diktat-imported.ts'),
-  path.resolve(process.cwd(), '../web/data/diktat-imported.ts'),
-];
+interface StaticDiktatPackageEntry {
+  slug: string;
+  title: string;
+  subtitle?: string;
+  level?: string;
+  items: Array<Record<string, unknown>>;
+}
 
-async function readDiktatPackagesFromSource(): Promise<StaticLessonSeedRecord[]> {
-  let rawContent: string | null = null;
-  for (const candidate of diktatFileCandidates) {
-    try {
-      rawContent = await readFile(candidate, 'utf8');
-      break;
-    } catch {
-      // Try next workspace path
-    }
-  }
-  if (!rawContent) {
-    return [];
-  }
-
-  const startMarker = 'export const importedDiktatPackages: DiktatExercisePackage[] = ';
-  const startIdx = rawContent.indexOf(startMarker);
-  if (startIdx === -1) return [];
-  const arrayStart = rawContent.indexOf('[', startIdx + startMarker.length);
-  const aliasMarker = '\nconst legacySlugAliasMap';
-  const aliasIdx = rawContent.indexOf(aliasMarker, arrayStart);
-  if (arrayStart === -1 || aliasIdx === -1) return [];
-  const semicolonIdx = rawContent.lastIndexOf(';', aliasIdx);
-  if (semicolonIdx === -1) return [];
-
-  try {
-    const parsed = JSON.parse(rawContent.slice(arrayStart, semicolonIdx)) as Array<{
-      slug: string;
-      title: string;
-      subtitle: string;
-      level: 'B1';
-      items: Array<Record<string, unknown>>;
-    }>;
-
-    return parsed.map((pkg, idx) => ({
-      slug: pkg.slug,
-      lessonType: 'diktat' as const,
-      levelCode: 'B1' as const,
-      examStandardCode: 'shd',
-      title: pkg.title,
-      summary: pkg.subtitle ?? '',
-      displayOrder: 100 + idx,
-      payload: {
-        subtitle: pkg.subtitle ?? '',
-        mode: 'diktat',
-        items: pkg.items.map((item) => ({
-          ...item,
-          startSec: null,
-          endSec: null,
-        })),
-      },
-    }));
-  } catch {
-    return [];
-  }
+function loadBundledDiktatPackages(): StaticLessonSeedRecord[] {
+  const packages = staticDiktatPackages as StaticDiktatPackageEntry[];
+  return packages.map((pkg, idx) => ({
+    slug: pkg.slug,
+    lessonType: 'diktat' as const,
+    levelCode: 'B1' as const,
+    examStandardCode: 'shd',
+    title: pkg.title,
+    summary: pkg.subtitle ?? '',
+    displayOrder: 100 + idx,
+    payload: {
+      subtitle: pkg.subtitle ?? '',
+      mode: 'diktat',
+      items: pkg.items.map((item) => ({
+        ...item,
+        startSec: null,
+        endSec: null,
+      })),
+    },
+  }));
 }
 
 const STATIC_SKILL_LESSONS: StaticLessonSeedRecord[] = [
@@ -757,7 +724,7 @@ const STATIC_SPRECHEN_SEEDS: StaticLessonSeedRecord[] = [
 ];
 
 export async function collectStaticLessonSeedRecords(): Promise<StaticLessonSeedRecord[]> {
-  const diktatSeeds = await readDiktatPackagesFromSource();
+  const diktatSeeds = loadBundledDiktatPackages();
   return [
     ...STATIC_SKILL_LESSONS,
     ...STATIC_SCHREIBEN_SEEDS,
