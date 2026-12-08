@@ -91,7 +91,8 @@ export function scoreAttempt(input: ScoreAttemptInput): ScoreAttemptOutput {
     : percentage >= input.passingPercentage - 15
       ? 'near_pass'
       : 'not_pass';
-  const cefrEstimateCode = isPassed ? input.levelCode : benchmarkStatusCode === 'near_pass' ? 'A2' : 'A1';
+  // Never infer a lower CEFR level (A1/A2) when failing or near-passing a B1/B2 target exam.
+  const cefrEstimateCode = isPassed ? input.levelCode : 'unassessed';
 
   const resultSectionScores = sectionScores.map(({ sectionId, score, maxScore, percentage: sectionPercentage }) => ({
     sectionId,

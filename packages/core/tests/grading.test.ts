@@ -385,5 +385,36 @@ describe('evaluateAttemptUseCase - ÖSD B2 formats & decimal scoring', () => {
     expect(failResult.totalScore).toBe(31.75);
     expect(failResult.percentage).toBe(79.38);
     expect(failResult.isPassed).toBe(false);
+    expect(failResult.cefrEstimateCode).toBe('unassessed');
+    expect(failResult.cefrEstimateCode).not.toBe('A1');
+    expect(failResult.cefrEstimateCode).not.toBe('A2');
+  });
+
+  it('never labels failing (30%) or near-passing (55%) B2 attempts as CEFR A1 or A2', async () => {
+    // 14/40 = 35% -> not_pass
+    const lowAnswers: Record<string, string> = {};
+    for (let i = 1; i <= 10; i++) lowAnswers[`b2-mc-${i}`] = 'A'; // 10
+    lowAnswers['b2-ht-1'] = '18.45'; // +2 = 12
+    lowAnswers['b2-ht-2'] = '18.45'; // +2 = 14 (35%)
+
+    const notPassResult = await evaluateAttemptUseCase({
+      payload: { ...answers(lowAnswers), attemptId: 'attempt-b2-1' },
+      repository: repository(createOsdB2Snapshot()).implementation,
+    });
+    expect(notPassResult.benchmarkStatusCode).toBe('not_pass');
+    expect(notPassResult.cefrEstimateCode).toBe('unassessed');
+
+    // 22/40 = 55% -> near_pass
+    const nearAnswers = { ...lowAnswers };
+    for (let i = 3; i <= 6; i++) {
+      nearAnswers[`b2-ht-${i}`] = i === 6 ? '15,50 €' : '18.45'; // +8 = 22 (55%)
+    }
+    const nearPassResult = await evaluateAttemptUseCase({
+      payload: { ...answers(nearAnswers), attemptId: 'attempt-b2-1' },
+      repository: repository(createOsdB2Snapshot()).implementation,
+    });
+    expect(nearPassResult.percentage).toBe(55);
+    expect(nearPassResult.benchmarkStatusCode).toBe('near_pass');
+    expect(nearPassResult.cefrEstimateCode).toBe('unassessed');
   });
 });

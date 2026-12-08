@@ -1,8 +1,11 @@
 import 'server-only';
 import {
   LIFECYCLE_GROUP_LABELS,
+  OFFICIAL_CEFR_PENDING_LABEL,
+  resolveExamOutcomeDisplay,
   RevokeLeadConsentSchema,
   UpdateLeadLifecycleSchema,
+  type ExamBenchmarkStatusCode,
   type LifecycleGroup,
   type LifecycleTier,
 } from '@shd/contracts';
@@ -11,10 +14,22 @@ import { getRoleCapabilities, normalizeAdminRole, type AdminUser } from '../role
 import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
 import { getAdminEnv } from './env';
+import {
+  buildActiveCareerConsentSql,
+  buildConfirmedRealCrmDeliverySql,
+  buildCrmEligibleSql,
+  buildLatestConsentSubquery,
+  buildLatestOutboxStatusSubquery,
+  evaluateLeadCrmAndCompliance,
+  isRealOneCenterCrmConfigured,
+  type AdminQueryExecutor,
+  type CrmBlockReason,
+  type LeadConsentStatus,
+  type LeadCrmStatus,
+  type LeadGuardianStatus,
+} from './lead-reconciliation';
 
-export type LeadGuardianStatus = 'not_required' | 'pending' | 'approved' | 'rejected' | 'expired';
-export type LeadConsentStatus = 'granted' | 'revoked' | 'not_granted';
-export type LeadCrmStatus = 'pending' | 'queued' | 'not_configured' | 'synced' | 'blocked';
+export type { LeadConsentStatus, LeadCrmStatus, LeadGuardianStatus, CrmBlockReason };
 
 export interface AdminLeadItem {
   id: string;
@@ -27,8 +42,13 @@ export interface AdminLeadItem {
   phonePlain: string | null;
   audienceType: 'student_under18' | 'university' | 'worker' | 'parent';
   guardianStatus: LeadGuardianStatus;
+  educationConsentStatus: LeadConsentStatus;
   marketingConsentStatus: LeadConsentStatus;
   marketingOptOutAt: string | null;
+  crmEligible: boolean;
+  crmBlockReason: CrmBlockReason;
+  crmConfirmed: boolean;
+  crmConfigured: boolean;
   lifecycleGroup: LifecycleGroup;
   lifecycleGroupLabel: string;
   lifecycleTier: LifecycleTier;
@@ -96,8 +116,13 @@ export interface LeadSignalsDetailResult {
     attemptId: string;
     examTitle: string;
     examSlug: string;
+    examLevelCode: string | null;
     versionNumber: number;
     cefrEstimateCode: string | null;
+    benchmarkStatusCode: ExamBenchmarkStatusCode | null;
+    examOutcomeLabel: string;
+    officialCefrStatus: string;
+    weakSkills: string[];
     totalScore: number | null;
     maxPossibleScore: number | null;
     percentage: number | null;
@@ -188,38 +213,17 @@ function normalizeLifecycleTier(raw: string | null | undefined): LifecycleTier {
   return 'warm';
 }
 
-function computeCrmStatus(input: {
-  crmStudentId: string | null;
-  crmSyncedAt: Date | string | null;
-  hasPendingOutbox: boolean;
-  isUnder18: boolean;
-  guardianStatus: LeadGuardianStatus;
-  consentStatus: LeadConsentStatus;
-}): LeadCrmStatus {
-  if (input.isUnder18 && input.guardianStatus !== 'approved') {
-    return 'blocked';
-  }
-  if (input.consentStatus !== 'granted') {
-    return 'blocked';
-  }
-  if (input.crmSyncedAt && input.crmStudentId && !input.crmStudentId.startsWith('OC-DEMO-')) {
-    return 'synced';
-  }
-  if (input.hasPendingOutbox) {
-    return 'queued';
-  }
-  return 'not_configured';
-}
-
 interface RawLeadRow {
   id: string;
   learner_id: string;
   full_name: string;
   email: string | null;
   phone_encrypted: string;
+  phone_verified_at?: Date | string | null;
   age_group: string;
   is_under_18: boolean;
   guardian_status: string | null;
+  latest_education_consent_action?: string | null;
   latest_career_consent_action: string | null;
   marketing_opt_out_at: Date | string | null;
   goal_code: string;
@@ -235,26 +239,27 @@ interface RawLeadRow {
   hoeren_score: string | number | null;
   one_center_student_id: string | null;
   crm_synced_at: Date | string | null;
-  has_pending_outbox: boolean | null;
+  has_pending_outbox?: boolean | null;
+  latest_outbox_status?: string | null;
+  has_delivered_outbox?: boolean | null;
   tier_updated_at: Date | string | null;
   created_at: Date | string;
 }
 
-const CONSENT_ACTION_EXPR = `(
-  SELECT mc.action
-  FROM v_masked_consents mc
-  JOIN consent_texts ct ON ct.id = mc.consent_text_id
-  JOIN consent_purposes cp ON cp.id = ct.purpose_id
-  WHERE mc.learner_id = lr.id AND cp.code = 'shd_career'
-  ORDER BY mc.recorded_at DESC, mc.id DESC
-  LIMIT 1
-)`;
+const EDUCATION_CONSENT_ACTION_EXPR = buildLatestConsentSubquery('lr.id', 'shd_education');
+const CONSENT_ACTION_EXPR = buildLatestConsentSubquery('lr.id', 'shd_career');
+const ACTIVE_CAREER_CONSENT_SQL = buildActiveCareerConsentSql('ld', 'lr');
+const CRM_ELIGIBLE_SQL = buildCrmEligibleSql('ld', 'lr', 'g');
+const LATEST_OUTBOX_STATUS_SQL = buildLatestOutboxStatusSubquery('ld', 'lr');
+const CONFIRMED_REAL_CRM_SQL = buildConfirmedRealCrmDeliverySql('ld', 'lr', 'cl');
 
 async function queryLiveLeads(
   actor: AdminUser,
   options: ListLeadsQueryOptions,
+  executor: AdminQueryExecutor = getAdminPool(),
 ): Promise<{ items: AdminLeadItem[]; total: number }> {
-  const pool = getAdminPool();
+  const pool = executor;
+  const crmConfigured = isRealOneCenterCrmConfigured();
   const canonicalRole = normalizeAdminRole(actor.role);
   const page = Math.max(1, Math.trunc(options.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
@@ -297,7 +302,7 @@ async function queryLiveLeads(
   }
 
   if (options.consentStatus === 'granted') {
-    whereClauses.push(`ld.marketing_opt_out_at IS NULL AND ${CONSENT_ACTION_EXPR} = 'granted'`);
+    whereClauses.push(ACTIVE_CAREER_CONSENT_SQL);
   } else if (options.consentStatus === 'revoked') {
     whereClauses.push(`(ld.marketing_opt_out_at IS NOT NULL OR ${CONSENT_ACTION_EXPR} = 'revoked')`);
   } else if (options.consentStatus === 'not_granted') {
@@ -314,20 +319,26 @@ async function queryLiveLeads(
     whereClauses.push(`lr.is_under_18 = false`);
   }
 
-  if (options.crmStatus === 'synced') {
-    whereClauses.push(`cl.synced_at IS NOT NULL AND cl.one_center_student_id NOT LIKE 'OC-DEMO-%'`);
+  if (options.crmStatus === 'delivered' || options.crmStatus === 'synced') {
+    whereClauses.push(crmConfigured ? CONFIRMED_REAL_CRM_SQL : '1 = 0');
+  } else if (options.crmStatus === 'failed') {
+    whereClauses.push(`${LATEST_OUTBOX_STATUS_SQL} IN ('failed', 'dead_letter')`);
   } else if (options.crmStatus === 'queued') {
-    whereClauses.push(`EXISTS (SELECT 1 FROM crm_outbox co WHERE co.aggregate_id = ld.id AND co.status IN ('pending', 'processing'))`);
+    whereClauses.push(`${LATEST_OUTBOX_STATUS_SQL} IN ('pending', 'processing')`);
   } else if (options.crmStatus === 'blocked') {
+    whereClauses.push(`NOT (${CRM_ELIGIBLE_SQL})`);
+  } else if (options.crmStatus === 'pending') {
     whereClauses.push(
-      `(
-        (lr.is_under_18 = true AND COALESCE(g.verification_status, 'pending') <> 'approved')
-        OR ld.marketing_opt_out_at IS NOT NULL
-        OR COALESCE(${CONSENT_ACTION_EXPR}, 'not_granted') <> 'granted'
-      )`,
+      crmConfigured
+        ? `NOT (${CONFIRMED_REAL_CRM_SQL}) AND COALESCE(${LATEST_OUTBOX_STATUS_SQL}, '') NOT IN ('pending', 'processing', 'failed', 'dead_letter')`
+        : '1 = 0',
     );
-  } else if (options.crmStatus === 'pending' || options.crmStatus === 'not_configured') {
-    whereClauses.push(`(cl.synced_at IS NULL OR cl.one_center_student_id LIKE 'OC-DEMO-%')`);
+  } else if (options.crmStatus === 'not_configured') {
+    whereClauses.push(
+      crmConfigured
+        ? '1 = 0'
+        : `COALESCE(${LATEST_OUTBOX_STATUS_SQL}, '') NOT IN ('pending', 'processing', 'failed', 'dead_letter')`,
+    );
   }
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -354,9 +365,11 @@ async function queryLiveLeads(
          lr.full_name,
          lr.email,
          lr.phone_encrypted,
+         lr.phone_verified_at,
          lr.age_group,
          lr.is_under_18,
          g.verification_status AS guardian_status,
+         ${EDUCATION_CONSENT_ACTION_EXPR} AS latest_education_consent_action,
          ${CONSENT_ACTION_EXPR} AS latest_career_consent_action,
          ld.marketing_opt_out_at,
          lg.code AS goal_code,
@@ -386,6 +399,12 @@ async function queryLiveLeads(
          ) AS hoeren_score,
          cl.one_center_student_id,
          cl.synced_at AS crm_synced_at,
+         ${LATEST_OUTBOX_STATUS_SQL} AS latest_outbox_status,
+         EXISTS (
+           SELECT 1 FROM crm_outbox co_del
+           WHERE (co_del.aggregate_id = ld.id OR co_del.aggregate_id = lr.id)
+             AND co_del.status = 'delivered'
+         ) AS has_delivered_outbox,
          EXISTS (
            SELECT 1 FROM crm_outbox co
            WHERE co.aggregate_id = ld.id AND co.status IN ('pending', 'processing')
@@ -402,16 +421,26 @@ async function queryLiveLeads(
 
   const total = Number(countRes.rows[0]?.total ?? 0);
   const items: AdminLeadItem[] = listRes.rows.map((row) => {
-    const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
-    const guardianStatus: LeadGuardianStatus = isUnder18
-      ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
-      : 'not_required';
-    const marketingConsentStatus: LeadConsentStatus =
-      row.marketing_opt_out_at || row.latest_career_consent_action === 'revoked'
-        ? 'revoked'
-        : row.latest_career_consent_action === 'granted'
-          ? 'granted'
-          : 'not_granted';
+    const latestOutboxStatus =
+      row.latest_outbox_status ?? (row.has_pending_outbox ? 'pending' : null);
+    const phoneVerified =
+      row.phone_verified_at === undefined ? true : Boolean(row.phone_verified_at);
+
+    const evalResult = evaluateLeadCrmAndCompliance({
+      crmConfigured,
+      phoneVerified,
+      isUnder18: Boolean(row.is_under_18),
+      ageGroup: row.age_group,
+      rawGuardianStatus: row.guardian_status,
+      latestEducationConsentAction: row.latest_education_consent_action,
+      latestCareerConsentAction: row.latest_career_consent_action,
+      marketingOptOutAt: row.marketing_opt_out_at,
+      crmStudentId: row.one_center_student_id,
+      crmSyncedAt: row.crm_synced_at,
+      latestOutboxStatus,
+      hasDeliveredOutbox: Boolean(row.has_delivered_outbox),
+    });
+
     const lifecycleGroup = normalizeLifecycleGroup(row.lifecycle_group);
     const lifecycleTier = normalizeLifecycleTier(row.lifecycle_tier ?? row.lead_temperature);
     const studentCode = `HV-${row.learner_id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
@@ -433,9 +462,14 @@ async function queryLiveLeads(
         row.age_group === 'parent'
           ? row.age_group
           : 'university',
-      guardianStatus,
-      marketingConsentStatus,
+      guardianStatus: evalResult.guardianStatus,
+      educationConsentStatus: evalResult.educationConsentStatus,
+      marketingConsentStatus: evalResult.marketingConsentStatus,
       marketingOptOutAt: toIsoOrNull(row.marketing_opt_out_at),
+      crmEligible: evalResult.crmEligible,
+      crmBlockReason: evalResult.crmBlockReason,
+      crmConfirmed: evalResult.crmConfirmed,
+      crmConfigured,
       lifecycleGroup,
       lifecycleGroupLabel: LIFECYCLE_GROUP_LABELS[lifecycleGroup],
       lifecycleTier,
@@ -449,18 +483,8 @@ async function queryLiveLeads(
       lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
       hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
       totalAttemptsCount: Number(row.total_attempts_count ?? 1),
-      crmSyncStatus: computeCrmStatus({
-        crmStudentId: row.one_center_student_id,
-        crmSyncedAt: row.crm_synced_at,
-        hasPendingOutbox: Boolean(row.has_pending_outbox),
-        isUnder18,
-        guardianStatus,
-        consentStatus: marketingConsentStatus,
-      }),
-      crmSyncedAt:
-        row.crm_synced_at && row.one_center_student_id && !row.one_center_student_id.startsWith('OC-DEMO-')
-          ? toIsoOrNull(row.crm_synced_at)
-          : null,
+      crmSyncStatus: evalResult.crmSyncStatus,
+      crmSyncedAt: evalResult.crmSyncedAtIso,
       tierUpdatedAt: toIsoOrNull(row.tier_updated_at),
       createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
     };
@@ -514,8 +538,13 @@ async function queryDemoLeadsOnly(
       phonePlain: null,
       audienceType: row.audience_type,
       guardianStatus: row.guardian_status,
+      educationConsentStatus: 'granted',
       marketingConsentStatus: 'granted',
       marketingOptOutAt: null,
+      crmEligible: false,
+      crmBlockReason: null,
+      crmConfirmed: false,
+      crmConfigured: false,
       lifecycleGroup,
       lifecycleGroupLabel: LIFECYCLE_GROUP_LABELS[lifecycleGroup],
       lifecycleTier: row.lead_tier,
@@ -559,6 +588,7 @@ async function queryDemoLeadsOnly(
 export async function listAdminLeads(
   actor: AdminUser,
   options: ListLeadsQueryOptions = {},
+  executor: AdminQueryExecutor = getAdminPool(),
 ): Promise<LeadsListResult> {
   const env = getAdminEnv();
   const isProd = env.runtimeStage === 'production';
@@ -569,7 +599,9 @@ export async function listAdminLeads(
   const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
 
   const [leadResult, auditLogs] = await Promise.all([
-    sourceMode === 'demo' ? queryDemoLeadsOnly(options) : queryLiveLeads(actor, options),
+    sourceMode === 'demo'
+      ? queryDemoLeadsOnly(options)
+      : queryLiveLeads(actor, options, executor),
     listAdminAuditLogs(25),
   ]);
 
@@ -679,8 +711,9 @@ export async function revealLeadPhoneNumber(
 export async function getLeadSignalsDetail(
   leadId: string,
   actor: AdminUser,
+  executor: AdminQueryExecutor = getAdminPool(),
 ): Promise<LeadSignalsDetailResult | null> {
-  const pool = getAdminPool();
+  const pool = executor;
   const canonicalRole = normalizeAdminRole(actor.role);
   const canRevealOrName = canonicalRole !== 'auditor';
 
@@ -688,6 +721,7 @@ export async function getLeadSignalsDetail(
     lead_id: string;
     learner_id: string;
     full_name: string;
+    phone_verified_at?: Date | string | null;
     is_under_18: boolean;
     age_group: string;
     guardian_status: string | null;
@@ -704,6 +738,7 @@ export async function getLeadSignalsDetail(
        ld.id AS lead_id,
        ld.learner_id,
        lr.full_name,
+       lr.phone_verified_at,
        lr.is_under_18,
        lr.age_group,
        g.verification_status AS guardian_status,
@@ -726,16 +761,17 @@ export async function getLeadSignalsDetail(
   const row = leadRes.rows[0];
   if (!row) return null;
 
-  const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
-  const guardianStatus: LeadGuardianStatus = isUnder18
-    ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
-    : 'not_required';
-  const marketingConsentStatus: LeadConsentStatus =
-    row.marketing_opt_out_at || row.latest_career_consent === 'revoked'
-      ? 'revoked'
-      : row.latest_career_consent === 'granted'
-        ? 'granted'
-        : 'not_granted';
+  const evalSummary = evaluateLeadCrmAndCompliance({
+    crmConfigured: isRealOneCenterCrmConfigured(),
+    phoneVerified: row.phone_verified_at === undefined ? true : Boolean(row.phone_verified_at),
+    isUnder18: Boolean(row.is_under_18),
+    ageGroup: row.age_group,
+    rawGuardianStatus: row.guardian_status,
+    latestCareerConsentAction: row.latest_career_consent,
+    marketingOptOutAt: row.marketing_opt_out_at,
+  });
+  const guardianStatus = evalSummary.guardianStatus;
+  const marketingConsentStatus = evalSummary.marketingConsentStatus;
 
   const [signalsRes, attemptRes] = await Promise.all([
     pool.query<{
@@ -757,8 +793,11 @@ export async function getLeadSignalsDetail(
           result_id: string | null;
           exam_title: string;
           exam_slug: string;
+          exam_level_code?: string | null;
           version_number: number;
           cefr_estimate_code: string | null;
+          benchmark_status_code?: ExamBenchmarkStatusCode | null;
+          passing_percentage_snapshot?: string | number | null;
           total_score: string | number | null;
           max_possible_score: string | number | null;
           percentage: string | number | null;
@@ -769,8 +808,11 @@ export async function getLeadSignalsDetail(
              r.id AS result_id,
              e.title AS exam_title,
              e.slug AS exam_slug,
+             lv.code AS exam_level_code,
              ev.version_number,
              r.cefr_estimate_code,
+             r.benchmark_status_code,
+             r.passing_percentage_snapshot,
              r.total_score,
              r.max_possible_score,
              r.percentage,
@@ -778,6 +820,7 @@ export async function getLeadSignalsDetail(
            FROM exam_attempts ea
            JOIN exam_versions ev ON ev.id = ea.version_id
            JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN levels lv ON lv.id = e.level_id
            LEFT JOIN results r ON r.attempt_id = ea.id
            WHERE ea.id = $1
            LIMIT 1`,
@@ -831,16 +874,48 @@ export async function getLeadSignalsDetail(
         ])
       : [{ rows: [] }, { rows: [] }];
 
+    const pct = attemptRow.percentage !== null ? Number(attemptRow.percentage) : null;
+    const passingSnapshot =
+      attemptRow.passing_percentage_snapshot !== undefined &&
+      attemptRow.passing_percentage_snapshot !== null
+        ? Number(attemptRow.passing_percentage_snapshot)
+        : 60;
+    const inferredLevel =
+      attemptRow.exam_level_code ??
+      (/b2/i.test(attemptRow.exam_slug) ? 'B2' : /b1/i.test(attemptRow.exam_slug) ? 'B1' : null);
+    const outcome = resolveExamOutcomeDisplay({
+      examLevelCode: inferredLevel,
+      benchmarkStatusCode: attemptRow.benchmark_status_code,
+      percentage: pct,
+      passingPercentage: passingSnapshot,
+    });
+    const weakSkills = sectionRes.rows
+      .map((s) => {
+        const score = Number(s.score);
+        const maxScore = Number(s.max_score);
+        const secPct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+        return { skillCode: s.skill_code, secPct };
+      })
+      .filter((s) => s.secPct < passingSnapshot)
+      .map((s) => `${s.skillCode} (${s.secPct}%)`);
+
     latestExam = {
       attemptId: attemptRow.attempt_id,
       examTitle: attemptRow.exam_title,
       examSlug: attemptRow.exam_slug,
+      examLevelCode: outcome.examLevelCode,
       versionNumber: Number(attemptRow.version_number),
-      cefrEstimateCode: attemptRow.cefr_estimate_code,
+      cefrEstimateCode:
+        outcome.benchmarkStatusCode === 'pass' ? outcome.examLevelCode : null,
+      benchmarkStatusCode: outcome.benchmarkStatusCode,
+      examOutcomeLabel:
+        pct !== null ? `${outcome.examOutcomeLabel} (${Math.round(pct)}%)` : 'Chưa có dữ liệu',
+      officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
+      weakSkills,
       totalScore: attemptRow.total_score !== null ? Number(attemptRow.total_score) : null,
       maxPossibleScore:
         attemptRow.max_possible_score !== null ? Number(attemptRow.max_possible_score) : null,
-      percentage: attemptRow.percentage !== null ? Number(attemptRow.percentage) : null,
+      percentage: pct,
       gradedAt: toIsoOrNull(attemptRow.graded_at),
       sectionScores: sectionRes.rows.map((s) => ({
         skillCode: s.skill_code,
@@ -1021,7 +1096,7 @@ export async function syncLeadToOneCenterCrm(
   actor: AdminUser,
 ): Promise<{
   crmSyncStatus: 'queued' | 'not_configured';
-  crmConfigured: false;
+  crmConfigured: boolean;
   queuedOutboxId: string | null;
   detail: string;
   auditLog: AdminAuditRecord;
@@ -1031,6 +1106,7 @@ export async function syncLeadToOneCenterCrm(
     id: string;
     learner_id: string;
     full_name: string;
+    phone_verified_at?: Date | string | null;
     is_under_18: boolean;
     age_group: string;
     guardian_status: string | null;
@@ -1041,6 +1117,7 @@ export async function syncLeadToOneCenterCrm(
        ld.id,
        ld.learner_id,
        lr.full_name,
+       lr.phone_verified_at,
        lr.is_under_18,
        lr.age_group,
        g.verification_status AS guardian_status,
@@ -1072,26 +1149,33 @@ export async function syncLeadToOneCenterCrm(
     return null;
   }
 
-  const isUnder18 = Boolean(row.is_under_18) || row.age_group === 'student_under18';
-  const guardianStatus: LeadGuardianStatus = isUnder18
-    ? ((row.guardian_status as LeadGuardianStatus) ?? 'pending')
-    : 'not_required';
-  const marketingConsentStatus: LeadConsentStatus =
-    row.marketing_opt_out_at || row.latest_career_consent === 'revoked'
-      ? 'revoked'
-      : row.latest_career_consent === 'granted'
-        ? 'granted'
-        : 'not_granted';
+  const crmConfigured = isRealOneCenterCrmConfigured();
+  const evalResult = evaluateLeadCrmAndCompliance({
+    crmConfigured,
+    phoneVerified: row.phone_verified_at === undefined ? true : Boolean(row.phone_verified_at),
+    isUnder18: Boolean(row.is_under_18),
+    ageGroup: row.age_group,
+    rawGuardianStatus: row.guardian_status,
+    latestCareerConsentAction: row.latest_career_consent,
+    marketingOptOutAt: row.marketing_opt_out_at,
+  });
 
-  // Enforce Law 91/2025/QH15 consent & <18 guardian boundaries (E2E-11 & E2E-12).
-  if (isUnder18 && guardianStatus !== 'approved') {
+  // Enforce Law 91/2025/QH15 consent, verified phone, and <18 guardian boundaries (E2E-11 & E2E-12).
+  if (evalResult.crmBlockReason === 'phone_unverified') {
+    throw new LeadServiceError(
+      409,
+      'CONSENT_OR_GUARDIAN_BLOCKED',
+      'Học viên chưa hoàn tất xác thực SĐT (OTP); bị chặn đồng bộ CRM.',
+    );
+  }
+  if (evalResult.crmBlockReason === 'under18_guardian_pending') {
     throw new LeadServiceError(
       409,
       'CONSENT_OR_GUARDIAN_BLOCKED',
       'Học viên dưới 18 tuổi chưa được xác nhận Phụ huynh (approved); bị chặn đồng bộ CRM.',
     );
   }
-  if (marketingConsentStatus !== 'granted') {
+  if (evalResult.crmBlockReason === 'consent_missing_or_revoked') {
     throw new LeadServiceError(
       409,
       'CONSENT_OR_GUARDIAN_BLOCKED',
@@ -1099,8 +1183,7 @@ export async function syncLeadToOneCenterCrm(
     );
   }
 
-  // Never fabricate OC-DEMO-* or fake "synced" state while M09 One Center integration is unconfigured.
-  const crmConfigured = Boolean(process.env.ONE_CENTER_CRM_WEBHOOK_URL?.trim());
+  // Never fabricate OC-DEMO-* or fake "delivered"/"synced" state while M09 One Center integration is unconfigured.
   let queuedOutboxId: string | null = null;
   const idempotencyKey = `lead-sync:${leadId}`;
 
@@ -1137,10 +1220,11 @@ export async function syncLeadToOneCenterCrm(
 
   return {
     crmSyncStatus: queuedOutboxId ? 'queued' : 'not_configured',
-    crmConfigured: false,
+    crmConfigured,
     queuedOutboxId,
-    detail:
-      'One Center CRM chưa cấu hình (M09 thuộc R2). Sự kiện hợp lệ đã ghi nhận vào hàng đợi chờ đồng bộ.',
+    detail: crmConfigured
+      ? 'Đã đưa hồ sơ Lead hợp lệ vào hàng đợi đồng bộ One Center CRM.'
+      : 'One Center CRM chưa cấu hình (M09 thuộc R2). Sự kiện hợp lệ đã ghi nhận vào hàng đợi chờ đồng bộ.',
     auditLog,
   };
 }

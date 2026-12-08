@@ -1,9 +1,11 @@
 import 'server-only';
+import { OFFICIAL_CEFR_PENDING_LABEL, resolveExamOutcomeDisplay } from '@shd/contracts';
 import { parsePhoneEnvelope } from '@shd/db';
 import { z } from 'zod';
 import { normalizeAdminRole, type AdminUser, type AnyAdminRole, type StaffCanonicalRole } from '../roles';
 import { recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
+import type { AdminQueryExecutor } from './lead-reconciliation';
 
 export type StudentPiiPolicy =
   | 'teacher_academic_only'
@@ -41,7 +43,10 @@ export interface StudentListItem {
   examTimeline: string | null;
   attemptsCount: number;
   gradedCount: number;
+  latestExamLevelCode: string | null;
   latestCefrEstimate: string | null;
+  examOutcomeLabel: string;
+  officialCefrStatus: string;
   latestPercentage: number | null;
   latestScore: number | null;
   latestMaxScore: number | null;
@@ -129,6 +134,9 @@ export interface StudentAttemptResultItem {
   passingPercentageSnapshot: number | null;
   cefrEstimateCode: string | null;
   benchmarkStatusCode: 'pass' | 'near_pass' | 'not_pass' | null;
+  examOutcomeLabel: string;
+  officialCefrStatus: string;
+  weakSkills: string[];
   sectionScores: StudentSectionScoreItem[];
   incorrectItems: StudentIncorrectQuestionItem[];
   totalItemCount: number;
@@ -139,7 +147,11 @@ export interface StudentProgressSummary {
   attemptsCount: number;
   gradedCount: number;
   passCount: number;
+  latestExamLevelCode: string | null;
   latestCefrEstimate: string | null;
+  examOutcomeLabel: string;
+  officialCefrStatus: string;
+  weakSkills: string[];
   latestPercentage: number | null;
   averagePercentage: number | null;
   progressPercent: number | null;
@@ -264,6 +276,9 @@ interface RawLearnerRow {
   lead_temperature?: 'hot' | 'warm' | 'nurture' | null;
   attempts_count: number | string;
   graded_count: number | string;
+  latest_exam_level_code?: string | null;
+  latest_benchmark_status_code?: 'pass' | 'near_pass' | 'not_pass' | null;
+  latest_passing_percentage?: string | number | null;
   latest_cefr_estimate: string | null;
   latest_percentage: string | number | null;
   latest_score: string | number | null;
@@ -345,8 +360,23 @@ function mapStudentListItem(row: RawLearnerRow, role: AnyAdminRole): StudentList
   const attemptsCount = Number(row.attempts_count ?? 0);
   const gradedCount = Number(row.graded_count ?? 0);
   const latestPercentage = gradedCount > 0 ? toNumOrNull(row.latest_percentage) : null;
-  const latestCefrEstimate = gradedCount > 0 ? row.latest_cefr_estimate : null;
   const hasVerifiedScoreData = gradedCount > 0 && latestPercentage !== null;
+  const fallbackLevel =
+    row.latest_exam_level_code ??
+    (row.latest_cefr_estimate && row.latest_cefr_estimate !== 'unassessed'
+      ? row.latest_cefr_estimate
+      : row.target_level_code);
+  const outcome = hasVerifiedScoreData
+    ? resolveExamOutcomeDisplay({
+        examLevelCode: fallbackLevel,
+        benchmarkStatusCode: row.latest_benchmark_status_code ?? null,
+        percentage: latestPercentage,
+        passingPercentage: toNumOrNull(row.latest_passing_percentage) ?? 60,
+      })
+    : null;
+  // Never emit A1/A2 for non-passing or unassessed attempts.
+  const latestCefrEstimate =
+    hasVerifiedScoreData && outcome?.benchmarkStatusCode === 'pass' ? outcome.examLevelCode : null;
 
   return {
     id: row.id,
@@ -362,24 +392,27 @@ function mapStudentListItem(row: RawLearnerRow, role: AnyAdminRole): StudentList
     examTimeline: row.exam_timeline,
     attemptsCount,
     gradedCount,
+    latestExamLevelCode: outcome?.examLevelCode ?? null,
     latestCefrEstimate,
+    examOutcomeLabel: outcome ? outcome.examOutcomeLabel : 'Chưa có dữ liệu',
+    officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
     latestPercentage,
     latestScore: gradedCount > 0 ? toNumOrNull(row.latest_score) : null,
     latestMaxScore: gradedCount > 0 ? toNumOrNull(row.latest_max_score) : null,
     hasVerifiedScoreData,
-    progressLabel: hasVerifiedScoreData
-      ? `${latestCefrEstimate ?? 'N/A'} · ${Math.round(latestPercentage)}%`
+    progressLabel: hasVerifiedScoreData && outcome
+      ? `${outcome.examOutcomeLabel} · ${Math.round(latestPercentage)}%`
       : 'Chưa có dữ liệu',
     lastAttemptAt: toIsoOrNull(row.last_attempt_at),
     createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
   };
 }
 
-async function loadFilterOptions(): Promise<{
+async function loadFilterOptions(executor: AdminQueryExecutor = getAdminPool()): Promise<{
   goalOptions: StudentGoalOption[];
   levelOptions: StudentLevelOption[];
 }> {
-  const pool = getAdminPool();
+  const pool = executor;
   const [goalsRes, levelsRes] = await Promise.all([
     pool.query<{ code: string; name: string }>(
       `SELECT code, name FROM learning_goals WHERE is_active = true ORDER BY name ASC`,
@@ -401,8 +434,9 @@ async function loadFilterOptions(): Promise<{
 export async function listStudents(
   options: ListStudentsQueryOptions,
   role: AnyAdminRole,
+  executor: AdminQueryExecutor = getAdminPool(),
 ): Promise<ListStudentsResult> {
-  const pool = getAdminPool();
+  const pool = executor;
   const page = Math.max(1, Math.trunc(options.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
   const offset = (page - 1) * pageSize;
@@ -435,7 +469,7 @@ export async function listStudents(
     params.push(options.level.trim().toUpperCase());
     const lIdx = params.length;
     whereClauses.push(
-      `(upper(COALESCE(lr.target_level_code, '')) = $${lIdx} OR upper(COALESCE(latest_res.cefr_estimate_code, '')) = $${lIdx})`,
+      `(upper(COALESCE(lr.target_level_code, '')) = $${lIdx} OR (latest_res.benchmark_status_code = 'pass' AND upper(COALESCE(latest_res.exam_level_code, latest_res.cefr_estimate_code, '')) = $${lIdx}))`,
     );
   }
 
@@ -463,11 +497,17 @@ export async function listStudents(
     ) att_stats ON true
     LEFT JOIN LATERAL (
       SELECT
+        lv_res.code AS exam_level_code,
+        r.benchmark_status_code,
+        r.passing_percentage_snapshot,
         r.cefr_estimate_code,
         r.percentage,
         r.total_score,
         r.max_possible_score
       FROM exam_attempts ea
+      JOIN exam_versions ev_res ON ev_res.id = ea.version_id
+      JOIN exams e_res ON e_res.id = ev_res.exam_id
+      LEFT JOIN levels lv_res ON lv_res.id = e_res.level_id
       JOIN results r ON r.attempt_id = ea.id
       WHERE ea.learner_id = lr.id
       ORDER BY r.graded_at DESC, ea.started_at DESC
@@ -497,6 +537,9 @@ export async function listStudents(
          ld.exam_timeline,
          COALESCE(att_stats.attempts_count, 0) AS attempts_count,
          COALESCE(att_stats.graded_count, 0) AS graded_count,
+         latest_res.exam_level_code AS latest_exam_level_code,
+         latest_res.benchmark_status_code AS latest_benchmark_status_code,
+         latest_res.passing_percentage_snapshot AS latest_passing_percentage,
          latest_res.cefr_estimate_code AS latest_cefr_estimate,
          latest_res.percentage AS latest_percentage,
          latest_res.total_score AS latest_score,
@@ -509,7 +552,7 @@ export async function listStudents(
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pageSize, offset],
     ),
-    loadFilterOptions(),
+    loadFilterOptions(pool),
   ]);
 
   const total = Number(countRes.rows[0]?.total ?? 0);
@@ -563,8 +606,9 @@ function summarizeLearningEventTitle(eventName: string, payload: Record<string, 
 export async function getStudentDetail(
   id: string,
   role: AnyAdminRole,
+  executor: AdminQueryExecutor = getAdminPool(),
 ): Promise<StudentDetailResult | null> {
-  const pool = getAdminPool();
+  const pool = executor;
   const profileRes = await pool.query<RawLearnerRow>(
     `SELECT
        lr.id,
@@ -592,6 +636,33 @@ export async function getStudentDetail(
          JOIN results r ON r.attempt_id = ea.id
          WHERE ea.learner_id = lr.id
        ) AS graded_count,
+       (
+         SELECT lv_r.code
+         FROM exam_attempts ea
+         JOIN exam_versions ev_r ON ev_r.id = ea.version_id
+         JOIN exams e_r ON e_r.id = ev_r.exam_id
+         JOIN levels lv_r ON lv_r.id = e_r.level_id
+         JOIN results r ON r.attempt_id = ea.id
+         WHERE ea.learner_id = lr.id
+         ORDER BY r.graded_at DESC, ea.started_at DESC
+         LIMIT 1
+       ) AS latest_exam_level_code,
+       (
+         SELECT r.benchmark_status_code
+         FROM exam_attempts ea
+         JOIN results r ON r.attempt_id = ea.id
+         WHERE ea.learner_id = lr.id
+         ORDER BY r.graded_at DESC, ea.started_at DESC
+         LIMIT 1
+       ) AS latest_benchmark_status_code,
+       (
+         SELECT r.passing_percentage_snapshot
+         FROM exam_attempts ea
+         JOIN results r ON r.attempt_id = ea.id
+         WHERE ea.learner_id = lr.id
+         ORDER BY r.graded_at DESC, ea.started_at DESC
+         LIMIT 1
+       ) AS latest_passing_percentage,
        (
          SELECT r.cefr_estimate_code
          FROM exam_attempts ea
@@ -631,7 +702,7 @@ export async function getStudentDetail(
      LEFT JOIN learning_goals lg ON lg.code = lr.learning_goal_code
      LEFT JOIN learning_goals ldg ON ldg.id = ld.learning_goal_id
      LEFT JOIN levels lv ON lv.code = lr.target_level_code
-     LEFT JOIN guardians g ON g.learner_id = lr.id
+     LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
      WHERE lr.id = $1
      LIMIT 1`,
     [id],
@@ -824,7 +895,7 @@ export async function getStudentDetail(
          LIMIT 30`,
         [id],
       ),
-      loadFilterOptions(),
+      loadFilterOptions(pool),
     ]);
 
   const sectionsByResult = new Map<string, StudentSectionScoreItem[]>();
@@ -871,6 +942,26 @@ export async function getStudentDetail(
   const examResults: StudentAttemptResultItem[] = attemptsRes.rows.map((a) => {
     const counts = a.result_id ? countsByResult.get(a.result_id) : undefined;
     const incorrectList = a.result_id ? (incorrectByResult.get(a.result_id) ?? []) : [];
+    const sections = a.result_id ? (sectionsByResult.get(a.result_id) ?? []) : [];
+    const pct = toNumOrNull(a.percentage);
+    const passingSnapshot = toNumOrNull(a.passing_percentage_snapshot) ?? 60;
+    const isGraded = Boolean(a.result_id) && pct !== null;
+    const outcome = isGraded
+      ? resolveExamOutcomeDisplay({
+          examLevelCode: a.exam_level_code,
+          benchmarkStatusCode: a.benchmark_status_code,
+          percentage: pct,
+          passingPercentage: passingSnapshot,
+        })
+      : null;
+    const weakSkills = sections
+      .map((sec) => ({
+        skillCode: sec.skillCode,
+        pct: sec.maxScore > 0 ? Math.round((sec.score / sec.maxScore) * 100) : 0,
+      }))
+      .filter((sec) => sec.pct < passingSnapshot)
+      .map((sec) => `${sec.skillCode} (${sec.pct}%)`);
+
     return {
       attemptId: a.attempt_id,
       resultId: a.result_id,
@@ -890,11 +981,15 @@ export async function getStudentDetail(
       gradedAt: toIsoOrNull(a.graded_at),
       totalScore: toNumOrNull(a.total_score),
       maxPossibleScore: toNumOrNull(a.max_possible_score),
-      percentage: toNumOrNull(a.percentage),
+      percentage: pct,
       passingPercentageSnapshot: toNumOrNull(a.passing_percentage_snapshot),
-      cefrEstimateCode: a.cefr_estimate_code,
-      benchmarkStatusCode: a.benchmark_status_code,
-      sectionScores: a.result_id ? (sectionsByResult.get(a.result_id) ?? []) : [],
+      cefrEstimateCode:
+        isGraded && outcome?.benchmarkStatusCode === 'pass' ? outcome.examLevelCode : null,
+      benchmarkStatusCode: outcome?.benchmarkStatusCode ?? a.benchmark_status_code,
+      examOutcomeLabel: outcome ? outcome.examOutcomeLabel : 'Chưa chấm điểm',
+      officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
+      weakSkills,
+      sectionScores: sections,
       incorrectItems: incorrectList,
       totalItemCount: counts?.total ?? 0,
       incorrectCount: counts?.incorrect ?? incorrectList.length,
@@ -926,7 +1021,7 @@ export async function getStudentDetail(
       title: `${a.mode === 'practice' ? 'Luyện tập' : 'Thi thử'}: ${a.examTitle} (v${a.versionNumber})`,
       detail:
         a.status === 'graded' && a.percentage !== null
-          ? `Điểm: ${a.totalScore}/${a.maxPossibleScore} (${Math.round(a.percentage)}%) · ${a.cefrEstimateCode ?? 'N/A'}`
+          ? `Điểm: ${a.totalScore}/${a.maxPossibleScore} (${Math.round(a.percentage)}%) · ${a.examOutcomeLabel}`
           : `Trạng thái: ${a.status}`,
       examTitle: a.examTitle,
       examVersionNumber: a.versionNumber,
@@ -958,18 +1053,26 @@ export async function getStudentDetail(
           attemptsCount: examResults.length,
           gradedCount,
           passCount,
+          latestExamLevelCode: latestGraded.examLevelCode,
           latestCefrEstimate: latestGraded.cefrEstimateCode,
+          examOutcomeLabel: latestGraded.examOutcomeLabel,
+          officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
+          weakSkills: latestGraded.weakSkills,
           latestPercentage: latestGraded.percentage,
           averagePercentage: avgPct,
           progressPercent: Math.round(latestGraded.percentage),
           hasVerifiedScoreData: true,
-          progressLabel: `${latestGraded.cefrEstimateCode ?? 'N/A'} · ${Math.round(latestGraded.percentage)}%`,
+          progressLabel: `${latestGraded.examOutcomeLabel} · ${Math.round(latestGraded.percentage)}%`,
         }
       : {
           attemptsCount: examResults.length,
           gradedCount: 0,
           passCount: 0,
+          latestExamLevelCode: null,
           latestCefrEstimate: null,
+          examOutcomeLabel: 'Chưa có dữ liệu',
+          officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
+          weakSkills: [],
           latestPercentage: null,
           averagePercentage: null,
           progressPercent: null,

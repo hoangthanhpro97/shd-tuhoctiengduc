@@ -62,11 +62,11 @@ const GUARDIAN_META: Record<AdminLeadItem['guardianStatus'], { label: string; to
 };
 
 const CRM_META: Record<AdminLeadItem['crmSyncStatus'], { label: string; tone: StatusTone }> = {
-  synced: { label: 'Đã đồng bộ CRM', tone: 'success' },
-  queued: { label: 'Đã xếp hàng (M09)', tone: 'info' },
-  not_configured: { label: 'Chờ cấu hình M09', tone: 'neutral' },
-  pending: { label: 'Chờ đồng bộ', tone: 'warning' },
-  blocked: { label: 'Bị chặn Consent/PH', tone: 'danger' },
+  delivered: { label: 'CRM: Đã đồng bộ thật', tone: 'success' },
+  queued: { label: 'CRM: Đang xếp hàng (Outbox)', tone: 'info' },
+  pending: { label: 'CRM: Chờ đẩy', tone: 'warning' },
+  not_configured: { label: 'CRM: Chưa kết nối thật', tone: 'neutral' },
+  failed: { label: 'CRM: Đồng bộ lỗi', tone: 'danger' },
 };
 
 const AUDIENCE_LABELS: Record<AdminLeadItem['audienceType'], string> = {
@@ -360,7 +360,8 @@ export function LeadsClient({
                 ...item,
                 marketingConsentStatus: 'revoked',
                 marketingOptOutAt: payload?.marketingOptOutAt ?? new Date().toISOString(),
-                crmSyncStatus: 'blocked',
+                crmEligible: false,
+                crmBlockReason: 'consent_missing_or_revoked',
               }
             : item,
         ),
@@ -452,7 +453,13 @@ export function LeadsClient({
         return (
           <div className="flex flex-col items-start gap-1">
             <StatusBadge label={consentMeta.label} tone={consentMeta.tone} />
+            {lead.educationConsentStatus === 'granted' && lead.marketingConsentStatus !== 'granted' && (
+              <StatusBadge label="Đã cấp shd_education (chỉ học tập)" tone="neutral" />
+            )}
             <StatusBadge label={guardianMeta.label} tone={guardianMeta.tone} />
+            {!lead.crmEligible && lead.source === 'live' && (
+              <StatusBadge label="Chưa đủ ĐK chuyển CRM" tone="danger" />
+            )}
             <StatusBadge label={crmMeta.label} tone={crmMeta.tone} />
           </div>
         );
@@ -675,8 +682,11 @@ export function LeadsClient({
             },
             options: [
               { value: 'all', label: 'Tất cả trạng thái CRM' },
-              { value: 'not_configured', label: 'Chờ cấu hình M09' },
-              { value: 'queued', label: 'Đã xếp hàng' },
+              { value: 'not_configured', label: 'Chưa kết nối CRM thật' },
+              { value: 'pending', label: 'Chờ đẩy CRM' },
+              { value: 'queued', label: 'Đang xếp hàng (Outbox)' },
+              { value: 'delivered', label: 'Đã đồng bộ thật' },
+              { value: 'failed', label: 'Đồng bộ lỗi' },
               { value: 'blocked', label: 'Bị chặn Consent/PH' },
             ],
           },
@@ -869,8 +879,14 @@ export function LeadsClient({
                             {signalsData.latestExam.totalScore ?? '—'}/
                             {signalsData.latestExam.maxPossibleScore ?? '—'}
                           </strong>{' '}
-                          ({signalsData.latestExam.percentage ?? '—'}% · CEFR:{' '}
-                          {signalsData.latestExam.cefrEstimateCode ?? 'N/A'})
+                          ({signalsData.latestExam.percentage ?? '—'}% ·{' '}
+                          {signalsData.latestExam.examOutcomeLabel})
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {signalsData.latestExam.officialCefrStatus}
+                          {signalsData.latestExam.weakSkills.length > 0
+                            ? ` · Kỹ năng yếu: ${signalsData.latestExam.weakSkills.join(', ')}`
+                            : ''}
                         </p>
                         {signalsData.latestExam.sectionScores.length > 0 && (
                           <div className="mt-2 grid gap-2 sm:grid-cols-2">

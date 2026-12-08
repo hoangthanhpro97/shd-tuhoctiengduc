@@ -3,26 +3,49 @@ import { hasAnyPermission, hasPermission, type AdminPermission } from '../permis
 import type { AnyAdminRole } from '../roles';
 import { getAdminPool } from './db';
 import { getAdminEnv } from './env';
+import {
+  buildActiveCareerConsentSql,
+  buildActiveEducationConsentSql,
+  buildConfirmedRealCrmDeliverySql,
+  buildCrmEligibleSql,
+  buildGuardianVerifiedOrAdultSql,
+  CRM_NOT_CONFIGURED_REASON,
+  isRealOneCenterCrmConfigured,
+  type AdminQueryExecutor,
+} from './lead-reconciliation';
 
 export type DashboardDateRange = '7d' | '30d' | 'all';
-export type DashboardExamStandard = 'all' | 'osd' | 'goethe';
+export type DashboardExamStandard = string;
 
 export interface DashboardFilters {
   range: DashboardDateRange;
   standard: DashboardExamStandard;
 }
 
+export interface AvailableExamStandardOption {
+  code: string;
+  name: string;
+}
+
 export interface FunnelStage {
+  key: 'started' | 'submitted' | 'lead' | 'eligible_crm' | 'confirmed_crm';
   label: string;
-  count: number;
-  conversionPct: number;
+  count: number | null;
+  conversionPct: number | null;
+  stepConversionPct: number | null;
+  cohortConversionPct: number | null;
+  displayValue: string;
+  note?: string;
 }
 
 export interface ProviderDistributionItem {
+  standardCode: string;
+  standardName: string;
+  levelCode: string;
   label: string;
   attempts: number;
   publishedExams: number;
-  sharePct: number;
+  sharePct: number | null;
   toneClass: string;
 }
 
@@ -36,17 +59,32 @@ export interface WrongQuestionItem {
   attemptCount: number;
   wrongCount: number;
   wrongRatePct: number;
+  isSmallSample: boolean;
+  smallSampleWarning: string | null;
+}
+
+export interface AttemptSegmentMetrics {
+  totalAttempts: number;
+  completedAttempts: number;
+  completionRatePct: number | null;
+  gradedCount: number;
+  averageScorePct: number | null;
+  passRatePct: number | null;
 }
 
 export interface AcademicKpiBlock {
   totalAttempts: number;
   completedAttempts: number;
-  completionRatePct: number;
+  completionRatePct: number | null;
   gradedCount: number;
   averageScorePct: number | null;
   passRatePct: number | null;
+  fullTest: AttemptSegmentMetrics;
+  skillOnly: AttemptSegmentMetrics;
   distribution: ProviderDistributionItem[];
+  availableStandards: AvailableExamStandardOption[];
   topWrongQuestions: WrongQuestionItem[];
+  hasSmallSampleWrongQuestions: boolean;
 }
 
 export interface UnconnectedMetric {
@@ -57,12 +95,25 @@ export interface UnconnectedMetric {
 }
 
 export interface ConversionKpiBlock {
+  // Unique cohort base & 6 separated Q01/Q02 compliance & CRM metrics
+  cohortUniqueStartedLearners: number;
+  cohortUniqueSubmittedLearners: number;
   totalLeads: number;
+  phoneVerifiedCount: number;
+  educationConsentCount: number;
+  careerMarketingConsentCount: number;
+  guardianVerifiedOrAdultCount: number;
+  eligibleForCrmCount: number;
+  crmConfirmedCount: number | null;
+  crmConfigured: boolean;
+  crmStatusLabel: string;
+  crmSyncRatePct: number | null;
+  // Backward-compatible summary aliases cleanly scoped
   verifiedLeads: number;
   validConsentLeads: number;
   hotProgramLeads: number;
   under18PendingGuardianLeads: number;
-  syncedCrmCount: number;
+  syncedCrmCount: number | null;
   crmConversionRatePct: number | null;
   funnel: FunnelStage[];
   unconnectedMetrics: {
@@ -129,16 +180,26 @@ export interface DashboardKpiData {
   generatedAt: string;
 }
 
+const DISTRIBUTION_TONES = [
+  'bg-[#da2527]',
+  'bg-emerald-600',
+  'bg-indigo-600',
+  'bg-amber-500',
+  'bg-sky-600',
+  'bg-violet-600',
+] as const;
+
 export function normalizeDashboardFilters(raw?: {
   range?: string | null;
   standard?: string | null;
 }): DashboardFilters {
   const range: DashboardDateRange =
     raw?.range === '7d' || raw?.range === '30d' || raw?.range === 'all' ? raw.range : 'all';
-  const standard: DashboardExamStandard =
-    raw?.standard === 'osd' || raw?.standard === 'goethe' || raw?.standard === 'all'
-      ? raw.standard
-      : 'all';
+  const rawStandard = raw?.standard?.trim().toLowerCase() ?? 'all';
+  let standard = 'all';
+  if (rawStandard && rawStandard !== 'all' && /^[a-z0-9_-]{1,32}$/.test(rawStandard)) {
+    standard = rawStandard === 'oesd' ? 'osd' : rawStandard;
+  }
   return { range, standard };
 }
 
@@ -156,12 +217,27 @@ function isR2Configured(): boolean {
   );
 }
 
+function buildStandardFilterSql(paramIndex: number, standardAlias = 'es', examAlias = 'e'): string {
+  return `(
+    $${paramIndex}::text = 'all'
+    OR ($${paramIndex}::text = 'osd' AND (lower(${standardAlias}.code) IN ('osd', 'oesd') OR ${examAlias}.slug LIKE 'osd-%'))
+    OR ($${paramIndex}::text = 'goethe' AND (lower(${standardAlias}.code) = 'goethe' OR ${examAlias}.slug LIKE 'goethe-%'))
+    OR lower(${standardAlias}.code) = lower($${paramIndex}::text)
+  )`;
+}
+
+function toPctOrNull(numerator: number, denominator: number): number | null {
+  if (denominator <= 0) return null;
+  return Math.min(100, Math.round((numerator / denominator) * 100));
+}
+
 export async function getDashboardKpiData(options?: {
   range?: string | null;
   standard?: string | null;
   actorRole?: AnyAdminRole;
+  executor?: AdminQueryExecutor;
 }): Promise<DashboardKpiData> {
-  const pool = getAdminPool();
+  const pool = options?.executor ?? getAdminPool();
   const env = getAdminEnv();
   const filters = normalizeDashboardFilters({
     range: options?.range,
@@ -169,84 +245,110 @@ export async function getDashboardKpiData(options?: {
   });
   const actorRole: AnyAdminRole = options?.actorRole ?? 'admin';
   const cutoff = resolveRangeCutoff(filters.range);
+  const crmConfigured = isRealOneCenterCrmConfigured();
+
   const canViewLeads = hasPermission(actorRole, 'leads:read');
-  const canViewAcademicOps = hasAnyPermission(actorRole, ['exams:read', 'exams:approve', 'exams:publish', 'system:read']);
+  const canViewAcademicOps = hasAnyPermission(actorRole, [
+    'exams:read',
+    'exams:approve',
+    'exams:publish',
+    'system:read',
+  ]);
   const canViewCrmOps = hasAnyPermission(actorRole, ['leads:read', 'leads:sync_crm', 'system:read']);
+
+  const standardFilterSql = buildStandardFilterSql(2, 'es', 'e');
+  const activeEducationConsentSql = buildActiveEducationConsentSql('lr');
+  const activeCareerConsentSql = buildActiveCareerConsentSql('ld', 'lr');
+  const verifiedAdultOrGuardianSql = buildGuardianVerifiedOrAdultSql('lr', 'g');
+  const isCrmEligibleSql = buildCrmEligibleSql('ld', 'lr', 'g');
+  const confirmedRealCrmSql = buildConfirmedRealCrmDeliverySql('ld', 'lr', 'cl');
 
   const [
     attemptStatsRes,
-    providerAttemptsRes,
-    publishedBanksRes,
+    dynamicDistRes,
+    standardsRes,
     wrongQuestionsRes,
-    conversionStatsRes,
+    cohortFunnelRes,
+    leadComplianceRes,
     draftStatsRes,
     outboxStatsRes,
   ] = await Promise.all([
+    // 1. Attempt Metrics (total + split Full Test vs Skill-only)
     pool.query<{
       total_attempts: number;
       completed_attempts: number;
       graded_count: number;
-      avg_percentage: string | null;
-      passed_count: number;
+      full_test_attempts: number;
+      full_test_completed: number;
+      full_test_graded: number;
+      full_test_avg_pct: string | null;
+      full_test_passed: number;
+      skill_only_attempts: number;
+      skill_only_completed: number;
+      skill_only_graded: number;
+      skill_only_avg_pct: string | null;
+      skill_only_passed: number;
     }>(
       `SELECT
          COUNT(DISTINCT ea.id)::int AS total_attempts,
          COUNT(DISTINCT ea.id) FILTER (WHERE ea.status IN ('submitted', 'graded'))::int AS completed_attempts,
          COUNT(DISTINCT r.id)::int AS graded_count,
-         ROUND(AVG(r.percentage), 1)::text AS avg_percentage,
-         COUNT(DISTINCT r.id) FILTER (WHERE r.benchmark_status_code = 'pass')::int AS passed_count
+         COUNT(DISTINCT ea.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') = 'all')::int AS full_test_attempts,
+         COUNT(DISTINCT ea.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') = 'all' AND ea.status IN ('submitted', 'graded'))::int AS full_test_completed,
+         COUNT(DISTINCT r.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') = 'all')::int AS full_test_graded,
+         ROUND(AVG(r.percentage) FILTER (WHERE COALESCE(ea.section_filter, 'all') = 'all'), 1)::text AS full_test_avg_pct,
+         COUNT(DISTINCT r.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') = 'all' AND r.benchmark_status_code = 'pass')::int AS full_test_passed,
+         COUNT(DISTINCT ea.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') <> 'all')::int AS skill_only_attempts,
+         COUNT(DISTINCT ea.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') <> 'all' AND ea.status IN ('submitted', 'graded'))::int AS skill_only_completed,
+         COUNT(DISTINCT r.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') <> 'all')::int AS skill_only_graded,
+         ROUND(AVG(r.percentage) FILTER (WHERE COALESCE(ea.section_filter, 'all') <> 'all'), 1)::text AS skill_only_avg_pct,
+         COUNT(DISTINCT r.id) FILTER (WHERE COALESCE(ea.section_filter, 'all') <> 'all' AND r.benchmark_status_code = 'pass')::int AS skill_only_passed
        FROM exam_attempts ea
        JOIN exam_versions ev ON ev.id = ea.version_id
        JOIN exams e ON e.id = ev.exam_id
+       JOIN exam_standards es ON es.id = e.standard_id
        LEFT JOIN results r ON r.attempt_id = ea.id
        WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
-         AND (
-           $2::text = 'all'
-           OR ($2::text = 'osd' AND (e.provider_format ILIKE '%osd%' OR e.provider_format ILIKE '%ösd%' OR e.slug LIKE 'osd-%'))
-           OR ($2::text = 'goethe' AND (e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%'))
-         )`,
+         AND ${standardFilterSql}`,
       [cutoff, filters.standard],
     ),
-    pool.query<{ bucket: string; cnt: number }>(
+    // 2. Dynamic Exam Standard x Level distribution from DB catalog
+    pool.query<{
+      standard_code: string;
+      standard_name: string;
+      level_code: string;
+      level_rank: number;
+      bucket_label: string;
+      published_exams: number;
+      attempt_count: number;
+    }>(
       `SELECT
-         CASE
-           WHEN e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%' THEN 'Goethe B1'
-           WHEN l.code = 'B2' THEN 'ÖSD B2'
-           ELSE 'ÖSD B1'
-         END AS bucket,
-         COUNT(DISTINCT ea.id)::int AS cnt
-       FROM exam_attempts ea
-       JOIN exam_versions ev ON ev.id = ea.version_id
-       JOIN exams e ON e.id = ev.exam_id
-       JOIN levels l ON l.id = e.level_id
-       WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
-         AND (
-           $2::text = 'all'
-           OR ($2::text = 'osd' AND (e.provider_format ILIKE '%osd%' OR e.provider_format ILIKE '%ösd%' OR e.slug LIKE 'osd-%'))
-           OR ($2::text = 'goethe' AND (e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%'))
-         )
-       GROUP BY 1`,
-      [cutoff, filters.standard],
-    ),
-    pool.query<{ bucket: string; exam_count: number }>(
-      `SELECT
-         CASE
-           WHEN e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%' THEN 'Goethe B1'
-           WHEN l.code = 'B2' THEN 'ÖSD B2'
-           ELSE 'ÖSD B1'
-         END AS bucket,
-         COUNT(DISTINCT e.id)::int AS exam_count
+         es.code AS standard_code,
+         es.name AS standard_name,
+         lv.code AS level_code,
+         lv.rank_order AS level_rank,
+         (es.name || ' ' || lv.code) AS bucket_label,
+         COUNT(DISTINCT e.id) FILTER (WHERE ev.status = 'published')::int AS published_exams,
+         COUNT(DISTINCT ea.id) FILTER (
+           WHERE ea.id IS NOT NULL AND ($1::timestamptz IS NULL OR ea.started_at >= $1)
+         )::int AS attempt_count
        FROM exams e
-       JOIN levels l ON l.id = e.level_id
-       JOIN exam_versions ev ON ev.exam_id = e.id AND ev.status = 'published'
-       WHERE (
-         $1::text = 'all'
-         OR ($1::text = 'osd' AND (e.provider_format ILIKE '%osd%' OR e.provider_format ILIKE '%ösd%' OR e.slug LIKE 'osd-%'))
-         OR ($1::text = 'goethe' AND (e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%'))
-       )
-       GROUP BY 1`,
-      [filters.standard],
+       JOIN exam_standards es ON es.id = e.standard_id
+       JOIN levels lv ON lv.id = e.level_id
+       JOIN exam_versions ev ON ev.exam_id = e.id
+       LEFT JOIN exam_attempts ea ON ea.version_id = ev.id
+       WHERE ${standardFilterSql}
+       GROUP BY es.code, es.name, lv.code, lv.rank_order
+       HAVING COUNT(DISTINCT e.id) FILTER (WHERE ev.status = 'published') > 0
+           OR COUNT(DISTINCT ea.id) FILTER (WHERE ea.id IS NOT NULL AND ($1::timestamptz IS NULL OR ea.started_at >= $1)) > 0
+       ORDER BY lv.rank_order ASC, es.name ASC, lv.code ASC`,
+      [cutoff, filters.standard],
     ),
+    // 3. Dynamic available standards for FilterBar
+    pool.query<{ code: string; name: string }>(
+      `SELECT code, name FROM exam_standards WHERE is_active = true ORDER BY name ASC`,
+    ),
+    // 4. Top wrong questions synchronized with (cutoff on ea.started_at, exam_standard)
     pool.query<{
       source_question_id: string;
       prompt_text: string;
@@ -268,71 +370,129 @@ export async function getDashboardKpiData(options?: {
          COUNT(*) FILTER (WHERE NOT ris.is_correct)::int AS wrong_count
        FROM result_item_scores ris
        JOIN results r ON r.id = ris.result_id
+       JOIN exam_attempts ea ON ea.id = r.attempt_id
        JOIN questions q ON q.id = ris.question_id
        JOIN sections s ON s.id = q.section_id
        JOIN skills sk ON sk.id = s.skill_id
        JOIN exam_versions ev ON ev.id = q.version_id
        JOIN exams e ON e.id = ev.exam_id
-       WHERE ($1::timestamptz IS NULL OR r.graded_at >= $1)
-         AND (
-           $2::text = 'all'
-           OR ($2::text = 'osd' AND (e.provider_format ILIKE '%osd%' OR e.provider_format ILIKE '%ösd%' OR e.slug LIKE 'osd-%'))
-           OR ($2::text = 'goethe' AND (e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%'))
-         )
+       JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, r.graded_at) >= $1)
+         AND ${standardFilterSql}
        GROUP BY q.id, q.source_question_id, q.prompt_text, sk.code, s.title, e.slug, e.title
        HAVING COUNT(*) FILTER (WHERE NOT ris.is_correct) > 0
        ORDER BY wrong_count DESC, attempt_count DESC, q.question_order ASC
        LIMIT 8`,
       [cutoff, filters.standard],
     ),
+    // 5. Unique Cohort Funnel (deduplicated per visitor/learner unit, anchored to same range + standard)
+    canViewLeads
+      ? pool.query<{
+          cohort_started_learners: number;
+          cohort_submitted_learners: number;
+          cohort_lead_learners: number;
+          cohort_eligible_crm_learners: number;
+          cohort_confirmed_crm_learners: number;
+        }>(
+          `WITH filtered_attempts AS (
+             SELECT
+               ea.id AS attempt_id,
+               ea.visitor_id,
+               ea.learner_id,
+               ea.status,
+               ea.started_at
+             FROM exam_attempts ea
+             JOIN exam_versions ev ON ev.id = ea.version_id
+             JOIN exams e ON e.id = ev.exam_id
+             JOIN exam_standards es ON es.id = e.standard_id
+             WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
+               AND ${standardFilterSql}
+           ),
+           visitor_to_learner AS (
+             SELECT DISTINCT ON (ea_all.visitor_id)
+               ea_all.visitor_id,
+               ea_all.learner_id
+             FROM exam_attempts ea_all
+             WHERE ea_all.learner_id IS NOT NULL
+             ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+           ),
+           cohort_actors AS (
+             SELECT
+               COALESCE(fa.learner_id::text, vtl.learner_id::text, 'visitor:' || fa.visitor_id::text) AS actor_key,
+               NULLIF(MAX(COALESCE(fa.learner_id::text, vtl.learner_id::text)), '')::uuid AS resolved_learner_id,
+               BOOL_OR(fa.status IN ('submitted', 'graded')) AS has_submitted
+             FROM filtered_attempts fa
+             LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = fa.visitor_id
+             GROUP BY 1
+           )
+           SELECT
+             COUNT(*)::int AS cohort_started_learners,
+             COUNT(*) FILTER (WHERE ca.has_submitted)::int AS cohort_submitted_learners,
+             COUNT(*) FILTER (WHERE ca.has_submitted AND ld.id IS NOT NULL)::int AS cohort_lead_learners,
+             COUNT(*) FILTER (
+               WHERE ca.has_submitted
+                 AND ld.id IS NOT NULL
+                 AND ${isCrmEligibleSql}
+             )::int AS cohort_eligible_crm_learners,
+             COUNT(*) FILTER (
+               WHERE ca.has_submitted
+                 AND ld.id IS NOT NULL
+                 AND ${isCrmEligibleSql}
+                 AND $3::boolean = true
+                 AND ${confirmedRealCrmSql}
+             )::int AS cohort_confirmed_crm_learners
+           FROM cohort_actors ca
+           LEFT JOIN leads ld ON ld.learner_id = ca.resolved_learner_id
+           LEFT JOIN learners lr ON lr.id = ca.resolved_learner_id
+           LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
+           LEFT JOIN crm_links cl ON cl.learner_id = lr.id`,
+          [cutoff, filters.standard, crmConfigured],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 6. Separated 6 Consent/Guardian/CRM Lead Compliance Metrics (aligned time + standard)
     canViewLeads
       ? pool.query<{
           total_leads: number;
-          verified_leads: number;
-          valid_consent_leads: number;
+          phone_verified_count: number;
+          education_consent_count: number;
+          career_marketing_consent_count: number;
+          guardian_verified_or_adult_count: number;
+          eligible_for_crm_count: number;
+          crm_confirmed_count: number;
           hot_leads: number;
           under18_pending_guardian: number;
-          synced_crm_count: number;
         }>(
           `SELECT
              COUNT(DISTINCT ld.id)::int AS total_leads,
-             COUNT(DISTINCT ld.id) FILTER (WHERE lr.phone_verified_at IS NOT NULL)::int AS verified_leads,
+             COUNT(DISTINCT ld.id) FILTER (WHERE lr.phone_verified_at IS NOT NULL)::int AS phone_verified_count,
+             COUNT(DISTINCT ld.id) FILTER (WHERE ${activeEducationConsentSql})::int AS education_consent_count,
+             COUNT(DISTINCT ld.id) FILTER (WHERE ${activeCareerConsentSql})::int AS career_marketing_consent_count,
+             COUNT(DISTINCT ld.id) FILTER (WHERE ${verifiedAdultOrGuardianSql})::int AS guardian_verified_or_adult_count,
+             COUNT(DISTINCT ld.id) FILTER (WHERE ${isCrmEligibleSql})::int AS eligible_for_crm_count,
+             COUNT(DISTINCT ld.id) FILTER (WHERE $3::boolean = true AND ${confirmedRealCrmSql})::int AS crm_confirmed_count,
              COUNT(DISTINCT ld.id) FILTER (
-               WHERE lr.phone_verified_at IS NOT NULL
-                 AND (
-                   SELECT c.action
-                   FROM consents c
-                   JOIN consent_texts ct ON ct.id = c.consent_text_id
-                   JOIN consent_purposes cp ON cp.id = ct.purpose_id
-                   WHERE c.learner_id = lr.id AND cp.code = 'shd_education'
-                   ORDER BY c.recorded_at DESC, c.id DESC
-                   LIMIT 1
-                 ) = 'granted'
-                 AND (NOT lr.is_under_18 OR COALESCE(g.verification_status, 'pending') = 'approved')
-             )::int AS valid_consent_leads,
-             COUNT(DISTINCT ld.id) FILTER (WHERE ld.lead_temperature = 'hot')::int AS hot_leads,
+               WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'hot'
+             )::int AS hot_leads,
              COUNT(DISTINCT ld.id) FILTER (
-               WHERE lr.is_under_18 = true AND COALESCE(g.verification_status, 'pending') <> 'approved'
-             )::int AS under18_pending_guardian,
-             COUNT(DISTINCT cl.id)::int AS synced_crm_count
+               WHERE (COALESCE(lr.is_under_18, false) = true OR lr.age_group = 'student_under18')
+                 AND COALESCE(g.verification_status, 'pending') <> 'approved'
+             )::int AS under18_pending_guardian
            FROM leads ld
            JOIN learners lr ON lr.id = ld.learner_id
-           LEFT JOIN guardians g ON g.learner_id = lr.id
+           LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
            LEFT JOIN crm_links cl ON cl.learner_id = lr.id
            LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
            LEFT JOIN exam_versions ev ON ev.id = ea.version_id
            LEFT JOIN exams e ON e.id = ev.exam_id
-           WHERE ($1::timestamptz IS NULL OR ld.created_at >= $1)
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, ld.created_at) >= $1)
              AND (
                $2::text = 'all'
-               OR (e.id IS NOT NULL AND $2::text = 'osd' AND (e.provider_format ILIKE '%osd%' OR e.provider_format ILIKE '%ösd%' OR e.slug LIKE 'osd-%'))
-               OR (e.id IS NOT NULL AND $2::text = 'goethe' AND (e.provider_format ILIKE '%goethe%' OR e.slug LIKE 'goethe-%'))
+               OR (es.id IS NOT NULL AND ${standardFilterSql})
              )`,
-          [cutoff, filters.standard],
+          [cutoff, filters.standard, crmConfigured],
         )
-      : Promise.resolve({
-          rows: [],
-        }),
+      : Promise.resolve({ rows: [] }),
     canViewAcademicOps
       ? pool.query<{
           draft_cnt: number;
@@ -371,7 +531,7 @@ export async function getDashboardKpiData(options?: {
       : Promise.resolve({ rows: [] }),
   ]);
 
-  // SEC-07: Tuyệt đối KHÔNG truy vấn admin_demo_leads trong Production và KHÔNG trộn vào KPI thật
+  // SEC-07: Never query admin_demo_leads in Production and never mix demo counts into real KPIs.
   let demoContext: DemoIsolationContext | null = null;
   if (env.isDemoMode && env.runtimeStage !== 'production') {
     const demoRes = await pool
@@ -387,41 +547,66 @@ export async function getDashboardKpiData(options?: {
   const attemptRow = attemptStatsRes.rows[0];
   const totalAttempts = attemptRow?.total_attempts ?? 0;
   const completedAttempts = attemptRow?.completed_attempts ?? 0;
-  const completionRatePct =
-    totalAttempts > 0 ? Math.min(100, Math.round((completedAttempts / totalAttempts) * 100)) : 0;
+  const completionRatePct = toPctOrNull(completedAttempts, totalAttempts);
   const gradedCount = attemptRow?.graded_count ?? 0;
-  const averageScorePct =
-    gradedCount > 0 && attemptRow?.avg_percentage !== null && attemptRow?.avg_percentage !== undefined
-      ? Number(attemptRow.avg_percentage)
-      : null;
-  const passRatePct =
-    gradedCount > 0 ? Math.round(((attemptRow?.passed_count ?? 0) / gradedCount) * 100) : null;
 
-  const attemptBucketMap = new Map(providerAttemptsRes.rows.map((r) => [r.bucket, r.cnt]));
-  const bankBucketMap = new Map(publishedBanksRes.rows.map((r) => [r.bucket, r.exam_count]));
+  const fullTest: AttemptSegmentMetrics = {
+    totalAttempts: attemptRow?.full_test_attempts ?? 0,
+    completedAttempts: attemptRow?.full_test_completed ?? 0,
+    completionRatePct: toPctOrNull(
+      attemptRow?.full_test_completed ?? 0,
+      attemptRow?.full_test_attempts ?? 0,
+    ),
+    gradedCount: attemptRow?.full_test_graded ?? 0,
+    averageScorePct:
+      (attemptRow?.full_test_graded ?? 0) > 0 &&
+      attemptRow?.full_test_avg_pct !== null &&
+      attemptRow?.full_test_avg_pct !== undefined
+        ? Number(attemptRow.full_test_avg_pct)
+        : null,
+    passRatePct: toPctOrNull(attemptRow?.full_test_passed ?? 0, attemptRow?.full_test_graded ?? 0),
+  };
 
-  const rawBuckets: Array<{ label: string; key: string; toneClass: string; show: boolean }> = [
-    { label: 'ÖSD B1', key: 'ÖSD B1', toneClass: 'bg-[#da2527]', show: filters.standard !== 'goethe' },
-    { label: 'Goethe B1', key: 'Goethe B1', toneClass: 'bg-emerald-600', show: filters.standard !== 'osd' },
-    { label: 'ÖSD B2', key: 'ÖSD B2', toneClass: 'bg-indigo-600', show: filters.standard !== 'goethe' },
-  ];
+  const skillOnly: AttemptSegmentMetrics = {
+    totalAttempts: attemptRow?.skill_only_attempts ?? 0,
+    completedAttempts: attemptRow?.skill_only_completed ?? 0,
+    completionRatePct: toPctOrNull(
+      attemptRow?.skill_only_completed ?? 0,
+      attemptRow?.skill_only_attempts ?? 0,
+    ),
+    gradedCount: attemptRow?.skill_only_graded ?? 0,
+    averageScorePct:
+      (attemptRow?.skill_only_graded ?? 0) > 0 &&
+      attemptRow?.skill_only_avg_pct !== null &&
+      attemptRow?.skill_only_avg_pct !== undefined
+        ? Number(attemptRow.skill_only_avg_pct)
+        : null,
+    passRatePct: toPctOrNull(
+      attemptRow?.skill_only_passed ?? 0,
+      attemptRow?.skill_only_graded ?? 0,
+    ),
+  };
 
-  const visibleBuckets = rawBuckets.filter((b) => b.show);
-  const bucketAttemptTotal = visibleBuckets.reduce(
-    (sum, b) => sum + (attemptBucketMap.get(b.key) ?? 0),
-    0,
-  );
+  // Headline average & pass rate strictly represent Full Tests (never diluted by single-skill practice attempts).
+  const averageScorePct = fullTest.averageScorePct;
+  const passRatePct = fullTest.passRatePct;
 
-  const distribution: ProviderDistributionItem[] = visibleBuckets.map((b) => {
-    const attempts = attemptBucketMap.get(b.key) ?? 0;
-    return {
-      label: b.label,
-      attempts,
-      publishedExams: bankBucketMap.get(b.key) ?? 0,
-      sharePct: bucketAttemptTotal > 0 ? Math.round((attempts / bucketAttemptTotal) * 100) : 0,
-      toneClass: b.toneClass,
-    };
-  });
+  const totalDistAttempts = dynamicDistRes.rows.reduce((sum, r) => sum + r.attempt_count, 0);
+  const distribution: ProviderDistributionItem[] = dynamicDistRes.rows.map((row, idx) => ({
+    standardCode: row.standard_code,
+    standardName: row.standard_name,
+    levelCode: row.level_code,
+    label: row.bucket_label,
+    attempts: row.attempt_count,
+    publishedExams: row.published_exams,
+    sharePct: toPctOrNull(row.attempt_count, totalDistAttempts),
+    toneClass: DISTRIBUTION_TONES[idx % DISTRIBUTION_TONES.length]!,
+  }));
+
+  const availableStandards: AvailableExamStandardOption[] = standardsRes.rows.map((s) => ({
+    code: s.code,
+    name: s.name,
+  }));
 
   const topWrongQuestions: WrongQuestionItem[] = wrongQuestionsRes.rows.map((row) => ({
     sourceQuestionId: row.source_question_id,
@@ -433,61 +618,127 @@ export async function getDashboardKpiData(options?: {
     attemptCount: row.attempt_count,
     wrongCount: row.wrong_count,
     wrongRatePct: row.attempt_count > 0 ? Math.round((row.wrong_count / row.attempt_count) * 100) : 0,
+    isSmallSample: row.attempt_count < 5,
+    smallSampleWarning:
+      row.attempt_count < 5
+        ? 'Cỡ mẫu nhỏ (< 5 lượt chấm) — chưa đủ kết luận học thuật'
+        : null,
   }));
+  const hasSmallSampleWrongQuestions = topWrongQuestions.some((q) => q.isSmallSample);
 
   let conversion: ConversionKpiBlock | null = null;
   let under18PendingGuardian = 0;
   if (canViewLeads) {
-    const cRow = conversionStatsRes.rows[0];
+    const fRow = cohortFunnelRes.rows[0];
+    const cRow = leadComplianceRes.rows[0];
+
+    const cohortStarted = fRow?.cohort_started_learners ?? 0;
+    const cohortSubmitted = fRow?.cohort_submitted_learners ?? 0;
+    const cohortLead = fRow?.cohort_lead_learners ?? 0;
+    const cohortEligible = fRow?.cohort_eligible_crm_learners ?? 0;
+    const cohortConfirmedRaw = fRow?.cohort_confirmed_crm_learners ?? 0;
+    const cohortConfirmed = crmConfigured ? cohortConfirmedRaw : null;
+
     const totalLeads = cRow?.total_leads ?? 0;
-    const verifiedLeads = cRow?.verified_leads ?? 0;
-    const validConsentLeads = cRow?.valid_consent_leads ?? 0;
+    const phoneVerifiedCount = cRow?.phone_verified_count ?? 0;
+    const educationConsentCount = cRow?.education_consent_count ?? 0;
+    const careerMarketingConsentCount = cRow?.career_marketing_consent_count ?? 0;
+    const guardianVerifiedOrAdultCount = cRow?.guardian_verified_or_adult_count ?? 0;
+    const eligibleForCrmCount = cRow?.eligible_for_crm_count ?? 0;
+    const crmConfirmedCount = crmConfigured ? (cRow?.crm_confirmed_count ?? 0) : null;
     const hotProgramLeads = cRow?.hot_leads ?? 0;
     under18PendingGuardian = cRow?.under18_pending_guardian ?? 0;
-    const syncedCrmCount = cRow?.synced_crm_count ?? 0;
 
-    const funnelBaseline = Math.max(1, totalAttempts);
+    const crmSyncRatePct =
+      crmConfigured && crmConfirmedCount !== null
+        ? toPctOrNull(crmConfirmedCount, eligibleForCrmCount)
+        : null;
+
+    const funnel: FunnelStage[] = [
+      {
+        key: 'started',
+        label: 'Người học bắt đầu thi (duy nhất)',
+        count: cohortStarted,
+        stepConversionPct: cohortStarted > 0 ? 100 : null,
+        cohortConversionPct: cohortStarted > 0 ? 100 : null,
+        conversionPct: cohortStarted > 0 ? 100 : null,
+        displayValue: cohortStarted > 0 ? '100%' : 'N/A',
+      },
+      {
+        key: 'submitted',
+        label: 'Người học nộp bài',
+        count: cohortSubmitted,
+        stepConversionPct: toPctOrNull(cohortSubmitted, cohortStarted),
+        cohortConversionPct: toPctOrNull(cohortSubmitted, cohortStarted),
+        conversionPct: toPctOrNull(cohortSubmitted, cohortStarted),
+        displayValue:
+          toPctOrNull(cohortSubmitted, cohortStarted) !== null
+            ? `${toPctOrNull(cohortSubmitted, cohortStarted)}%`
+            : 'N/A',
+      },
+      {
+        key: 'lead',
+        label: 'Lead định danh (trong cohort)',
+        count: cohortLead,
+        stepConversionPct: toPctOrNull(cohortLead, cohortSubmitted),
+        cohortConversionPct: toPctOrNull(cohortLead, cohortStarted),
+        conversionPct: toPctOrNull(cohortLead, cohortSubmitted),
+        displayValue:
+          toPctOrNull(cohortLead, cohortSubmitted) !== null
+            ? `${toPctOrNull(cohortLead, cohortSubmitted)}%`
+            : 'N/A',
+      },
+      {
+        key: 'eligible_crm',
+        label: 'Đủ điều kiện chuyển CRM (SĐT + shd_career + PH)',
+        count: cohortEligible,
+        stepConversionPct: toPctOrNull(cohortEligible, cohortLead),
+        cohortConversionPct: toPctOrNull(cohortEligible, cohortStarted),
+        conversionPct: toPctOrNull(cohortEligible, cohortLead),
+        displayValue:
+          toPctOrNull(cohortEligible, cohortLead) !== null
+            ? `${toPctOrNull(cohortEligible, cohortLead)}%`
+            : 'N/A',
+      },
+      {
+        key: 'confirmed_crm',
+        label: 'Đã đồng bộ One Center CRM thật',
+        count: cohortConfirmed,
+        stepConversionPct:
+          cohortConfirmed !== null ? toPctOrNull(cohortConfirmed, cohortEligible) : null,
+        cohortConversionPct:
+          cohortConfirmed !== null ? toPctOrNull(cohortConfirmed, cohortStarted) : null,
+        conversionPct:
+          cohortConfirmed !== null ? toPctOrNull(cohortConfirmed, cohortEligible) : null,
+        displayValue: !crmConfigured
+          ? 'N/A'
+          : toPctOrNull(cohortConfirmed ?? 0, cohortEligible) !== null
+            ? `${toPctOrNull(cohortConfirmed ?? 0, cohortEligible)}%`
+            : 'N/A',
+        note: !crmConfigured ? CRM_NOT_CONFIGURED_REASON : undefined,
+      },
+    ];
+
     conversion = {
+      cohortUniqueStartedLearners: cohortStarted,
+      cohortUniqueSubmittedLearners: cohortSubmitted,
       totalLeads,
-      verifiedLeads,
-      validConsentLeads,
+      phoneVerifiedCount,
+      educationConsentCount,
+      careerMarketingConsentCount,
+      guardianVerifiedOrAdultCount,
+      eligibleForCrmCount,
+      crmConfirmedCount,
+      crmConfigured,
+      crmStatusLabel: crmConfigured ? 'Đã kết nối One Center CRM' : CRM_NOT_CONFIGURED_REASON,
+      crmSyncRatePct,
+      verifiedLeads: phoneVerifiedCount,
+      validConsentLeads: eligibleForCrmCount,
       hotProgramLeads,
       under18PendingGuardianLeads: under18PendingGuardian,
-      syncedCrmCount,
-      crmConversionRatePct:
-        syncedCrmCount > 0 && totalLeads > 0 ? Math.round((syncedCrmCount / totalLeads) * 100) : null,
-      funnel: [
-        {
-          label: 'Bắt đầu làm bài (DB thật)',
-          count: totalAttempts,
-          conversionPct: totalAttempts > 0 ? 100 : 0,
-        },
-        {
-          label: 'Hoàn thành & nộp bài',
-          count: completedAttempts,
-          conversionPct: totalAttempts > 0 ? Math.round((completedAttempts / funnelBaseline) * 100) : 0,
-        },
-        {
-          label: 'Lead định danh (Lead Gate)',
-          count: totalLeads,
-          conversionPct:
-            completedAttempts > 0
-              ? Math.min(100, Math.round((totalLeads / completedAttempts) * 100))
-              : 0,
-        },
-        {
-          label: 'Consent hợp lệ & SĐT xác thực',
-          count: validConsentLeads,
-          conversionPct:
-            totalLeads > 0 ? Math.min(100, Math.round((validConsentLeads / totalLeads) * 100)) : 0,
-        },
-        {
-          label: 'Đồng bộ One Center CRM (crm_links)',
-          count: syncedCrmCount,
-          conversionPct:
-            totalLeads > 0 ? Math.min(100, Math.round((syncedCrmCount / totalLeads) * 100)) : 0,
-        },
-      ],
+      syncedCrmCount: crmConfirmedCount,
+      crmConversionRatePct: crmSyncRatePct,
+      funnel,
       unconnectedMetrics: {
         seoVisits: {
           label: 'Lượt truy cập SEO',
@@ -539,10 +790,12 @@ export async function getDashboardKpiData(options?: {
     process.env.PII_ENCRYPTION_KEY && process.env.PII_ENCRYPTION_KEY.trim().length >= 32,
   );
 
-  // M01.04 Actionable Alerts — luôn lọc chặt theo quyền RBAC của vai trò đang đăng nhập
-  const candidateAlerts: Array<DashboardAlertItem & { requiredPermissions: readonly AdminPermission[] }> = [];
+  // M01.04 Actionable Alerts — strictly filtered by RBAC permissions
+  const candidateAlerts: Array<
+    DashboardAlertItem & { requiredPermissions: readonly AdminPermission[] }
+  > = [];
 
-  if (draftPipeline && (draftPipeline.draft + draftPipeline.aiChecked + draftPipeline.approved > 0)) {
+  if (draftPipeline && draftPipeline.draft + draftPipeline.aiChecked + draftPipeline.approved > 0) {
     const waitingCount = draftPipeline.draft + draftPipeline.aiChecked + draftPipeline.approved;
     candidateAlerts.push({
       id: 'drafts-pending-review',
@@ -592,7 +845,8 @@ export async function getDashboardKpiData(options?: {
       severity: 'info',
       category: 'system',
       title: 'Cloudflare R2 Storage chưa cấu hình đầy đủ',
-      detail: 'Thiếu biến môi trường R2_S3_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY; presigned upload Audio đang tạm tắt.',
+      detail:
+        'Thiếu biến môi trường R2_S3_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY; presigned upload Audio đang tạm tắt.',
       count: 1,
       actionLabel: 'Kiểm tra Ngân hàng đề',
       actionHref: '/exams',
@@ -620,7 +874,8 @@ export async function getDashboardKpiData(options?: {
       severity: 'info',
       category: 'system',
       title: 'Hệ thống đang chạy ở chế độ Demo Cô lập',
-      detail: 'Đăng nhập nhanh Demo đang bật; KPI thực ở trên tuyệt đối không cộng dữ liệu từ admin_demo_leads.',
+      detail:
+        'Đăng nhập nhanh Demo đang bật; KPI thực ở trên tuyệt đối không cộng dữ liệu từ admin_demo_leads.',
       count: 1,
       actionLabel: 'Quản trị Nhân sự',
       actionHref: '/staff',
@@ -643,8 +898,12 @@ export async function getDashboardKpiData(options?: {
       gradedCount,
       averageScorePct,
       passRatePct,
+      fullTest,
+      skillOnly,
       distribution,
+      availableStandards,
       topWrongQuestions,
+      hasSmallSampleWrongQuestions,
     },
     conversion,
     operations: {

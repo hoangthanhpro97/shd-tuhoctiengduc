@@ -59,9 +59,9 @@
 
 > Mọi chức năng dưới đây chỉ đạt nghiệm thu khi đồng thời thỏa: **RBAC đúng ma trận**, **Dữ liệu bền vững DB thật**, **Audit Log các hành vi ghi nhạy cảm**, và **Không hồi quy phòng thi Web**.
 
-- **M01 — Dashboard Điều hành (`AC-M01-01` .. `AC-M01-04`):**
-  - `AC-M01-01` (`M01.01` KPI học thuật): Số lượt thi/hoàn thành/tỷ lệ đạt khớp `COUNT` trực tiếp từ `exam_attempts` + `results` (`±0`); top câu sai lấy từ `result_item_scores`.
-  - `AC-M01-02` (`M01.02` KPI chuyển đổi): Tỷ lệ chuyển đổi Lead/OTP tính trên `leads` thật; mục chưa tích hợp (CAC/ROI ở R1) hiện `Chưa kết nối` thay vì bịa số.
+- **M01 — Dashboard Điều hành (`AC-M01-01` .. `AC-M01-04`, chuẩn hóa `QH-01`):**
+  - `AC-M01-01` (`M01.01` KPI học thuật): Số lượt thi/hoàn thành khớp `exam_attempts` theo `(range, standard)`; tách biệt rõ `Full Test` và `Skill-only Attempt` khi tính `averageScore` & `passRate`; tổng hợp động `exam_standards x levels`; top câu sai lấy từ `result_item_scores` kèm cảnh báo cỡ mẫu nhỏ `< 5` lượt chấm.
+  - `AC-M01-02` (`M01.02` KPI chuyển đổi): Phễu chuyển đổi tính theo người học duy nhất (`visitor_id`/`learner_id`) trong cùng cohort lọc, tuần tự không quá 100%; tách 6 chỉ số Consent/Guardian (`phoneVerified`, `shd_education`, `shd_career`, `guardianVerifiedOrAdult`, `eligibleForCrm`, `crmConfirmed`); loại bỏ `OC-DEMO-*` và trả `null` (`N/A — Chưa kết nối CRM thật`) khi chưa nối One Center CRM thật; SEO/CAC/ROI trả `N/A`.
   - `AC-M01-03` (`M01.03` KPI vận hành): Hiển thị chính xác số nháp chờ duyệt, số asset lỗi/chưa confirm, số bản ghi `crm_outbox` đang lỗi.
   - `AC-M01-04` (`M01.04` Cảnh báo cần xử lý): Liệt kê đủ đề chờ duyệt >48h, lead `<18` chưa xác minh phụ huynh, outbox dead-letter kèm link bấm tới hàng đợi xử lý.
 - **M02 — Danh mục Học tập (`AC-M02-01` .. `AC-M02-05`):**
@@ -94,14 +94,14 @@
 - **M07 — Quản lý Học viên (`AC-M07-01` .. `AC-M07-04`):**
   - `AC-M07-01` (`M07.01` Hồ sơ): Danh sách học viên phân trang server; cột PII (SĐT/Email) tự động ẩn (`***`) với `teacher` & `consultant`.
   - `AC-M07-02` (`M07.02` Lịch sử học tập): Hiển thị dòng thời gian `learning_events` & `attempt_audio_plays` của học viên từ DB.
-  - `AC-M07-03` (`M07.03` Kết quả thi): Xem toàn bộ các lần thi/điểm chi tiết từng kỹ năng (`results`, `result_section_scores`), persist 100% sau reload.
-  - `AC-M07-04` (`M07.04` Mục tiêu học): Hiển thị và cập nhật mục tiêu trình độ/lịch thi của học viên có ghi log thay đổi.
-- **M08 — Lead Lifecycle (`AC-M08-01` .. `AC-M08-05`):**
-  - `AC-M08-01` (`M08.01` Tất cả Lead): `/leads` phân trang DB server (`page`, `pageSize`, `search`), 0 `admin_demo_leads` trong chế độ Real; `"Mở khóa SĐT"` giải mã 1 hồ sơ + ghi `VIEW_LEAD_PHONE` + rate-limit.
-  - `AC-M08-02` (`M08.02` Hot / Warm / Nurture): Bộ lọc nhiệt độ Lead khớp `leads.lead_temperature` & ngưỡng điểm chuẩn.
+  - `AC-M07-03` (`M07.03` Kết quả thi): Xem toàn bộ các lần thi/điểm chi tiết từng kỹ năng (`results`, `result_section_scores`), persist 100% sau reload; hiển thị trung thực kết quả theo đề đã thi (`Đạt / Gần đạt / Chưa đạt chuẩn <Level>`) + kỹ năng yếu + `Chưa đánh giá chính thức (chờ chuẩn học thuật)` (tuyệt đối không gán `A1`/`A2` cho bài B1/B2 không đạt).
+  - `AC-M07-04` (`M07.04` Mục tiêu học): Hiển thị và cập nhật mục tiêu trình độ/lịch thi của học viên có ghi log thay đổi; trả `null` / `Chưa có dữ liệu` khi học viên chưa có bài đã chấm.
+- **M08 — Lead Lifecycle (`AC-M08-01` .. `AC-M08-05`, chuẩn hóa `QH-01`):**
+  - `AC-M08-01` (`M08.01` Tất cả Lead): `/leads` phân trang DB server (`page`, `pageSize`, `search`), 0 `admin_demo_leads` trong chế độ Real; `"Mở khóa SĐT"` giải mã 1 hồ sơ + ghi `VIEW_LEAD_PHONE` + rate-limit; trạng thái CRM chuẩn 5 mức (`not_configured`, `pending`, `queued`, `delivered`, `failed`) thống nhất với `M01.02` (bỏ `OC-DEMO-*`).
+  - `AC-M08-02` (`M08.02` Hot / Warm / Nurture): Bộ lọc nhiệt độ Lead khớp `leads.lead_temperature` / `lifecycle_tier` & ngưỡng điểm chuẩn.
   - `AC-M08-03` (`M08.03` Nhóm vòng đời): Lọc và hiển thị đủ **5 nhóm vòng đời "Không Bỏ Sót"** (`Cấp 2–3`, `Lớp 12`, `Sinh viên`, `Vượt tuổi §18b`, `>35t / Thân nhân Đức`) từ `LeadGateModal` không mất dữ liệu.
-  - `AC-M08-04` (`M08.04` Tín hiệu học thuật): Drawer Lead hiển thị chi tiết bài thi gần nhất + kỹ năng yếu từ `lead_signals`.
-  - `AC-M08-05` (`M08.05` Consent & phụ huynh): Hiển thị badge Consent từng mục đích & Trạng thái Phụ huynh (`<18`), chặn sync khi chưa hợp lệ.
+  - `AC-M08-04` (`M08.04` Tín hiệu học thuật): Drawer Lead hiển thị chi tiết bài thi gần nhất + kết quả theo đề (`Đạt / Gần đạt / Chưa đạt chuẩn`) + kỹ năng yếu từ `lead_signals`, không hạ cấp `A1`/`A2`.
+  - `AC-M08-05` (`M08.05` Consent & phụ huynh): Tách biệt `shd_education` vs `shd_career` + `marketing_opt_out_at` + Trạng thái Phụ huynh (`<18`), tính cờ `crmEligible` đồng bộ 100% với `M01.02` và chặn sync khi chưa đủ điều kiện.
 - **M09 — One Center CRM (`AC-M09-01` .. `AC-M09-05`, `R2 / BLOCKED External`):**
   - `AC-M09-01` (`M09.01` Hàng đợi đồng bộ): Bấm Sync/Lead hợp lệ tạo đúng 1 dòng `crm_outbox (pending, idempotency_key)`, tuân thủ `chk_crm_outbox_payload_no_pii`.
   - `AC-M09-02` (`M09.02` Thành công): `apps/worker` khóa `FOR UPDATE SKIP LOCKED`, giải mã PII có audit, ghi `delivered` + mã CRM thật vào `crm_links` (0 fake `OC-DEMO-*`).

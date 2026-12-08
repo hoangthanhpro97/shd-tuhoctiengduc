@@ -203,12 +203,15 @@ export function StudentsClient({
       render: (row) => (
         <div className="space-y-1">
           {row.hasVerifiedScoreData ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge label={row.progressLabel} tone="success" />
-              <span className="text-xs text-slate-500">
-                ({row.gradedCount}/{row.attemptsCount} lượt đã chấm)
-              </span>
-            </div>
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge label={row.progressLabel} tone="success" />
+                <span className="text-xs text-slate-500">
+                  ({row.gradedCount}/{row.attemptsCount} lượt đã chấm)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">{row.officialCefrStatus}</p>
+            </>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusBadge label="Chưa có dữ liệu" tone="neutral" />

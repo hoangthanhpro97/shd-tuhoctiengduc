@@ -58,7 +58,7 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     delete process.env.R2_ACCESS_KEY_ID;
     delete process.env.R2_SECRET_ACCESS_KEY;
 
-    mockAdminQuery.mockImplementation(async (sql: string) => {
+    mockAdminQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       if (normalized.includes('AS total_attempts')) {
         return {
@@ -67,27 +67,65 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
               total_attempts: 4,
               completed_attempts: 3,
               graded_count: 3,
-              avg_percentage: '72.5',
-              passed_count: 2,
+              full_test_attempts: 3,
+              full_test_completed: 2,
+              full_test_graded: 2,
+              full_test_avg_pct: '72.5',
+              full_test_passed: 2,
+              skill_only_attempts: 1,
+              skill_only_completed: 1,
+              skill_only_graded: 1,
+              skill_only_avg_pct: '0.0',
+              skill_only_passed: 0,
             },
           ],
         };
       }
-      if (normalized.includes('AS cnt FROM exam_attempts')) {
+      if (normalized.includes('AS bucket_label')) {
+        const standardParam = String(params[1] ?? 'all');
+        const allRows = [
+          {
+            standard_code: 'oesd',
+            standard_name: 'ÖSD',
+            level_code: 'B1',
+            level_rank: 3,
+            bucket_label: 'ÖSD B1',
+            published_exams: 15,
+            attempt_count: 2,
+          },
+          {
+            standard_code: 'goethe',
+            standard_name: 'Goethe',
+            level_code: 'B1',
+            level_rank: 3,
+            bucket_label: 'Goethe B1',
+            published_exams: 10,
+            attempt_count: 1,
+          },
+          {
+            standard_code: 'oesd',
+            standard_name: 'ÖSD',
+            level_code: 'B2',
+            level_rank: 4,
+            bucket_label: 'ÖSD B2',
+            published_exams: 6,
+            attempt_count: 1,
+          },
+        ];
         return {
-          rows: [
-            { bucket: 'ÖSD B1', cnt: 2 },
-            { bucket: 'ÖSD B2', cnt: 1 },
-            { bucket: 'Goethe B1', cnt: 1 },
-          ],
+          rows:
+            standardParam === 'osd'
+              ? allRows.filter((r) => r.standard_code === 'oesd')
+              : standardParam === 'goethe'
+                ? allRows.filter((r) => r.standard_code === 'goethe')
+                : allRows,
         };
       }
-      if (normalized.includes('AS exam_count FROM exams')) {
+      if (normalized.includes('FROM exam_standards WHERE is_active = true')) {
         return {
           rows: [
-            { bucket: 'ÖSD B1', exam_count: 15 },
-            { bucket: 'ÖSD B2', exam_count: 6 },
-            { bucket: 'Goethe B1', exam_count: 10 },
+            { code: 'oesd', name: 'ÖSD' },
+            { code: 'goethe', name: 'Goethe' },
           ],
         };
       }
@@ -107,16 +145,32 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
           ],
         };
       }
-      if (normalized.includes('AS total_leads')) {
+      if (normalized.includes('AS cohort_started_learners')) {
+        return {
+          rows: [
+            {
+              cohort_started_learners: 4,
+              cohort_submitted_learners: 3,
+              cohort_lead_learners: 2,
+              cohort_eligible_crm_learners: 1,
+              cohort_confirmed_crm_learners: 0,
+            },
+          ],
+        };
+      }
+      if (normalized.includes('AS phone_verified_count')) {
         return {
           rows: [
             {
               total_leads: 2,
-              verified_leads: 2,
-              valid_consent_leads: 1,
+              phone_verified_count: 2,
+              education_consent_count: 2,
+              career_marketing_consent_count: 1,
+              guardian_verified_or_adult_count: 1,
+              eligible_for_crm_count: 1,
+              crm_confirmed_count: 0,
               hot_leads: 1,
               under18_pending_guardian: 1,
-              synced_crm_count: 0,
             },
           ],
         };
@@ -163,17 +217,22 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(data.academic.completedAttempts).toBe(3);
     expect(data.academic.completionRatePct).toBe(75);
     expect(data.academic.averageScorePct).toBe(72.5);
-    expect(data.academic.passRatePct).toBe(67);
+    expect(data.academic.passRatePct).toBe(100);
+    expect(data.academic.skillOnly.gradedCount).toBe(1);
     expect(data.academic.distribution.map((d) => d.label)).toEqual(['ÖSD B1', 'Goethe B1', 'ÖSD B2']);
 
-    // Conversion matches DB (total_leads = 2, synced_crm_count = 0, NEVER 18 demo leads)
+    // Conversion matches DB (total_leads = 2, crmConfirmedCount = null when unconfigured)
     expect(data.conversion?.totalLeads).toBe(2);
-    expect(data.conversion?.syncedCrmCount).toBe(0);
+    expect(data.conversion?.crmConfirmedCount).toBeNull();
     expect(data.conversion?.crmConversionRatePct).toBeNull();
     expect(data.conversion?.funnel[0]).toEqual({
-      label: 'Bắt đầu làm bài (DB thật)',
+      key: 'started',
+      label: 'Người học bắt đầu thi (duy nhất)',
       count: 4,
       conversionPct: 100,
+      stepConversionPct: 100,
+      cohortConversionPct: 100,
+      displayValue: '100%',
     });
     expect(data.conversion?.unconnectedMetrics.seoVisits).toMatchObject({ value: null, displayValue: 'N/A' });
     expect(data.conversion?.unconnectedMetrics.cac).toMatchObject({ value: null, displayValue: 'N/A' });

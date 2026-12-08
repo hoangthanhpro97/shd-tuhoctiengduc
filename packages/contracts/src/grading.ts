@@ -228,6 +228,62 @@ export const AttemptResultPublicPayloadSchema = z
     }
   });
 
+export const OFFICIAL_CEFR_PENDING_LABEL = 'Chưa đánh giá chính thức (chờ chuẩn học thuật)' as const;
+
+export type ExamBenchmarkStatusCode = 'pass' | 'near_pass' | 'not_pass';
+
+export function deriveBenchmarkStatusFromScore(input: {
+  benchmarkStatusCode?: ExamBenchmarkStatusCode | null;
+  percentage?: number | null;
+  passingPercentage?: number | null;
+}): ExamBenchmarkStatusCode | null {
+  if (
+    input.benchmarkStatusCode === 'pass' ||
+    input.benchmarkStatusCode === 'near_pass' ||
+    input.benchmarkStatusCode === 'not_pass'
+  ) {
+    return input.benchmarkStatusCode;
+  }
+  if (input.percentage === null || input.percentage === undefined || !Number.isFinite(input.percentage)) {
+    return null;
+  }
+  const threshold = input.passingPercentage ?? 60;
+  if (input.percentage >= threshold) return 'pass';
+  if (input.percentage >= threshold - 15) return 'near_pass';
+  return 'not_pass';
+}
+
+export function resolveExamOutcomeDisplay(input: {
+  examLevelCode?: string | null;
+  benchmarkStatusCode?: ExamBenchmarkStatusCode | null;
+  percentage?: number | null;
+  passingPercentage?: number | null;
+}): {
+  examLevelCode: string | null;
+  benchmarkStatusCode: ExamBenchmarkStatusCode | null;
+  examOutcomeLabel: string;
+  officialCefrStatus: typeof OFFICIAL_CEFR_PENDING_LABEL;
+} {
+  const level = input.examLevelCode?.trim().toUpperCase() || null;
+  const status = deriveBenchmarkStatusFromScore(input);
+
+  let examOutcomeLabel = 'Chưa có dữ liệu';
+  if (status === 'pass') {
+    examOutcomeLabel = level ? `Đạt chuẩn ${level}` : 'Đạt chuẩn đề thi';
+  } else if (status === 'near_pass') {
+    examOutcomeLabel = level ? `Gần đạt chuẩn ${level}` : 'Gần đạt chuẩn đề thi';
+  } else if (status === 'not_pass') {
+    examOutcomeLabel = level ? `Chưa đạt chuẩn ${level}` : 'Chưa đạt chuẩn đề thi';
+  }
+
+  return {
+    examLevelCode: level,
+    benchmarkStatusCode: status,
+    examOutcomeLabel,
+    officialCefrStatus: OFFICIAL_CEFR_PENDING_LABEL,
+  };
+}
+
 export type NormalizeRule = z.infer<typeof NormalizeRuleSchema>;
 export type QuestionKeyDetail = z.infer<typeof QuestionKeyDetailSchema>;
 export type ServerExamKeyPayload = z.infer<typeof ServerExamKeyPayloadSchema>;

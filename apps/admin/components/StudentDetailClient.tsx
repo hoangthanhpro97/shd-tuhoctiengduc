@@ -313,13 +313,27 @@ export function StudentDetailClient({
                 </dd>
               </div>
               <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                <dt className="text-slate-500">Kết quả CEFR gần nhất</dt>
+                <dt className="text-slate-500">Kết quả theo đề đã thi</dt>
                 <dd className="font-bold text-slate-900">
                   {progress.hasVerifiedScoreData
-                    ? `${progress.latestCefrEstimate ?? 'N/A'} (${Math.round(progress.latestPercentage ?? 0)}%)`
+                    ? `${progress.examOutcomeLabel} (${Math.round(progress.latestPercentage ?? 0)}%)`
                     : 'Chưa có dữ liệu (N/A)'}
                 </dd>
               </div>
+              <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                <dt className="text-slate-500">Đánh giá CEFR chính thức</dt>
+                <dd className="text-right font-semibold text-amber-800">
+                  {progress.officialCefrStatus}
+                </dd>
+              </div>
+              {progress.weakSkills.length > 0 && (
+                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Kỹ năng yếu</dt>
+                  <dd className="text-right font-semibold text-[#da2527]">
+                    {progress.weakSkills.join(', ')}
+                  </dd>
+                </div>
+              )}
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-500">Ghi chú học thuật</dt>
                 <dd className="max-w-xs text-right text-slate-700">
@@ -424,8 +438,16 @@ export function StudentDetailClient({
                             {Math.round(attempt.percentage)}%)
                           </p>
                           <p className="text-xs font-bold text-[#da2527]">
-                            Ước lượng CEFR: {attempt.cefrEstimateCode ?? 'N/A'}
+                            {attempt.examOutcomeLabel}
                           </p>
+                          <p className="text-[11px] text-slate-500">
+                            {attempt.officialCefrStatus}
+                          </p>
+                          {attempt.weakSkills.length > 0 && (
+                            <p className="text-[11px] font-semibold text-amber-700">
+                              Kỹ năng yếu: {attempt.weakSkills.join(', ')}
+                            </p>
+                          )}
                         </>
                       ) : (
                         <StatusBadge label={`Trạng thái: ${attempt.status} (N/A)`} tone="warning" />
@@ -522,11 +544,25 @@ export function StudentDetailClient({
             ) : (
               <dl className="mt-4 space-y-3 text-sm">
                 <div className="flex justify-between border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Ước lượng CEFR gần nhất</dt>
+                  <dt className="text-slate-500">Kết quả theo đề gần nhất</dt>
                   <dd className="font-extrabold text-[#da2527]">
-                    {progress.latestCefrEstimate ?? 'N/A'}
+                    {progress.examOutcomeLabel}
                   </dd>
                 </div>
+                <div className="flex justify-between border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Đánh giá CEFR chính thức</dt>
+                  <dd className="text-right font-semibold text-amber-800">
+                    {progress.officialCefrStatus}
+                  </dd>
+                </div>
+                {progress.weakSkills.length > 0 && (
+                  <div className="flex justify-between border-b border-slate-100 pb-2">
+                    <dt className="text-slate-500">Kỹ năng yếu</dt>
+                    <dd className="text-right font-semibold text-[#da2527]">
+                      {progress.weakSkills.join(', ')}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between border-b border-slate-100 pb-2">
                   <dt className="text-slate-500">Điểm % gần nhất</dt>
                   <dd className="font-bold text-slate-900">{progress.latestPercentage}%</dd>

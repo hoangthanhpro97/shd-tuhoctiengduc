@@ -91,36 +91,40 @@ export function DashboardClient({
 
   const academicCards = [
     {
-      label: 'Tổng lượt làm bài (DB thật)',
+      label: 'Hoạt động thi (Attempt Metrics)',
       value: data.academic.totalAttempts.toLocaleString('vi-VN'),
-      sub: `${data.academic.completedAttempts} bài đã nộp hoàn tất`,
+      sub: `Full Test: ${data.academic.fullTest.totalAttempts} lượt · Kỹ năng đơn: ${data.academic.skillOnly.totalAttempts} lượt`,
       icon: Activity,
       tone: 'bg-sky-50 text-sky-700',
     },
     {
-      label: 'Tỷ lệ hoàn thành',
-      value: `${data.academic.completionRatePct}%`,
-      sub: `${data.academic.gradedCount} bài đã chấm điểm`,
+      label: 'Tỷ lệ hoàn thành theo lượt',
+      value: data.academic.completionRatePct !== null ? `${data.academic.completionRatePct}%` : 'N/A',
+      sub: `${data.academic.completedAttempts}/${data.academic.totalAttempts} lượt nộp · ${data.academic.gradedCount} đã chấm`,
       icon: CheckCircle2,
       tone: 'bg-emerald-50 text-emerald-700',
     },
     {
-      label: 'Điểm trung bình',
+      label: 'Điểm trung bình (Full Test)',
       value: data.academic.averageScorePct !== null ? `${data.academic.averageScorePct}%` : 'N/A',
       sub:
-        data.academic.averageScorePct !== null
-          ? 'Tính từ bảng results thật'
-          : 'Chưa phát sinh bài thi đã chấm',
+        data.academic.skillOnly.gradedCount > 0
+          ? `Full Test: ${data.academic.fullTest.averageScorePct ?? 'N/A'}% (${data.academic.fullTest.gradedCount} lượt) · Kỹ năng đơn: ${data.academic.skillOnly.averageScorePct ?? 'N/A'}% (${data.academic.skillOnly.gradedCount} lượt)`
+          : data.academic.averageScorePct !== null
+            ? `Tính từ ${data.academic.fullTest.gradedCount} lượt Full Test đã chấm`
+            : 'Chưa phát sinh bài Full Test đã chấm',
       icon: Award,
       tone: 'bg-indigo-50 text-indigo-700',
     },
     {
-      label: 'Tỷ lệ đạt chuẩn (Pass)',
+      label: 'Tỷ lệ đạt chuẩn Full Test (Pass)',
       value: data.academic.passRatePct !== null ? `${data.academic.passRatePct}%` : 'N/A',
       sub:
-        data.academic.passRatePct !== null
-          ? 'Mức benchmark pass trên results'
-          : 'Chưa có dữ liệu đối soát đạt chuẩn',
+        data.academic.skillOnly.gradedCount > 0
+          ? `Full Test: ${data.academic.fullTest.passRatePct ?? 'N/A'}% · Kỹ năng đơn: ${data.academic.skillOnly.passRatePct ?? 'N/A'}%`
+          : data.academic.passRatePct !== null
+            ? 'Mức benchmark pass trên Full Test thật'
+            : 'Chưa có dữ liệu đối soát đạt chuẩn Full Test',
       icon: Flame,
       tone: 'bg-rose-50 text-[#da2527]',
     },
@@ -152,7 +156,12 @@ export function DashboardClient({
       key: 'attemptCount',
       header: 'Lượt chấm',
       align: 'right',
-      render: (row) => <span className="font-semibold text-slate-700">{row.attemptCount}</span>,
+      render: (row) => (
+        <div className="flex flex-col items-end gap-1">
+          <span className="font-semibold text-slate-700">{row.attemptCount}</span>
+          {row.isSmallSample && <StatusBadge label="Mẫu nhỏ (<5)" tone="warning" />}
+        </div>
+      ),
     },
     {
       key: 'wrongCount',
@@ -236,8 +245,15 @@ export function DashboardClient({
             value: standard,
             options: [
               { value: 'all', label: 'Tất cả chuẩn thi' },
-              { value: 'osd', label: 'Chỉ chuẩn ÖSD (B1/B2)' },
-              { value: 'goethe', label: 'Chỉ chuẩn Goethe B1' },
+              ...(data.academic.availableStandards.length > 0
+                ? data.academic.availableStandards.map((st) => ({
+                    value: st.code === 'oesd' ? 'osd' : st.code,
+                    label: `Chỉ chuẩn ${st.name}`,
+                  }))
+                : [
+                    { value: 'osd', label: 'Chỉ chuẩn ÖSD (B1/B2)' },
+                    { value: 'goethe', label: 'Chỉ chuẩn Goethe B1' },
+                  ]),
             ],
             onChange: (nextVal) =>
               void fetchFilteredDashboard(range, nextVal as DashboardExamStandard),
@@ -315,33 +331,39 @@ export function DashboardClient({
                 </p>
 
                 <div className="mt-4 space-y-3.5">
-                  {data.academic.distribution.map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5"
-                    >
-                      <div className="flex items-center justify-between text-xs font-bold">
-                        <span className="text-slate-900">{item.label}</span>
-                        <span className="text-slate-600">
-                          {item.attempts} lượt ({item.sharePct}%)
-                        </span>
+                  {data.academic.distribution.length === 0 ? (
+                    <p className="text-xs text-slate-500">Chưa có chuẩn khảo thí phù hợp bộ lọc.</p>
+                  ) : (
+                    data.academic.distribution.map((item) => (
+                      <div
+                        key={`${item.standardCode}-${item.levelCode}`}
+                        className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5"
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold">
+                          <span className="text-slate-900">{item.label}</span>
+                          <span className="text-slate-600">
+                            {item.attempts} lượt ({item.sharePct !== null ? `${item.sharePct}%` : 'N/A'})
+                          </span>
+                        </div>
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                          <div
+                            className={`h-full rounded-full ${item.toneClass}`}
+                            style={{
+                              width: `${item.attempts > 0 && item.sharePct !== null ? Math.max(4, item.sharePct) : 0}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                          {item.publishedExams} đề đang xuất bản
+                        </p>
                       </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                        <div
-                          className={`h-full rounded-full ${item.toneClass}`}
-                          style={{ width: `${item.attempts > 0 ? Math.max(4, item.sharePct) : 0}%` }}
-                        />
-                      </div>
-                      <p className="mt-1.5 text-[11px] font-medium text-slate-500">
-                        {item.publishedExams} đề đang xuất bản
-                      </p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
               <div className="lg:col-span-7">
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-extrabold text-slate-900">
                       Top câu hỏi hay sai nhất (result_item_scores)
@@ -350,6 +372,12 @@ export function DashboardClient({
                       Thống kê câu sai thực tế không lộ đáp án kín.
                     </p>
                   </div>
+                  {data.academic.hasSmallSampleWrongQuestions && (
+                    <StatusBadge
+                      label="Cảnh báo: Có câu cỡ mẫu nhỏ (<5 lượt chấm)"
+                      tone="warning"
+                    />
+                  )}
                 </div>
                 <DataTable
                   columns={wrongQuestionColumns}
@@ -382,10 +410,10 @@ export function DashboardClient({
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h3 className="text-base font-extrabold text-slate-900">
-                        Phễu đối soát thực tế trên PostgreSQL
+                        Phễu chuyển đổi theo Người học duy nhất (Unique Cohort Funnel)
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Mọi bước đều đếm trực tiếp từ DB thật, không nhân hệ số ước lượng.
+                        Thống nhất mẫu số theo người học duy nhất trong cùng khung thời gian &amp; chuẩn thi; loại trừ hoàn toàn bản ghi <code className="font-mono">OC-DEMO-*</code>.
                       </p>
                     </div>
                     <Users className="h-5 w-5 text-slate-400" />
@@ -394,7 +422,9 @@ export function DashboardClient({
                   <div className="space-y-3.5">
                     {data.conversion.funnel.map((stage, index) => {
                       const barPct =
-                        stage.count > 0 ? Math.max(6, Math.round((stage.count / maxFunnelCount) * 100)) : 0;
+                        stage.count !== null && stage.count > 0
+                          ? Math.max(6, Math.round((stage.count / maxFunnelCount) * 100))
+                          : 0;
                       const colors = [
                         'bg-slate-800',
                         'bg-sky-600',
@@ -403,18 +433,21 @@ export function DashboardClient({
                         'bg-[#da2527]',
                       ];
                       return (
-                        <div key={stage.label} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs font-bold">
+                        <div key={stage.key} className="space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                             <span className="text-slate-700">
                               {index + 1}. {stage.label}
                             </span>
                             <span className="text-slate-900">
-                              {stage.count.toLocaleString('vi-VN')}{' '}
+                              {stage.count !== null ? stage.count.toLocaleString('vi-VN') : 'N/A'}{' '}
                               <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold text-[#da2527]">
-                                {stage.conversionPct}%
+                                {stage.displayValue}
                               </span>
                             </span>
                           </div>
+                          {stage.note && (
+                            <p className="text-[11px] font-semibold text-amber-700">{stage.note}</p>
+                          )}
                           <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                             <div
                               className={`h-full rounded-full ${colors[index] ?? 'bg-[#da2527]'}`}
@@ -430,29 +463,59 @@ export function DashboardClient({
                 <div className="space-y-4 lg:col-span-5">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <p className="text-xs font-bold text-slate-500">Lead Verified OTP</p>
+                      <p className="text-xs font-bold text-slate-500">1. Lead đã xác thực SĐT</p>
                       <p className="mt-1.5 text-2xl font-black text-slate-900">
-                        {data.conversion.verifiedLeads} / {data.conversion.totalLeads}
+                        {data.conversion.phoneVerifiedCount} / {data.conversion.totalLeads}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Hot Lead: {data.conversion.hotProgramLeads}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <p className="text-xs font-bold text-slate-500">Hot Lead</p>
+                      <p className="text-xs font-bold text-slate-500">2. Consent học tập (shd_education)</p>
+                      <p className="mt-1.5 text-2xl font-black text-sky-700">
+                        {data.conversion.educationConsentCount}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Không dùng thay Consent tư vấn
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                      <p className="text-xs font-bold text-slate-500">3. Consent tư vấn (shd_career)</p>
+                      <p className="mt-1.5 text-2xl font-black text-emerald-700">
+                        {data.conversion.careerMarketingConsentCount}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Đã trừ bản ghi thu hồi/opt-out
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                      <p className="text-xs font-bold text-slate-500">4. Đủ 18+ hoặc PH &lt;18 duyệt</p>
+                      <p className="mt-1.5 text-2xl font-black text-slate-900">
+                        {data.conversion.guardianVerifiedOrAdultCount}
+                      </p>
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        Chờ duyệt PH &lt;18: {data.conversion.under18PendingGuardianLeads}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                      <p className="text-xs font-bold text-slate-500">5. Đủ ĐK chuyển CRM thật</p>
                       <p className="mt-1.5 text-2xl font-black text-[#da2527]">
-                        {data.conversion.hotProgramLeads}
+                        {data.conversion.eligibleForCrmCount}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        SĐT + shd_career + PH &lt;18 hợp lệ
                       </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <p className="text-xs font-bold text-slate-500">Chờ duyệt Phụ huynh &lt;18</p>
-                      <p className="mt-1.5 text-2xl font-black text-amber-700">
-                        {data.conversion.under18PendingGuardianLeads}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <p className="text-xs font-bold text-slate-500">Tỷ lệ đồng bộ CRM</p>
+                      <p className="text-xs font-bold text-slate-500">6. Đã đồng bộ CRM thật</p>
                       <p className="mt-1.5 text-2xl font-black text-slate-900">
-                        {data.conversion.crmConversionRatePct !== null
-                          ? `${data.conversion.crmConversionRatePct}%`
+                        {data.conversion.crmConfirmedCount !== null
+                          ? `${data.conversion.crmConfirmedCount} (${data.conversion.crmSyncRatePct ?? 0}%)`
                           : 'N/A'}
+                      </p>
+                      <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                        {data.conversion.crmStatusLabel}
                       </p>
                     </div>
                   </div>
