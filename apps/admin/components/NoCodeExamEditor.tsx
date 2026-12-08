@@ -482,7 +482,7 @@ export function NoCodeExamEditor({
           setErrorMsg(aiData.detail ?? 'Đã lưu nháp nhưng không chạy được AI-Check.');
         }
       } else {
-        setNotice(`Đã lưu bản nháp [${data.draft.title}] lên Neon PostgreSQL.`);
+        setNotice(`Đã lưu bản nháp [${data.draft.title}] lên hệ thống.`);
       }
 
       if (mode === 'create') {

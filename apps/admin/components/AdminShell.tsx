@@ -77,7 +77,7 @@ export function AdminShell({
   user,
   allowDemoLogin,
   studentWebUrl,
-  runtimeStage = allowDemoLogin ? 'demo' : 'production',
+  runtimeStage: _runtimeStage = allowDemoLogin ? 'demo' : 'production',
   isDemoMode = allowDemoLogin,
   demoConfigWarning = null,
   featureFlags = ADMIN_FEATURE_FLAGS,
@@ -207,7 +207,7 @@ export function AdminShell({
                           <Link
                             href={item.href}
                             onClick={() => setMobileNavOpen(false)}
-                            className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
+                            className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold transition-all ${
                               active
                                 ? 'bg-rose-50 text-[#da2527] ring-1 ring-rose-200/80'
                                 : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -215,9 +215,9 @@ export function AdminShell({
                           >
                             <span className="flex min-w-0 items-center gap-2.5">
                               <Icon className="h-4 w-4 shrink-0" />
-                              <span className="truncate">{item.label}</span>
+                              <span className="whitespace-nowrap">{item.label}</span>
                             </span>
-                            <span className="ml-2 shrink-0 text-[10px] font-bold text-slate-400">
+                            <span className="ml-1 shrink-0 text-[10px] font-bold text-slate-400">
                               {item.id}
                             </span>
                           </Link>
@@ -237,7 +237,7 @@ export function AdminShell({
           <span className="font-bold text-slate-700">
             {roleModuleStats.activeCount} phân hệ khả dụng
           </span>{' '}
-          được bật cho vai trò của bạn; các phân hệ đang xây dựng được ẩn theo feature flag.
+          được mở theo quyền hạn vai trò của bạn.
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs">
@@ -247,10 +247,7 @@ export function AdminShell({
             <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#da2527]">
               {canonicalMeta.label}
             </span>
-            <span className="text-[10px] font-semibold text-slate-400">
-              {canonicalMeta.role}
-              {user.role !== canonicalMeta.role ? ` (${user.role})` : ''}
-            </span>
+            <span className="text-[10px] font-semibold text-emerald-700">Đang hoạt động</span>
           </div>
         </div>
       </div>
@@ -260,7 +257,7 @@ export function AdminShell({
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white lg:block">
+      <aside className="hidden w-[304px] shrink-0 border-r border-slate-200 bg-white lg:block">
         <div className="sticky top-0 h-screen">{renderSidebarContent('desktop')}</div>
       </aside>
 
@@ -271,7 +268,7 @@ export function AdminShell({
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-10 w-72 border-r border-slate-200 bg-white">
+          <div className="relative z-10 w-[304px] border-r border-slate-200 bg-white">
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
@@ -304,10 +301,10 @@ export function AdminShell({
                     Vai trò:
                   </span>
                   <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-[#da2527] ring-1 ring-rose-200">
-                    {canonicalMeta.label} ({canonicalMeta.role})
+                    {canonicalMeta.label}
                   </span>
                   <StatusBadge
-                    label={isDemoMode ? `Demo (${runtimeStage})` : 'Production'}
+                    label={isDemoMode ? 'Chế độ Demo tách biệt' : 'Vận hành chính thức'}
                     tone={isDemoMode ? 'warning' : 'success'}
                     dot={true}
                   />
@@ -391,16 +388,16 @@ export function AdminShell({
           {demoConfigWarning ? (
             <ErrorBanner
               variant="warning"
-              title="Cảnh báo cấu hình Demo / Production"
+              title="Cảnh báo cấu hình môi trường Demo / Chính thức"
               message={demoConfigWarning}
             />
           ) : isDemoMode ? (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3.5 py-2 text-xs text-amber-900"
             >
-              <span className="font-semibold">
-                <strong>Môi trường Demo Cô Lập ({runtimeStage}):</strong> chỉ phục vụ trình diễn &amp; kiểm thử nội bộ, không dùng cho dữ liệu thật Production.
+              <span className="font-medium">
+                <strong className="font-bold">Môi trường Demo Cô Lập:</strong> Chỉ phục vụ trình diễn &amp; kiểm thử nội bộ; mọi số liệu báo cáo được tách riêng hoàn toàn khỏi dữ liệu mẫu và không ảnh hưởng dữ liệu vận hành chính thức.
               </span>
             </div>
           ) : null}

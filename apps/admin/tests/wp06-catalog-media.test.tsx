@@ -471,7 +471,10 @@ describe('@shd/admin WP06 M02 Master Catalog & M06 R2 Media Vault', () => {
         currentUser={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
       />,
     );
-    expect(catalogHtml).toContain('M02 · Master Catalog Học Tập');
+    expect(catalogHtml).toContain('M02 · Danh mục Học tập');
+    expect(catalogHtml).not.toContain('PostgreSQL');
+    expect(catalogHtml).not.toContain('admin_audit_logs');
+    expect(catalogHtml).not.toContain('super_admin');
     expect(catalogHtml).toContain('Trình độ CEFR');
     expect(catalogHtml).toContain('Thêm Trình độ');
 

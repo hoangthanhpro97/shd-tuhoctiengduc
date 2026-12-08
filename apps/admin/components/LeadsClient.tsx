@@ -63,7 +63,7 @@ const GUARDIAN_META: Record<AdminLeadItem['guardianStatus'], { label: string; to
 
 const CRM_META: Record<AdminLeadItem['crmSyncStatus'], { label: string; tone: StatusTone }> = {
   delivered: { label: 'CRM: Đã đồng bộ thật', tone: 'success' },
-  queued: { label: 'CRM: Đang xếp hàng (Outbox)', tone: 'info' },
+  queued: { label: 'CRM: Đang chờ đồng bộ', tone: 'info' },
   pending: { label: 'CRM: Chờ đẩy', tone: 'warning' },
   not_configured: { label: 'CRM: Chưa kết nối thật', tone: 'neutral' },
   failed: { label: 'CRM: Đồng bộ lỗi', tone: 'danger' },
@@ -258,7 +258,7 @@ export function LeadsClient({
 
   async function openSignalsDrawer(lead: AdminLeadItem) {
     if (lead.source === 'demo') {
-      setErrorMsg('Hồ sơ Demo mẫu không có bảng lead_signals thật trên PostgreSQL.');
+      setErrorMsg('Hồ sơ Demo mẫu không lưu tín hiệu học thuật thực tế trên hệ thống.');
       return;
     }
     setSignalsOpen(true);
@@ -454,7 +454,7 @@ export function LeadsClient({
           <div className="flex flex-col items-start gap-1">
             <StatusBadge label={consentMeta.label} tone={consentMeta.tone} />
             {lead.educationConsentStatus === 'granted' && lead.marketingConsentStatus !== 'granted' && (
-              <StatusBadge label="Đã cấp shd_education (chỉ học tập)" tone="neutral" />
+              <StatusBadge label="Chỉ đồng ý học tập (chưa cấp tư vấn)" tone="neutral" />
             )}
             <StatusBadge label={guardianMeta.label} tone={guardianMeta.tone} />
             {!lead.crmEligible && lead.source === 'live' && (
@@ -546,8 +546,8 @@ export function LeadsClient({
               <StatusBadge
                 label={
                   sourceMode === 'demo'
-                    ? 'Nguồn Demo tách biệt (admin_demo_leads)'
-                    : 'Dữ liệu thật PostgreSQL (0 demo trộn)'
+                    ? 'Nguồn Demo tách biệt (không gộp số thật)'
+                    : 'Dữ liệu thật hệ thống (không trộn mẫu Demo)'
                 }
                 tone={sourceMode === 'demo' ? 'warning' : 'success'}
               />
@@ -556,7 +556,7 @@ export function LeadsClient({
               Phễu Lead, 5 Nhóm Vòng Đời, Tín Hiệu &amp; Consent
             </h1>
             <p className="text-xs text-slate-600">
-              Phân trang trực tiếp trên PostgreSQL, giới hạn mở khóa tối đa 10 SĐT / 5 phút, kiểm tra chặn
+              Phân trang trực tiếp trên hệ thống, giới hạn mở khóa tối đa 10 SĐT / 5 phút, kiểm tra chặn
               Consent &amp; Phụ huynh &lt;18 trước mọi thao tác chuyển tiếp CRM.
             </p>
           </div>
@@ -650,10 +650,10 @@ export function LeadsClient({
               setPage(1);
             },
             options: [
-              { value: 'all', label: 'Tất cả Consent' },
-              { value: 'granted', label: 'Đã cấp (granted)' },
-              { value: 'revoked', label: 'Đã thu hồi (revoked)' },
-              { value: 'not_granted', label: 'Chưa cấp' },
+              { value: 'all', label: 'Tất cả trạng thái đồng ý' },
+              { value: 'granted', label: 'Đã đồng ý tư vấn' },
+              { value: 'revoked', label: 'Đã thu hồi' },
+              { value: 'not_granted', label: 'Chưa đồng ý' },
             ],
           },
           {
@@ -684,7 +684,7 @@ export function LeadsClient({
               { value: 'all', label: 'Tất cả trạng thái CRM' },
               { value: 'not_configured', label: 'Chưa kết nối CRM thật' },
               { value: 'pending', label: 'Chờ đẩy CRM' },
-              { value: 'queued', label: 'Đang xếp hàng (Outbox)' },
+              { value: 'queued', label: 'Đang chờ đồng bộ' },
               { value: 'delivered', label: 'Đã đồng bộ thật' },
               { value: 'failed', label: 'Đồng bộ lỗi' },
               { value: 'blocked', label: 'Bị chặn Consent/PH' },
@@ -708,7 +708,7 @@ export function LeadsClient({
           total: data.total,
           onPageChange: (nextPage) => setPage(nextPage),
         }}
-        caption="Danh sách Lead phân trang từ PostgreSQL"
+        caption="Danh sách Lead phân trang từ hệ thống"
       />
 
       {lifecycleTarget && (
@@ -755,7 +755,7 @@ export function LeadsClient({
               </select>
             </label>
             <label className="block space-y-1 text-xs font-bold text-slate-700">
-              <span>Lý do điều chỉnh (ghi vào lead_signals &amp; audit log)</span>
+              <span>Lý do điều chỉnh (lưu vào lịch sử tín hiệu &amp; nhật ký kiểm soát)</span>
               <textarea
                 required
                 rows={3}
@@ -809,10 +809,10 @@ export function LeadsClient({
             <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  M08.04 · Tín hiệu Học thuật (lead_signals)
+                  M08.04 · Tín hiệu Học thuật
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Tổng hợp điểm theo phiên bản đề thi &amp; lỗi sai tiêu biểu (không xuất answer_keys).
+                  Tổng hợp điểm theo phiên bản đề thi &amp; lỗi sai tiêu biểu (luôn ẩn đáp án gốc).
                 </p>
               </div>
               <button type="button" onClick={() => setSignalsOpen(false)} aria-label="Đóng">
@@ -848,7 +848,7 @@ export function LeadsClient({
                       Tín hiệu ghi nhận ({signalsData.signals.length})
                     </h3>
                     {signalsData.signals.length === 0 ? (
-                      <p className="text-slate-500">Chưa có dòng lead_signals bổ sung.</p>
+                      <p className="text-slate-500">Chưa có tín hiệu bổ sung được ghi nhận.</p>
                     ) : (
                       <ul className="space-y-2">
                         {signalsData.signals.map((sig) => (

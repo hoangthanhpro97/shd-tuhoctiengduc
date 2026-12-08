@@ -509,7 +509,9 @@ describe('WP11 Website CMS (/settings & /api/v1/settings)', () => {
     expect(adminHtml).toContain('M11.03');
     expect(adminHtml).toContain('M11.04');
     expect(adminHtml).toContain('M11.05');
-    expect(adminHtml).toContain('Lưu cấu hình [homepage_hero_config]');
+    expect(adminHtml).toContain('Lưu cấu hình [Trang chủ Hero]');
+    expect(adminHtml).not.toContain('site_settings');
+    expect(adminHtml).not.toContain('admin_audit_logs');
     expect(adminHtml).toContain('Nhật ký chỉnh sửa');
 
     const auditorHtml = renderToStaticMarkup(

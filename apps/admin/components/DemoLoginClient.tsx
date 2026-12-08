@@ -106,7 +106,7 @@ export function DemoLoginClient({
             Cổng Quản Trị <span className="text-[#da2527]">SHD Tự học tiếng Đức</span>
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Đăng nhập bằng tài khoản nhân sự chính thức (<code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">staff_users</code>). Không lập chỉ mục tìm kiếm (<code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">noindex, nofollow</code>).
+            Đăng nhập bằng tài khoản nhân sự chính thức đã được cấp quyền (không lập chỉ mục tìm kiếm).
           </p>
         </div>
 
@@ -195,8 +195,8 @@ export function DemoLoginClient({
                         <Icon className="h-4 w-4" />
                       </div>
                       <h2 className="mt-3 text-sm font-extrabold text-slate-900">{info.label}</h2>
-                      <p className="mt-0.5 text-[11px] font-bold text-slate-400">
-                        {info.canonicalRole} ({info.role})
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 line-clamp-2">
+                        {info.description}
                       </p>
                     </div>
 

@@ -174,7 +174,7 @@ export const ADMIN_NAV_MODULES: readonly AdminNavModuleDefinition[] = [
   {
     id: 'M04',
     groupId: '02-academic',
-    label: 'Kiểm duyệt & xuất bản',
+    label: 'Kiểm duyệt đề',
     description: 'Hàng đợi bản nháp, kiểm định kỹ thuật và duyệt 4 bước.',
     href: '/exams/reviews',
     routeKey: 'reviews',
@@ -300,7 +300,7 @@ export const ADMIN_NAV_MODULES: readonly AdminNavModuleDefinition[] = [
   {
     id: 'M13',
     groupId: '05-system',
-    label: 'Nhân sự & phân quyền',
+    label: 'Nhân sự & Quyền',
     description: 'Quản lý tài khoản nhân sự, thống nhất vai trò và thu hồi phiên.',
     href: '/staff',
     routeKey: 'staff',

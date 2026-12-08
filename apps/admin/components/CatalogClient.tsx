@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { hasPermission } from '../lib/permissions';
-import type { AdminUser } from '../lib/roles';
+import { getRoleDisplayMeta, type AdminUser } from '../lib/roles';
 import type {
   CatalogExamTagSummary,
   CatalogLevelItem,
@@ -435,13 +435,13 @@ export function CatalogClient({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            M02 · Master Catalog Học Tập ({currentUser.role})
+            M02 · Danh mục Học tập ({getRoleDisplayMeta(currentUser.role).label})
           </p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             Danh mục Trình độ, Chuẩn thi, Kỹ năng, Chủ đề &amp; Dạng câu hỏi
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Quản lý chuẩn hóa dữ liệu gốc trên PostgreSQL kèm khóa bảo vệ tham chiếu (<code className="text-xs">409 Conflict</code>) và ghi vết <code className="text-xs">admin_audit_logs</code>.
+            Quản lý chuẩn hóa dữ liệu gốc trên hệ thống kèm khóa bảo vệ mục đang có đề thi tham chiếu và lưu nhật ký kiểm soát.
           </p>
         </div>
 
@@ -986,7 +986,7 @@ export function CatalogClient({
         title="Xác nhận xóa mục danh mục"
         description={
           deleteTarget
-            ? `Bạn chắc chắn muốn xóa "${deleteTarget.label}"? Nếu danh mục đang được đề thi hoặc phần thi tham chiếu, server sẽ từ chối với mã 409 Conflict.`
+            ? `Bạn chắc chắn muốn xóa "${deleteTarget.label}"? Nếu danh mục đang được đề thi hoặc phần thi sử dụng, hệ thống sẽ tự động từ chối xóa để tránh mất liên kết.`
             : ''
         }
         confirmLabel="Xóa danh mục"

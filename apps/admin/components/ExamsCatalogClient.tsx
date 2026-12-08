@@ -192,7 +192,7 @@ export function ExamsCatalogClient({
     if (!canPublish) return;
     if (
       !window.confirm(
-        `Xuất bản chính thức đề "${draft.title}" (${draft.slug}) lên Neon PostgreSQL để học viên làm bài?`,
+        `Xuất bản chính thức đề "${draft.title}" (${draft.slug}) lên hệ thống để học viên làm bài?`,
       )
     ) {
       return;
@@ -207,7 +207,7 @@ export function ExamsCatalogClient({
       });
       const data = (await res.json()) as { draft?: AdminExamDraftRecord; detail?: string };
       if (!res.ok || !data.draft) {
-        setErrorMsg(data.detail ?? 'Không thể xuất bản đề thi lên Neon DB.');
+        setErrorMsg(data.detail ?? 'Không thể xuất bản đề thi lên hệ thống.');
         return;
       }
       updateDraftInState(data.draft);
@@ -309,8 +309,8 @@ export function ExamsCatalogClient({
             href="/exams/new"
             className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#b91c1c]"
           >
-            <Plus className="h-4 w-4" />
-            <span>+ Tạo đề thi mới</span>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Tạo đề thi mới</span>
           </Link>
         </div>
       </div>
@@ -326,7 +326,7 @@ export function ExamsCatalogClient({
           <p className="mt-1.5 text-2xl font-black text-slate-900">{catalog.totalExams}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Lưu trên Neon DB</p>
+          <p className="text-xs font-bold text-slate-500">Lưu trên cơ sở dữ liệu</p>
           <p className="mt-1.5 text-2xl font-black text-emerald-700">{catalog.seededCount}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -383,7 +383,7 @@ export function ExamsCatalogClient({
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <p className="text-base font-bold text-slate-800">Chưa có bản nháp đề thi nào</p>
               <p className="mt-1 text-sm text-slate-500">
-                Nhấn &ldquo;+ Tạo đề thi mới&rdquo; để bắt đầu soạn đề B1 hoặc ÖSD B2 No-Code.
+                Nhấn &ldquo;Tạo đề thi mới&rdquo; để bắt đầu soạn đề B1 hoặc ÖSD B2 bằng trình soạn thảo trực quan.
               </p>
             </div>
           ) : (

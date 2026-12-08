@@ -236,13 +236,14 @@ export function StudentsClient({
       key: 'actions',
       header: 'Chi tiết',
       align: 'right',
+      className: 'whitespace-nowrap',
       render: (row) => (
         <Link
           href={`/students/${row.id}`}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-[#da2527]"
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-[#da2527]"
         >
           <span>Hồ sơ</span>
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </Link>
       ),
     },
@@ -359,7 +360,7 @@ export function StudentsClient({
           total: data.total,
           onPageChange: (nextPage) => setPage(nextPage),
         }}
-        caption="Danh sách hồ sơ học viên phân trang từ PostgreSQL"
+        caption="Danh sách hồ sơ học viên phân trang từ hệ thống"
       />
     </div>
   );

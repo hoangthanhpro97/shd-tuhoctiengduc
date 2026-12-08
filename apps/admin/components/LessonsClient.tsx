@@ -553,7 +553,7 @@ export function LessonsClient({
         return;
       }
       setNotice(
-        `Đã nạp ${data.importedCount ?? 0} bài học vào PostgreSQL (bỏ qua ${data.skippedCount ?? 0} bài đã có trong DB).`,
+        `Đã nạp ${data.importedCount ?? 0} bài học vào hệ thống (bỏ qua ${data.skippedCount ?? 0} bài đã tồn tại).`,
       );
       await refreshLessons();
     } catch {
@@ -762,8 +762,8 @@ export function LessonsClient({
                 onClick={openCreateModal}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b91c1c]"
               >
-                <Plus className="h-4 w-4" />
-                <span>+ Thêm bài học mới</span>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Thêm bài học mới</span>
               </button>
             </>
           )}
@@ -773,7 +773,7 @@ export function LessonsClient({
       {/* Stats */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Tổng bài học DB</p>
+          <p className="text-xs font-bold text-slate-500">Tổng bài học hệ thống</p>
           <p className="mt-1 text-2xl font-black text-slate-900">{stats.total}</p>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">

@@ -656,6 +656,8 @@ describe('@shd/admin WP09 M07 Students Management & PII RBAC', () => {
       <StudentsClient initialData={teacherList} userRole="teacher" />,
     );
     expect(teacherListHtml).toContain('Ẩn theo quyền Giảng viên');
+    expect(teacherListHtml).toContain('whitespace-nowrap');
+    expect(teacherListHtml).not.toContain('PostgreSQL');
     expect(teacherListHtml).not.toContain('0901234101');
     expect(teacherListHtml).not.toContain('hocvien01@example.com');
 

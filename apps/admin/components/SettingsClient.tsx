@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { hasPermission } from '../lib/permissions';
-import type { AnyAdminRole } from '../lib/roles';
+import { getRoleDisplayMeta, type AnyAdminRole } from '../lib/roles';
 import type { AdminSiteSettingsPayload } from '../lib/server/settings-service';
 import { FloatingCardsEditor } from './settings/FloatingCardsEditor';
 import { SettingsPreviewPane, type CmsTabId } from './settings/SettingsPreviewPane';
@@ -72,6 +72,7 @@ export function SettingsClient({
 }) {
   const canWrite = hasPermission(userRole, 'settings:write');
   const readOnly = !canWrite;
+  const roleDisplayLabel = getRoleDisplayMeta(userRole).label;
 
   const [activeTab, setActiveTab] = useState<CmsTabId>('homepage_hero_config');
 
@@ -195,8 +196,9 @@ export function SettingsClient({
       }
 
       hydratePayload(payload);
+      const savedTabLabel = TABS.find((t) => t.id === key)?.label ?? 'Website CMS';
       setNotice(
-        `Đã lưu [${key}] lên Neon DB (${new Date().toLocaleTimeString('vi-VN')}). Web Tự Học cập nhật qua /api/v1/public/settings.`,
+        `Đã lưu cấu hình [${savedTabLabel}] lúc ${new Date().toLocaleTimeString('vi-VN')}. Website Tự Học đã tự động đồng bộ.`,
       );
     } catch {
       setError('Lỗi mạng khi lưu cấu hình.');
@@ -267,6 +269,8 @@ export function SettingsClient({
             ? ctaMeta
             : navMeta;
 
+  const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Website CMS';
+
   function handleSaveCurrentTab() {
     if (activeTab === 'homepage_hero_config') return saveSetting(activeTab, heroActive, heroValue);
     if (activeTab === 'top_announcement_bar') return saveSetting(activeTab, topActive, topValue);
@@ -288,10 +292,10 @@ export function SettingsClient({
             {readOnly && <StatusBadge label="Chỉ đọc (Auditor)" tone="warning" dot />}
           </div>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Quản trị giao diện <code className="text-xl sm:text-2xl">site_settings</code>
+            Quản trị giao diện Website Tự Học
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Đồng bộ thời gian thực sang <code className="rounded bg-slate-100 px-1 py-0.5">/api/v1/public/settings</code> · mọi URL được lọc chống XSS/open-redirect (`/` hoặc `https://`).
+            Đồng bộ trực tiếp sang Website Tự Học · mọi đường dẫn đều được kiểm tra hợp lệ và an toàn trước khi lưu.
           </p>
         </div>
 
@@ -322,7 +326,7 @@ export function SettingsClient({
         <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
           <Eye className="h-4 w-4 shrink-0 text-amber-700" />
           <span>
-            Bạn đang đăng nhập với quyền <strong className="uppercase">{userRole}</strong> — chỉ được phép xem cấu hình và nhật ký Audit Log, không thể ghi thay đổi.
+            Bạn đang đăng nhập với vai trò <strong>{roleDisplayLabel}</strong> — chỉ được phép xem cấu hình và nhật ký chỉnh sửa, không thể lưu thay đổi.
           </span>
         </div>
       )}
@@ -383,7 +387,9 @@ export function SettingsClient({
                   <h2 className="text-base font-extrabold text-slate-900">
                     M11.01 · Hero Trang chủ &amp; Bố cục Trải nghiệm
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-400">homepage_hero_config</p>
+                  <p className="text-[11px] text-slate-500">
+                    Tiêu đề chính, nút hành động và 4 thẻ trụ cột trang chủ
+                  </p>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
                   <input
@@ -569,7 +575,9 @@ export function SettingsClient({
                   <h2 className="text-base font-extrabold text-slate-900">
                     M11.02 · Thanh Thông báo Đầu trang &amp; Lịch Hiển thị
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-400">top_announcement_bar</p>
+                  <p className="text-[11px] text-slate-500">
+                    Nội dung banner trên cùng, liên kết và lịch bật/tắt tự động
+                  </p>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
                   <input
@@ -741,7 +749,9 @@ export function SettingsClient({
                   <h2 className="text-base font-extrabold text-slate-900">
                     M11.03 · Thanh Hỗ trợ Nổi &amp; Thứ tự Thẻ
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-400">floating_support_bar</p>
+                  <p className="text-[11px] text-slate-500">
+                    Thanh thẻ nổi bên phải màn hình và thứ tự hiển thị
+                  </p>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
                   <input
@@ -829,7 +839,9 @@ export function SettingsClient({
                   <h2 className="text-base font-extrabold text-slate-900">
                     M11.04 · CTA Điều hướng &amp; Kích hoạt Code (Phi thương mại §5.1)
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-400">cta_blocks_config</p>
+                  <p className="text-[11px] text-slate-500">
+                    Khối kêu gọi hành động trên trang chủ, bài mẫu và trang kích hoạt code
+                  </p>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
                   <input
@@ -1114,7 +1126,9 @@ export function SettingsClient({
                   <h2 className="text-base font-extrabold text-slate-900">
                     M11.05 · Menu Đầu trang &amp; Footer Hệ sinh thái 4 miền
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-400">navigation_footer_config</p>
+                  <p className="text-[11px] text-slate-500">
+                    Menu đầu trang, thông tin liên hệ và liên kết hệ sinh thái SHD
+                  </p>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
                   <input
@@ -1361,7 +1375,7 @@ export function SettingsClient({
               >
                 <Save className="h-4 w-4" />
                 <span>
-                  {savingKey === activeTab ? 'Đang lưu lên Neon DB...' : `Lưu cấu hình [${activeTab}]`}
+                  {savingKey === activeTab ? 'Đang lưu cấu hình...' : `Lưu cấu hình [${activeTabLabel}]`}
                 </span>
               </button>
             )}
@@ -1389,7 +1403,7 @@ export function SettingsClient({
       <ConfirmModal
         open={confirmResetOpen}
         title="Khôi phục cấu hình mặc định của tab?"
-        description={`Thao tác này điền lại cấu hình chuẩn phi thương mại mặc định vào trình chỉnh sửa cho [${activeTab}]. Bạn vẫn cần bấm Lưu để ghi vào Neon DB.`}
+        description={`Thao tác này điền lại cấu hình chuẩn phi thương mại mặc định vào trình chỉnh sửa cho [${activeTabLabel}]. Bạn vẫn cần bấm Lưu để cập nhật hệ thống.`}
         confirmLabel="Điền lại mặc định"
         cancelLabel="Giữ nguyên"
         onConfirm={applyResetToActiveTab}
@@ -1399,7 +1413,7 @@ export function SettingsClient({
       <AuditHistoryDrawer
         open={auditOpen}
         title="Nhật ký cập nhật Website CMS"
-        subtitle="Mọi thao tác lưu `site_settings` đều được ghi nhận vĩnh viễn tại `admin_audit_logs`."
+        subtitle="Mọi thao tác lưu cấu hình giao diện đều được ghi nhận vĩnh viễn trong nhật ký kiểm soát hệ thống."
         items={auditDrawerItems}
         onClose={() => setAuditOpen(false)}
       />

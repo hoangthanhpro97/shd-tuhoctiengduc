@@ -540,7 +540,7 @@ export async function getDashboardKpiData(options?: {
     demoContext = {
       isDemoEnvironment: true,
       isolatedDemoLeadsCount: demoRes.rows[0]?.cnt ?? 0,
-      note: 'Số liệu Demo từ admin_demo_leads được cô lập hoàn toàn, không cộng vào KPI thật bên dưới.',
+      note: 'Dữ liệu mẫu trình diễn được tách riêng hoàn toàn, không cộng vào chỉ số thực tế.',
     };
   }
 
@@ -690,7 +690,7 @@ export async function getDashboardKpiData(options?: {
       },
       {
         key: 'eligible_crm',
-        label: 'Đủ điều kiện chuyển CRM (SĐT + shd_career + PH)',
+        label: 'Đủ điều kiện chuyển CRM (SĐT + đồng ý tư vấn + PH)',
         count: cohortEligible,
         stepConversionPct: toPctOrNull(cohortEligible, cohortLead),
         cohortConversionPct: toPctOrNull(cohortEligible, cohortStarted),
@@ -817,7 +817,7 @@ export async function getDashboardKpiData(options?: {
       severity: crmOutbox.deadLetter > 0 ? 'danger' : 'warning',
       category: 'leads_crm',
       title: 'Sự kiện đồng bộ One Center CRM gặp lỗi',
-      detail: `${crmOutbox.failed} failed · ${crmOutbox.deadLetter} dead_letter trong bảng crm_outbox cần kiểm tra.`,
+      detail: `${crmOutbox.failed} lượt gửi lỗi · ${crmOutbox.deadLetter} lượt tạm dừng trong hàng đợi đồng bộ CRM cần kiểm tra.`,
       count: errorCount,
       actionLabel: 'Kiểm tra Lead & CRM',
       actionHref: '/leads',
@@ -831,7 +831,7 @@ export async function getDashboardKpiData(options?: {
       severity: 'warning',
       category: 'compliance',
       title: 'Lead dưới 18 tuổi đang chờ xác minh Phụ huynh',
-      detail: `${under18PendingGuardian} hồ sơ học viên < 18 tuổi đang bị chặn chăm sóc tiếp thị/CRM theo SEC-04 cho tới khi phụ huynh duyệt.`,
+      detail: `${under18PendingGuardian} hồ sơ học viên < 18 tuổi đang tạm giữ theo quy định bảo vệ dữ liệu cho tới khi phụ huynh xác nhận.`,
       count: under18PendingGuardian,
       actionLabel: 'Xem hồ sơ Lead <18',
       actionHref: '/leads',
@@ -875,7 +875,7 @@ export async function getDashboardKpiData(options?: {
       category: 'system',
       title: 'Hệ thống đang chạy ở chế độ Demo Cô lập',
       detail:
-        'Đăng nhập nhanh Demo đang bật; KPI thực ở trên tuyệt đối không cộng dữ liệu từ admin_demo_leads.',
+        'Đăng nhập nhanh Demo đang bật; các chỉ số vận hành thực tế không gộp dữ liệu mẫu trình diễn.',
       count: 1,
       actionLabel: 'Quản trị Nhân sự',
       actionHref: '/staff',

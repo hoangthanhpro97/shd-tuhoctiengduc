@@ -89,7 +89,7 @@ export function GiftCodesClient({
       setCode('');
       setDescription('');
       setExpiresDate('');
-      setNotice(`Đã tạo Gift Code [${data.item.code}] trên Neon DB.`);
+      setNotice(`Đã tạo Gift Code [${data.item.code}] trên hệ thống.`);
     } catch {
       setErrorMsg('Lỗi kết nối khi tạo Gift Code.');
     } finally {
@@ -146,7 +146,7 @@ export function GiftCodesClient({
             Mã quà tặng (Gift Codes)
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Đồng bộ thời gian thực với <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">/api/v1/account/gift-code</code> trên Web Tự Học.
+            Đồng bộ thời gian thực với tính năng Kích hoạt Code trên Website Tự Học.
           </p>
         </div>
 
@@ -161,9 +161,19 @@ export function GiftCodesClient({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Làm mới từ Neon DB</span>
+            <span>Làm mới danh sách</span>
           </button>
         </div>
+      </div>
+
+      {/* Q14: Minh bạch phạm vi R1 vs R2 cho M10 Gift Codes */}
+      <div className="rounded-2xl border border-sky-200 bg-sky-50/75 px-4 py-3 text-xs leading-relaxed text-sky-950">
+        <p className="font-bold">
+          Phạm vi hiện tại — Quản lý mã &amp; giới hạn lượt dùng (Demo R1 · M10.01)
+        </p>
+        <p className="mt-0.5 text-sky-900">
+          Màn hình hiện hỗ trợ phát hành mã, đặt số ngày quyền lợi, hạn sử dụng và kiểm soát tổng lượt dùng. Sổ cái lịch sử đổi mã chi tiết (<code className="font-mono">redemptions</code>) và quản lý quyền lợi học viên bền vững (<code className="font-mono">entitlements</code>) sẽ được hoàn thiện ở giai đoạn R2 (<code className="font-mono">M10.02</code>–<code className="font-mono">M10.03</code>).
+        </p>
       </div>
 
       {notice && (

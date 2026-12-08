@@ -687,7 +687,7 @@ export function StaffClient({
       <AuditHistoryDrawer
         open={auditOpen}
         title="Nhật ký Quản trị Nhân sự & Xác thực"
-        subtitle="Ghi nhận bất biến từ bảng admin_audit_logs cho đăng nhập, tạo/sửa vai trò và thu hồi phiên."
+        subtitle="Ghi nhận bất biến nhật ký đăng nhập, tạo/sửa vai trò và thu hồi phiên làm việc."
         items={auditLogs.map((log) => ({
           id: log.id,
           action: log.action,

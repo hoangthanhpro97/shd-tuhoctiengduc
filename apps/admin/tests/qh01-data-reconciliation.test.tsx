@@ -498,7 +498,7 @@ describe('QH-01 Data Accuracy & KPI Reconciliation (M01, M07, M08)', () => {
     const leadsHtml = renderToStaticMarkup(
       <LeadsClient initialData={leadsData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
     );
-    expect(leadsHtml).toContain('Đã cấp shd_education (chỉ học tập)');
+    expect(leadsHtml).toContain('Chỉ đồng ý học tập (chưa cấp tư vấn)');
     expect(leadsHtml).toContain('CRM: Chưa kết nối thật');
   });
 

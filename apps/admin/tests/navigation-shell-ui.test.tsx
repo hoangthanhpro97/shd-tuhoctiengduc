@@ -43,6 +43,8 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { AdminShell } from '../components/AdminShell';
+import { ExamsCatalogClient } from '../components/ExamsCatalogClient';
+import { GiftCodesClient } from '../components/GiftCodesClient';
 import {
   AuditHistoryDrawer,
   ConfirmModal,
@@ -263,7 +265,7 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
 
     expect(consultantHtml).toContain('href="/leads"');
     expect(consultantHtml).toContain('href="/gift-codes"');
-    expect(consultantHtml).toContain('advisor');
+    expect(consultantHtml).toContain('Tư vấn viên');
     expect(consultantHtml).not.toContain('href="/exams"');
     expect(consultantHtml).not.toContain('href="/settings"');
     expect(consultantHtml).not.toContain('Đổi vai trò:');
@@ -287,11 +289,47 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(adminHtml).toContain('href="/gift-codes"');
     expect(adminHtml).toContain('href="/settings"');
     expect(adminHtml).toContain('href="/staff"');
+    expect(adminHtml).toContain('Kiểm duyệt đề');
+    expect(adminHtml).toContain('Nhân sự &amp; Quyền');
+    expect(adminHtml).toContain('w-[304px]');
+    expect(adminHtml).not.toContain('super_admin');
+    expect(adminHtml).not.toContain('feature flag');
     expect(adminHtml).not.toContain('href="/crm"');
     expect(teacherHtml).not.toContain('href="/staff"');
     expect(consultantHtml).not.toContain('href="/staff"');
     expect(consultantHtml).not.toContain('href="/catalog"');
     expect(consultantHtml).not.toContain('href="/media"');
+
+    // Q14: GiftCodesClient R1 scope clarity banner
+    const giftCodesHtml = renderToStaticMarkup(
+      <GiftCodesClient initialItems={[]} userRole="admin" />,
+    );
+    expect(giftCodesHtml).toContain('Demo R1 · M10.01');
+    expect(giftCodesHtml).toContain('redemptions');
+    expect(giftCodesHtml).toContain('entitlements');
+    expect(giftCodesHtml).toContain('M10.02');
+    expect(giftCodesHtml).toContain('M10.03');
+
+    // QH-04: Single '+' icon on ExamsCatalogClient CTA (no '+ +' duplication)
+    const examsHtml = renderToStaticMarkup(
+      <ExamsCatalogClient
+        catalog={{
+          items: [],
+          totalFiltered: 0,
+          page: 1,
+          pageSize: 20,
+          totalPages: 1,
+          totalExams: 31,
+          seededCount: 31,
+          jsonFallbackCount: 0,
+          totalQuestions: 1678,
+        }}
+        initialDrafts={[]}
+        userRole="teacher"
+      />,
+    );
+    expect(examsHtml).toContain('Tạo đề thi mới');
+    expect(examsHtml).not.toContain('+ Tạo đề thi mới');
   });
 
   it('renders Shared UI kit components cleanly across loading, error, empty, and active states', () => {

@@ -500,5 +500,7 @@ describe('@shd/admin WP08 M05 Learning Lessons CMS & CEFR Roadmap', () => {
     expect(html).toContain('M05.04 · Diktat &amp; Shadowing');
     expect(html).toContain('M05.05 · Lộ trình CEFR');
     expect(html).toContain('Bài đọc mẫu WP08');
+    expect(html).toContain('Thêm bài học mới');
+    expect(html).not.toContain('+ Thêm bài học mới');
   });
 });

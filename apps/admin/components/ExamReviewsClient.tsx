@@ -258,7 +258,7 @@ export function ExamReviewsClient({
         return;
       }
       updateDraftInList(data.draft);
-      setNotice(`Xuất bản thành công "${publishTarget.title}" lên Neon PostgreSQL!`);
+      setNotice(`Xuất bản thành công "${publishTarget.title}" lên hệ thống Web Tự Học!`);
       setPublishTarget(null);
       router.refresh();
     } catch {

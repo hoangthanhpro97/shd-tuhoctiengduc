@@ -350,10 +350,10 @@ export function StudentDetailClient({
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                M07.02 · Dòng thời gian Lịch sử học tập (PostgreSQL)
+                M07.02 · Dòng thời gian Lịch sử học tập
               </h2>
               <p className="text-xs text-slate-500">
-                Tổng hợp từ <code>learning_events</code> và <code>exam_attempts</code>, lưu trữ bền vững trên DB.
+                Tổng hợp quá trình rèn luyện và các lượt làm bài thi đã lưu trên hệ thống.
               </p>
             </div>
           </div>
@@ -488,7 +488,7 @@ export function StudentDetailClient({
                         <AlertCircle className="h-3.5 w-3.5 text-[#da2527]" aria-hidden="true" />
                         <span>
                           Phân tích câu làm sai ({attempt.incorrectCount}/{attempt.totalItemCount} câu) —
-                          không xuất answer_keys
+                          luôn ẩn đáp án gốc
                         </span>
                       </h4>
                       {attempt.incorrectItems.length === 0 ? (

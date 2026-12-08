@@ -311,7 +311,7 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(advisorJson.alerts.some((a) => a.id === 'drafts-pending-review')).toBe(false);
   });
 
-  it('renders all 4 Dashboard blocks cleanly for admin and hides Lead/CRM conversion for teacher', async () => {
+  it('renders role-based Dashboard blocks cleanly for admin, teacher, and advisor while respecting QH-04 UX rules', async () => {
     const adminData = await getDashboardKpiData({ actorRole: 'admin' });
     const adminHtml = renderToStaticMarkup(
       <DashboardClient data={adminData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
@@ -319,17 +319,82 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(adminHtml).toContain('M01.01');
     expect(adminHtml).toContain('M01.02');
     expect(adminHtml).toContain('M01.03');
-    expect(adminHtml).toContain('Cảnh báo cần xử lý');
+    expect(adminHtml).toContain('Cảnh báo &amp; Việc cần xử lý');
     expect(adminHtml).toContain('N/A');
     expect(adminHtml).toContain('osd-b1-lesen-q03');
     expect(adminHtml).toContain('href="/exams"');
     expect(adminHtml).toContain('href="/leads"');
+    expect(adminHtml).toContain('href="/settings"');
+    expect(adminHtml).toContain('href="/staff"');
+    expect(adminHtml).toContain('items-start');
+    expect(adminHtml).toContain('whitespace-nowrap');
+    expect(adminHtml).toContain('Mẫu nhỏ (&lt;5)');
+    // Q16: Unified Demo status bar lives in AdminShell; DashboardClient has zero duplicate SEC-07 box or DB jargon
+    expect(adminHtml).not.toContain('SEC-07 · Tách sạch Demo');
+    expect(adminHtml).not.toContain('Real-Only Neon PostgreSQL');
+    expect(adminHtml).not.toContain('Attempt Metrics');
+    expect(adminHtml).not.toContain('result_item_scores');
+    expect(adminHtml).not.toContain('admin_demo_leads');
+    expect(adminHtml).not.toContain('super_admin');
 
+    // Teacher: Công việc học thuật hôm nay + Học thuật at top, Lead/CRM completely hidden (no RBAC empty card)
     const teacherData = await getDashboardKpiData({ actorRole: 'teacher' });
     const teacherHtml = renderToStaticMarkup(
       <DashboardClient data={teacherData} user={ADMIN_ROLE_DEFINITIONS.teacher.defaultUser} />,
     );
-    expect(teacherHtml).toContain('Số liệu chuyển đổi Lead/CRM được ẩn theo phân quyền RBAC');
+    expect(teacherHtml).toContain('Công việc học thuật hôm nay');
+    expect(teacherHtml).toContain('href="/exams/reviews"');
+    expect(teacherHtml).toContain('href="/lessons"');
+    expect(teacherHtml).toContain('href="/media"');
+    expect(teacherHtml.indexOf('Công việc học thuật hôm nay')).toBeLessThan(
+      teacherHtml.indexOf('Chỉ số Học thuật'),
+    );
+    expect(teacherHtml).not.toContain('Số liệu chuyển đổi Lead/CRM được ẩn theo phân quyền RBAC');
+    expect(teacherHtml).not.toContain('Phễu chuyển đổi');
     expect(teacherHtml).not.toContain('href="/leads"');
+
+    // Advisor: Hàng đợi Lead & Phễu chuyển đổi prioritized ABOVE Chỉ số Học thuật
+    const advisorData = await getDashboardKpiData({ actorRole: 'advisor' });
+    const advisorHtml = renderToStaticMarkup(
+      <DashboardClient data={advisorData} user={ADMIN_ROLE_DEFINITIONS.consultant.defaultUser} />,
+    );
+    expect(advisorHtml).toContain('Hàng đợi Lead &amp; Việc cần xử lý');
+    expect(advisorHtml).toContain('href="/leads"');
+    expect(advisorHtml).toContain('href="/students"');
+    expect(advisorHtml.indexOf('Hàng đợi Lead &amp; Việc cần xử lý')).toBeLessThan(
+      advisorHtml.indexOf('Chỉ số Học thuật'),
+    );
+    expect(advisorHtml.indexOf('Phễu chuyển đổi &amp; Chỉ số Lead')).toBeLessThan(
+      advisorHtml.indexOf('Chỉ số Học thuật'),
+    );
+
+    // Top 5 wrong questions default limit + Xem thêm expand toggle when >5 items
+    const sevenWrongQuestions = Array.from({ length: 7 }, (_, i) => ({
+      sourceQuestionId: `osd-q-${String(i + 1).padStart(2, '0')}`,
+      promptText: `Câu hỏi mẫu ${i + 1}`,
+      skill: 'lesen',
+      sectionTitle: 'Lesen Teil 1',
+      examSlug: 'osd-b1-test-01',
+      examTitle: 'ÖSD B1 Modelltest 01',
+      attemptCount: 4,
+      wrongCount: 2,
+      wrongRatePct: 50,
+      isSmallSample: true,
+      smallSampleWarning: 'Cỡ mẫu nhỏ (< 5 lượt chấm) — chưa đủ kết luận học thuật',
+    }));
+    const expandedData = {
+      ...adminData,
+      academic: {
+        ...adminData.academic,
+        topWrongQuestions: sevenWrongQuestions,
+        hasSmallSampleWrongQuestions: true,
+      },
+    };
+    const top5Html = renderToStaticMarkup(
+      <DashboardClient data={expandedData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
+    );
+    expect(top5Html).toContain('osd-q-05');
+    expect(top5Html).not.toContain('osd-q-06');
+    expect(top5Html).toContain('Xem thêm (2 câu)');
   });
 });
