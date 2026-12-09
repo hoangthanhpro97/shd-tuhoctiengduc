@@ -665,7 +665,9 @@ describe('@shd/admin WP04 Real Staff Auth, Sessions & 5-Role RBAC (M13)', () => 
         }}
       />,
     );
-    expect(staffHtml).toContain('M13 · Quản trị Nhân sự');
+    expect(staffHtml).toContain('Nhân sự, Vai trò &amp; Thu hồi Phiên');
+    expect(staffHtml).not.toContain('M13 · ');
+    expect(staffHtml).not.toContain('staff_users');
     expect(staffHtml).toContain('admin@shd.edu.vn');
     expect(staffHtml).toContain('Thêm nhân sự');
   });

@@ -14,5 +14,7 @@ export {
   type FilterSelectConfig,
   type FilterSelectOption,
 } from './FilterBar';
+export { InitialsAvatar, getNameInitials } from './InitialsAvatar';
 export { LoadingSkeleton, TableLoadingSkeleton, type LoadingSkeletonProps } from './LoadingSkeleton';
+export { MetricStrip, type MetricStripItem } from './MetricStrip';
 export { StatusBadge, type StatusBadgeProps, type StatusTone } from './StatusBadge';

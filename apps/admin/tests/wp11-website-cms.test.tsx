@@ -504,11 +504,12 @@ describe('WP11 Website CMS (/settings & /api/v1/settings)', () => {
     const adminHtml = renderToStaticMarkup(
       <SettingsClient initialSettings={initialSettings} userRole="admin" />,
     );
-    expect(adminHtml).toContain('M11.01');
-    expect(adminHtml).toContain('M11.02');
-    expect(adminHtml).toContain('M11.03');
-    expect(adminHtml).toContain('M11.04');
-    expect(adminHtml).toContain('M11.05');
+    expect(adminHtml).toContain('Trang chủ Hero');
+    expect(adminHtml).toContain('Banner &amp; Lịch hẹn');
+    expect(adminHtml).toContain('Floating Sidebar');
+    expect(adminHtml).toContain('CTA Blocks');
+    expect(adminHtml).toContain('Menu &amp; Footer 4 miền');
+    expect(adminHtml).not.toContain('M11.01');
     expect(adminHtml).toContain('Lưu cấu hình [Trang chủ Hero]');
     expect(adminHtml).not.toContain('site_settings');
     expect(adminHtml).not.toContain('admin_audit_logs');
@@ -517,7 +518,7 @@ describe('WP11 Website CMS (/settings & /api/v1/settings)', () => {
     const auditorHtml = renderToStaticMarkup(
       <SettingsClient initialSettings={initialSettings} userRole="auditor" />,
     );
-    expect(auditorHtml).toContain('Chỉ đọc (Auditor)');
+    expect(auditorHtml).toContain('Chỉ đọc');
     expect(auditorHtml).not.toContain('Lưu cấu hình [');
   });
 });

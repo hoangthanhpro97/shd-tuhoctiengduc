@@ -40,6 +40,7 @@ import {
   type DataTableColumn,
   ErrorBanner,
   FilterBar,
+  MetricStrip,
   StatusBadge,
   type StatusTone,
 } from './ui';
@@ -654,9 +655,9 @@ export function LessonsClient({
             <button
               type="button"
               onClick={() => setPreviewLessonId(previewLessonId === row.id ? null : row.id)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <Eye className="h-3.5 w-3.5" />
+              <Eye className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
               <span>Xem</span>
             </button>
 
@@ -665,9 +666,9 @@ export function LessonsClient({
                 <button
                   type="button"
                   onClick={() => openEditModal(row)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                 >
-                  <Edit3 className="h-3.5 w-3.5" />
+                  <Edit3 className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                   <span>Sửa</span>
                 </button>
 
@@ -676,10 +677,10 @@ export function LessonsClient({
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handlePublish(row)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#111827] px-2.5 text-xs font-semibold text-white hover:bg-[#1f2937] disabled:opacity-40 whitespace-nowrap"
                   >
-                    <Rocket className="h-3.5 w-3.5" />
-                    <span>Publish</span>
+                    <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Xuất bản</span>
                   </button>
                 )}
 
@@ -688,9 +689,9 @@ export function LessonsClient({
                     type="button"
                     disabled={isBusy}
                     onClick={() => setArchiveTarget(row)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-40"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-40 whitespace-nowrap"
                   >
-                    <Archive className="h-3.5 w-3.5" />
+                    <Archive className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                     <span>Ẩn</span>
                   </button>
                 ) : (
@@ -698,7 +699,7 @@ export function LessonsClient({
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleDelete(row)}
-                    className="inline-flex items-center rounded-xl border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                    className="inline-flex h-8 items-center rounded-lg border border-[#E5E7EB] bg-white px-2 text-[#6B7280] hover:border-rose-200 hover:bg-rose-50/50 hover:text-rose-700 disabled:opacity-40"
                     title="Xóa bản nháp/lưu trữ"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -713,25 +714,27 @@ export function LessonsClient({
   ];
 
   const tabs: Array<{ key: LessonTabKey; label: string; icon: typeof Headphones }> = [
-    { key: 'skill', label: 'M05.01 · Hören & Lesen', icon: Headphones },
-    { key: 'schreiben', label: 'M05.02 · Schreiben', icon: PenTool },
-    { key: 'sprechen', label: 'M05.03 · Sprechen', icon: Mic2 },
-    { key: 'diktat', label: 'M05.04 · Diktat & Shadowing', icon: FileAudio },
-    { key: 'roadmap', label: 'M05.05 · Lộ trình CEFR', icon: Layers },
+    { key: 'skill', label: 'Hören & Lesen', icon: Headphones },
+    { key: 'schreiben', label: 'Schreiben', icon: PenTool },
+    { key: 'sprechen', label: 'Sprechen', icon: Mic2 },
+    { key: 'diktat', label: 'Diktat & Shadowing', icon: FileAudio },
+    { key: 'roadmap', label: 'Lộ trình CEFR', icon: Layers },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            M05 · Quản lý Bài học 4 kỹ năng, Diktat/Shadowing &amp; Lộ trình CEFR
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Kho Bài học &amp; Lộ trình Tự học
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Chỉ bài học trạng thái <strong>Published</strong> mới hiển thị trên Website học viên; mọi bản <strong>Nháp</strong> và <strong>Archived</strong> bị lọc hoàn toàn khỏi Web công khai.
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Kho Bài học &amp; Lộ trình Tự học
+            </h1>
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {stats.total} bài học
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            Chỉ bài học trạng thái Published mới hiển thị trên Website học viên; các bản Nháp và Đã ẩn được tách khỏi Web công khai.
           </p>
         </div>
 
@@ -739,10 +742,10 @@ export function LessonsClient({
           <button
             type="button"
             onClick={() => setAuditOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <History className="h-4 w-4 text-[#da2527]" />
-            <span>Audit Log ({auditItems.length})</span>
+            <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+            <span className="tabular-nums">Nhật ký ({auditItems.length})</span>
           </button>
 
           {canManage && (
@@ -751,16 +754,16 @@ export function LessonsClient({
                 type="button"
                 disabled={importing}
                 onClick={() => void handleImportStatic()}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:border-[#da2527] hover:text-[#da2527] disabled:opacity-45"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-45 whitespace-nowrap"
               >
-                <Database className="h-4 w-4 text-[#da2527]" />
+                <Database className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
                 <span>{importing ? 'Đang nạp...' : 'Nạp học liệu mẫu từ Web'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b91c1c]"
+                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#da2527] px-4 text-sm font-semibold text-white hover:bg-[#b91c1c] whitespace-nowrap"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm bài học mới</span>
@@ -770,28 +773,18 @@ export function LessonsClient({
         </div>
       </div>
 
-      {/* Stats */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Tổng bài học hệ thống</p>
-          <p className="mt-1 text-2xl font-black text-slate-900">{stats.total}</p>
-        </div>
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-          <p className="text-xs font-bold text-emerald-700">Đang Published (Web)</p>
-          <p className="mt-1 text-2xl font-black text-emerald-800">{stats.published}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Bản Nháp (Ẩn khỏi Web)</p>
-          <p className="mt-1 text-2xl font-black text-slate-700">{stats.draft}</p>
-        </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
-          <p className="text-xs font-bold text-amber-800">Đã lưu trữ (Archived)</p>
-          <p className="mt-1 text-2xl font-black text-amber-900">{stats.archived}</p>
-        </div>
-      </section>
+      <MetricStrip
+        colsClass="grid-cols-2 sm:grid-cols-4"
+        items={[
+          { label: 'Tổng bài học hệ thống', value: stats.total },
+          { label: 'Đang hiển thị Web', value: stats.published, tone: 'success' },
+          { label: 'Bản nháp (ẩn khỏi Web)', value: stats.draft },
+          { label: 'Đã lưu trữ', value: stats.archived, tone: 'warning' },
+        ]}
+      />
 
-      {/* 5 Tabs M05.01-M05.05 */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      {/* Underline Tabs */}
+      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB]">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
@@ -803,13 +796,13 @@ export function LessonsClient({
                 setActiveTab(tab.key);
                 setPage(1);
               }}
-              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
+              className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
                 active
-                  ? 'bg-[#da2527] text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-[#da2527] font-semibold text-[#111827]'
+                  : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{tab.label}</span>
             </button>
           );
@@ -888,11 +881,11 @@ export function LessonsClient({
 
       {/* Preview Drawer / Panel */}
       {previewLesson && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-[#da2527]" />
-              <h2 className="text-base font-extrabold text-slate-900">
+        <section className="space-y-3 rounded-lg border border-[#E5E7EB] bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
+            <div className="flex items-center gap-2.5">
+              <BookOpen className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-[#111827]">
                 Xem trước: {previewLesson.title}
               </h2>
               <StatusBadge
@@ -903,7 +896,7 @@ export function LessonsClient({
             <button
               type="button"
               onClick={() => setPreviewLessonId(null)}
-              className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-bold text-slate-600"
+              className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA]"
             >
               Đóng
             </button>
@@ -911,21 +904,21 @@ export function LessonsClient({
 
           {typeof previewLesson.payload?.audioUrl === 'string' &&
             previewLesson.payload.audioUrl.trim() && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="mb-1 text-xs font-bold text-slate-600">
-                  Nghe thử Audio R2 ({previewLesson.payload.audioUrl})
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                <p className="mb-1 text-xs font-medium text-[#6B7280]">
+                  Nghe thử Audio ({previewLesson.payload.audioUrl})
                 </p>
                 <audio controls src={previewLesson.payload.audioUrl} className="w-full" />
               </div>
             )}
 
           {previewLesson.lessonType === 'sprechen' && (
-            <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
+            <p className="rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 text-xs font-medium text-sky-900">
               Lưu ý học thuật: Bài mẫu Sprechen chỉ phục vụ tự học với audio mẫu &amp; Redemittel, không tự động chấm giọng nói bằng AI.
             </p>
           )}
 
-          <pre className="max-h-72 overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-3 text-xs text-emerald-300">
+          <pre className="max-h-72 overflow-auto rounded-lg border border-[#E5E7EB] bg-slate-950 p-3 text-xs text-emerald-300">
             {JSON.stringify(previewLesson.payload, null, 2)}
           </pre>
         </section>
@@ -934,18 +927,18 @@ export function LessonsClient({
       {/* Create / Edit Modal */}
       {editorOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-[#E5E7EB] bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] px-6 py-4">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">
+                <h2 className="text-base font-semibold text-[#111827]">
                   {editingLesson ? `Chỉnh sửa bài học: ${editingLesson.title}` : 'Tạo bài học mới'}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Kiểm tra Zod schema @shd/contracts và đồng bộ Audio R2.
+                <p className="text-xs text-[#6B7280]">
+                  Kiểm tra định dạng nội dung chuẩn và đồng bộ tệp âm thanh.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -954,14 +947,14 @@ export function LessonsClient({
                   onClick={() =>
                     setEditorMode((prev) => (prev === 'structured' ? 'json' : 'structured'))
                   }
-                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA]"
                 >
                   {editorMode === 'structured' ? 'Chuyển sửa JSON' : 'Chuyển Form nhanh'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditorOpen(false)}
-                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600"
+                  className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#6B7280] hover:bg-[#FAFAFA]"
                 >
                   Đóng
                 </button>
@@ -1285,7 +1278,7 @@ export function LessonsClient({
 
       <AuditHistoryDrawer
         open={auditOpen}
-        title="Audit Log · CMS Bài học (M05)"
+        title="Nhật ký chỉnh sửa Bài học"
         subtitle="Ghi nhận tạo, cập nhật, xuất bản, lưu trữ và đổi thứ tự lộ trình CEFR."
         items={auditItems}
         onClose={() => setAuditOpen(false)}

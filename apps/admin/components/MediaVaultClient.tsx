@@ -1,10 +1,8 @@
 'use client';
 
 import {
-  CheckCircle2,
   Copy,
   FileText,
-  HardDrive,
   History,
   Image as ImageIcon,
   Music,
@@ -21,11 +19,11 @@ import type { MediaAssetItem, MediaVaultPayload } from '../lib/server/media-serv
 import {
   AuditHistoryDrawer,
   ConfirmModal,
-  DataTable,
+  EmptyState,
   ErrorBanner,
   FilterBar,
+  MetricStrip,
   StatusBadge,
-  type DataTableColumn,
   type StatusTone,
 } from './ui';
 
@@ -39,10 +37,18 @@ const STATUS_TONE: Record<MediaAssetItem['uploadStatus'], StatusTone> = {
 };
 
 const STATUS_LABEL: Record<MediaAssetItem['uploadStatus'], string> = {
-  verified: 'Đã xác minh R2',
+  verified: 'Đã xác minh',
   pending: 'Chờ xác minh',
-  missing: 'Thiếu trên R2',
-  failed: 'Lỗi upload',
+  missing: 'Thiếu tệp',
+  failed: 'Lỗi tải lên',
+};
+
+const ASSET_FORMAT_LABEL: Record<MediaAssetItem['assetType'], string> = {
+  audio_mp3: 'MP3',
+  image_png: 'PNG',
+  image_jpg: 'JPG',
+  image_webp: 'WebP',
+  document_pdf: 'PDF',
 };
 
 function formatBytes(bytes: number): string {
@@ -50,6 +56,12 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatDateShort(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 export function MediaVaultClient({
@@ -65,6 +77,7 @@ export function MediaVaultClient({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [uploadFolder, setUploadFolder] = useState<AllowedMediaFolder>('osd-b2');
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -126,7 +139,7 @@ export function MediaVaultClient({
       } | null;
 
       if (!presignRes.ok || !presignJson?.uploadUrl || !presignJson?.storageKey) {
-        throw new Error(presignJson?.detail ?? 'Không thể xin Presigned URL từ server.');
+        throw new Error(presignJson?.detail ?? 'Không thể xin liên kết tải lên.');
       }
 
       setUploadingPct(35);
@@ -136,7 +149,7 @@ export function MediaVaultClient({
         body: file,
       });
       if (!putRes.ok) {
-        throw new Error(`Tải trực tiếp lên Cloudflare R2 thất bại (HTTP ${putRes.status}).`);
+        throw new Error(`Tải trực tiếp lên kho lưu trữ thất bại (HTTP ${putRes.status}).`);
       }
 
       setUploadingPct(80);
@@ -151,15 +164,15 @@ export function MediaVaultClient({
       });
       const confirmJson = (await confirmRes.json().catch(() => null)) as { detail?: string } | null;
       if (!confirmRes.ok) {
-        throw new Error(confirmJson?.detail ?? 'Xác minh HeadObject trên R2 thất bại.');
+        throw new Error(confirmJson?.detail ?? 'Xác minh tệp trên kho lưu trữ thất bại.');
       }
 
       setUploadingPct(null);
-      setNotice(`Đã tải lên & xác minh HeadObject thành công: ${presignJson.storageKey}`);
+      setNotice(`Đã tải lên và xác minh thành công: ${presignJson.storageKey}`);
       await refreshList();
     } catch (err) {
       setUploadingPct(null);
-      setErrorMsg(err instanceof Error ? err.message : 'Lỗi upload tài nguyên.');
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi tải lên tài nguyên.');
     }
   }
 
@@ -178,11 +191,11 @@ export function MediaVaultClient({
         }),
       });
       const json = (await res.json().catch(() => null)) as { detail?: string } | null;
-      if (!res.ok) throw new Error(json?.detail ?? 'Xác minh HeadObject thất bại.');
+      if (!res.ok) throw new Error(json?.detail ?? 'Xác minh tồn tại tệp thất bại.');
       setNotice(`Đã xác minh tồn tại trên R2: ${item.storagePath}`);
       await refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Lỗi kiểm tra R2.');
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi kiểm tra kho R2.');
       await refreshList();
     }
   }
@@ -197,6 +210,7 @@ export function MediaVaultClient({
       const json = (await res.json().catch(() => null)) as { detail?: string } | null;
       if (!res.ok) throw new Error(json?.detail ?? 'Không thể xóa tài nguyên.');
       setNotice(`Đã xóa "${deleteTarget.storagePath}" khỏi kho Media.`);
+      if (selectedAssetId === deleteTarget.id) setSelectedAssetId(null);
       setDeleteTarget(null);
       await refreshList();
     } catch (err) {
@@ -235,243 +249,68 @@ export function MediaVaultClient({
     });
   }, [data.items, activeTab, statusFilter, query]);
 
-  const columns: DataTableColumn<MediaAssetItem>[] = [
+  const tabs: Array<{ key: MediaTabKey; label: string; count: number }> = [
+    { key: 'all', label: 'Tất cả tài nguyên', count: data.items.length },
+    { key: 'audio', label: 'Audio', count: data.summary.byType.audio.count },
+    { key: 'image', label: 'Hình ảnh', count: data.summary.byType.image.count },
+    { key: 'document_pdf', label: 'Tài liệu PDF', count: data.summary.byType.documentPdf.count },
     {
-      key: 'asset',
-      header: 'Tài nguyên & Đường dẫn',
-      render: (item) => (
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            {item.assetType === 'audio_mp3' ? (
-              <Music className="h-4 w-4 text-[#da2527]" />
-            ) : item.assetType === 'document_pdf' ? (
-              <FileText className="h-4 w-4 text-indigo-600" />
-            ) : (
-              <ImageIcon className="h-4 w-4 text-emerald-600" />
-            )}
-            <span className="font-bold text-slate-900">
-              {item.originalFilename ?? item.storageKey.split('/').pop() ?? item.storagePath}
-            </span>
-          </div>
-          <p className="font-mono text-[11px] text-slate-500">{item.storagePath}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'preview',
-      header: 'Nghe thử / Xem trước',
-      render: (item) => {
-        if (item.assetType === 'audio_mp3') {
-          return (
-            <audio
-              controls
-              preload="none"
-              src={item.previewUrl}
-              className="h-8 w-52 max-w-full"
-            />
-          );
-        }
-        if (item.assetType.startsWith('image_')) {
-          return (
-            <button
-              type="button"
-              onClick={() => setPreviewImageItem(item)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-              <span>Xem ảnh</span>
-            </button>
-          );
-        }
-        return (
-          <StatusBadge label="Tài liệu PDF" tone="info" />
-        );
-      },
-    },
-    {
-      key: 'size',
-      header: 'Dung lượng',
-      align: 'right',
-      render: (item) => <span className="font-semibold text-slate-700">{formatBytes(item.fileSizeBytes)}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Xác minh R2',
-      render: (item) => (
-        <div className="space-y-1">
-          <StatusBadge dot label={STATUS_LABEL[item.uploadStatus]} tone={STATUS_TONE[item.uploadStatus]} />
-          {item.sha256Checksum && (
-            <p className="font-mono text-[10px] text-slate-400">
-              tag: {item.sha256Checksum.slice(0, 12)}…
-            </p>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'refs',
-      header: 'Tham chiếu Đề / Nháp',
-      render: (item) =>
-        item.isOrphan ? (
-          <StatusBadge label="Orphan (chưa gắn đề)" tone="neutral" />
-        ) : (
-          <div className="space-y-0.5">
-            <StatusBadge label={`Đang dùng (${item.referenceCount})`} tone="info" />
-            <p className="max-w-xs truncate text-[11px] text-slate-500">
-              {item.references.map((r) => r.label).join(', ')}
-            </p>
-          </div>
-        ),
-    },
-    {
-      key: 'actions',
-      header: 'Thao tác',
-      align: 'right',
-      render: (item) => (
-        <div className="flex flex-wrap justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(item.storagePath);
-              setNotice(`Đã sao chép đường dẫn ${item.storagePath}`);
-            }}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            <span>Copy</span>
-          </button>
-          {canUpload && item.uploadStatus !== 'verified' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleVerifyHeadObject(item)}
-              className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>HeadObject</span>
-            </button>
-          )}
-          {canDelete && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setDeleteTarget(item)}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-[#da2527] hover:bg-rose-100"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Xóa</span>
-            </button>
-          )}
-        </div>
-      ),
+      key: 'audit',
+      label: 'Chưa gắn đề & Lỗi',
+      count: data.items.filter((i) => i.isOrphan || i.uploadStatus !== 'verified').length,
     },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            M06 · Kho Tài Nguyên Cloudflare R2 ({currentUser.role})
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Audio R2, Hình ảnh, Tài liệu PDF &amp; Kiểm soát Orphan
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Upload qua Presigned PUT URL, xác minh tồn tại bằng <code className="text-xs">HeadObject</code> R2 và khóa xóa (<code className="text-xs">409 Conflict</code>) nếu tệp đang gắn vào đề thi/bản nháp.
+      {/* Directus Single-Row Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Kho Tài Nguyên Media
+            </h1>
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {data.summary.totalCount} tài nguyên
+            </span>
+            <StatusBadge
+              dot
+              tone={data.summary.r2Configured ? 'success' : 'warning'}
+              label={data.summary.r2Configured ? 'R2 Sẵn sàng' : 'Thiếu cấu hình R2'}
+            />
+          </div>
+          <p className="text-xs text-[#6B7280]">
+            Lưu trữ tập trung Audio, hình ảnh và PDF phục vụ đề thi và bài học; bảo vệ tự động các tệp đang được sử dụng.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge
-            dot
-            tone={data.summary.r2Configured ? 'success' : 'warning'}
-            label={data.summary.r2Configured ? 'R2 S3 Đã cấu hình' : 'Thiếu cấu hình R2'}
-          />
           <button
             type="button"
             onClick={() => setAuditOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] tabular-nums"
           >
-            <History className="h-4 w-4" />
-            <span>Nhật ký Media ({data.auditLogs.length})</span>
+            <History className="h-3.5 w-3.5 text-[#6B7280]" />
+            <span>Nhật ký ({data.auditLogs.length})</span>
           </button>
+
           <button
             type="button"
             disabled={busy}
             onClick={() => void refreshList()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-[#6B7280] ${busy ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
           </button>
-        </div>
-      </div>
 
-      {/* Quota & Health Summary (M06.04) */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-            <span>Dung lượng sử dụng / Quota</span>
-            <HardDrive className="h-4 w-4 text-[#da2527]" />
-          </div>
-          <p className="mt-2 text-xl font-black text-slate-900">
-            {formatBytes(data.summary.usedBytes)} / {formatBytes(data.summary.quotaBytes)}
-          </p>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-[#da2527]" style={{ width: `${data.summary.usagePct}%` }} />
-          </div>
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            Audio: {data.summary.byType.audio.count} · Ảnh: {data.summary.byType.image.count} · PDF: {data.summary.byType.documentPdf.count}
-          </p>
-        </article>
-
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-            <span>Đã xác minh HeadObject</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          </div>
-          <p className="mt-2 text-2xl font-black text-slate-900">
-            {data.summary.verifiedCount} / {data.summary.totalCount}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500">Sẵn sàng nhúng vào đề thi &amp; CMS</p>
-        </article>
-
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Chờ xác minh / Lỗi R2</p>
-          <p className="mt-2 text-2xl font-black text-amber-700">
-            {data.summary.pendingCount + data.summary.missingOrFailedCount}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            {data.summary.pendingCount} pending · {data.summary.missingOrFailedCount} missing/failed
-          </p>
-        </article>
-
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Tài nguyên Mồ côi (Orphan)</p>
-          <p className="mt-2 text-2xl font-black text-slate-900">{data.summary.orphanCount}</p>
-          <p className="mt-1 text-[11px] text-slate-500">Chưa tham chiếu từ stimuli hay bản nháp</p>
-        </article>
-      </section>
-
-      {/* Upload Box */}
-      {canUpload && (
-        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 shadow-xs space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Tải tài nguyên lên Cloudflare R2 (MP3 / PNG / JPG / WebP / PDF)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Server kiểm tra định dạng + quota trước khi cấp Presigned PUT URL và tự động gọi <code className="font-mono">confirm-upload</code> sau PUT.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+          {canUpload && (
+            <>
               <select
                 aria-label="Thư mục lưu trên R2"
                 value={uploadFolder}
                 onChange={(e) => setUploadFolder(e.target.value as AllowedMediaFolder)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 text-xs font-medium text-[#374151] outline-none focus:border-[#DA2527] focus:bg-white"
               >
                 <option value="osd-b1">osd-b1/</option>
                 <option value="osd-b2">osd-b2/</option>
@@ -496,50 +335,95 @@ export function MediaVaultClient({
                 type="button"
                 disabled={uploadingPct !== null || busy}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20] disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#DA2527] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#b81e20] disabled:opacity-50"
               >
-                <UploadCloud className="h-4 w-4" />
-                <span>{uploadingPct !== null ? `Đang tải (${uploadingPct}%)...` : 'Chọn tệp & Upload R2'}</span>
+                <UploadCloud className="h-3.5 w-3.5" />
+                <span>{uploadingPct !== null ? `Đang tải (${uploadingPct}%)...` : 'Tải tài nguyên'}</span>
               </button>
-            </div>
-          </div>
-        </section>
-      )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Stripe-style Metric Strip */}
+      <MetricStrip
+        items={[
+          {
+            label: 'Dung lượng sử dụng / Quota',
+            value: `${formatBytes(data.summary.usedBytes)} / ${formatBytes(data.summary.quotaBytes)}`,
+            sub: (
+              <div className="space-y-1.5 pt-0.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-[#DA2527]"
+                    style={{ width: `${data.summary.usagePct}%` }}
+                  />
+                </div>
+                <p>
+                  Audio: {data.summary.byType.audio.count} · Ảnh: {data.summary.byType.image.count} · PDF:{' '}
+                  {data.summary.byType.documentPdf.count}
+                </p>
+              </div>
+            ),
+          },
+          {
+            label: 'Đã xác minh lưu trữ',
+            value: `${data.summary.verifiedCount} / ${data.summary.totalCount}`,
+            sub: 'Sẵn sàng dùng cho đề thi & bài học',
+          },
+          {
+            label: 'Chờ xác minh / Lỗi tệp',
+            value: data.summary.pendingCount + data.summary.missingOrFailedCount,
+            tone:
+              data.summary.pendingCount + data.summary.missingOrFailedCount > 0
+                ? 'danger'
+                : 'default',
+            sub: `${data.summary.pendingCount} chờ xác minh · ${data.summary.missingOrFailedCount} thiếu/lỗi`,
+          },
+          {
+            label: 'Tài nguyên chưa gắn đề',
+            value: data.summary.orphanCount,
+            sub: 'Có thể dọn dẹp nếu không sử dụng',
+          },
+        ]}
+      />
 
       {errorMsg && <ErrorBanner message={errorMsg} onDismiss={() => setErrorMsg(null)} />}
       {notice && (
-        <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-xs font-medium text-[#111827]">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="underline">
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs font-medium text-[#6B7280] hover:text-[#111827]"
+          >
             Đóng
           </button>
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            { key: 'all', label: 'Tất cả tài nguyên' },
-            { key: 'audio', label: 'M06.01 · Audio R2' },
-            { key: 'image', label: 'M06.02 · Hình ảnh' },
-            { key: 'document_pdf', label: 'M06.03 · Tài liệu PDF' },
-            { key: 'audit', label: 'M06.04 · Orphan & File lỗi' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setActiveTab(tab.key)}
-            className={`rounded-2xl border px-3.5 py-2 text-xs font-bold transition-colors ${
-              activeTab === tab.key
-                ? 'border-[#da2527] bg-rose-50 text-[#da2527]'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Underline Tabs */}
+      <div className="flex flex-wrap gap-5 border-b border-[#E5E7EB]">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`inline-flex items-center gap-2 border-b-2 pb-2.5 text-xs transition-colors whitespace-nowrap ${
+                active
+                  ? 'border-[#DA2527] font-semibold text-[#111827]'
+                  : 'border-transparent font-medium text-[#6B7280] hover:border-slate-300 hover:text-[#111827]'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-[#6B7280] tabular-nums">
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       <FilterBar
@@ -549,14 +433,14 @@ export function MediaVaultClient({
         filters={[
           {
             key: 'status',
-            label: 'Trạng thái R2',
+            label: 'Trạng thái tệp',
             value: statusFilter,
             options: [
               { value: 'all', label: 'Mọi trạng thái' },
-              { value: 'verified', label: 'Đã xác minh R2' },
+              { value: 'verified', label: 'Đã xác minh' },
               { value: 'pending', label: 'Chờ xác minh' },
-              { value: 'missing', label: 'Thiếu trên R2' },
-              { value: 'orphan', label: 'Chưa gắn đề (Orphan)' },
+              { value: 'missing', label: 'Thiếu tệp' },
+              { value: 'orphan', label: 'Chưa gắn đề' },
             ],
             onChange: setStatusFilter,
           },
@@ -567,29 +451,189 @@ export function MediaVaultClient({
         }}
       />
 
-      <DataTable
-        columns={columns}
-        rows={filteredItems}
-        rowKey={(r) => r.id}
-        emptyTitle="Chưa có tệp tài nguyên phù hợp"
-        emptyDescription="Thử chọn bộ lọc khác hoặc upload tệp MP3, PNG, JPG, WebP, PDF lên Cloudflare R2."
-      />
+      {/* Directus Card Grid */}
+      {filteredItems.length === 0 ? (
+        <EmptyState
+          title="Chưa có tệp tài nguyên phù hợp"
+          description="Thử chọn bộ lọc khác hoặc tải lên tệp MP3, PNG, JPG, WebP hoặc PDF."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredItems.map((item) => {
+            const isSelected = selectedAssetId === item.id;
+            const fileName =
+              item.originalFilename ?? item.storageKey.split('/').pop() ?? item.storagePath;
+            return (
+              <article
+                key={item.id}
+                onClick={() => setSelectedAssetId(isSelected ? null : item.id)}
+                className={`flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-white transition-colors ${
+                  isSelected
+                    ? 'border-[#DA2527] ring-1 ring-[#DA2527]/25'
+                    : 'border-[#E5E7EB] hover:border-slate-300'
+                }`}
+              >
+                {/* Compact Directus Preview */}
+                <div className="flex h-32 items-center justify-center border-b border-[#E5E7EB] bg-[#FAFAFA] px-4">
+                  {item.assetType === 'audio_mp3' ? (
+                    <div className="flex w-full flex-col items-center gap-2">
+                      <Music className="h-5 w-5 text-[#6B7280]" aria-hidden="true" />
+                      <audio
+                        controls
+                        preload="none"
+                        src={item.previewUrl}
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-8 w-full max-w-[260px]"
+                      />
+                    </div>
+                  ) : item.assetType.startsWith('image_') ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedAssetId(item.id);
+                        setPreviewImageItem(item);
+                      }}
+                      className="flex h-full w-full items-center justify-center overflow-hidden"
+                      title="Xem ảnh kích thước lớn"
+                    >
+                      <img
+                        src={item.previewUrl}
+                        alt={fileName}
+                        className="h-full w-full object-contain"
+                      />
+                    </button>
+                  ) : (
+                    <div className="flex flex-col items-center gap-1.5 text-[#6B7280]">
+                      <FileText className="h-6 w-6" aria-hidden="true" />
+                      <span className="text-[11px] font-medium uppercase tracking-wider">
+                        Tài liệu PDF
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Metadata */}
+                <div className="flex flex-1 flex-col justify-between space-y-3 p-3.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="truncate text-xs font-semibold text-[#111827]" title={fileName}>
+                        {fileName}
+                      </h3>
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-[#6B7280] tabular-nums">
+                        {ASSET_FORMAT_LABEL[item.assetType]}
+                      </span>
+                    </div>
+                    <p className="truncate font-mono text-[11px] text-[#6B7280]" title={item.storagePath}>
+                      {item.storagePath}
+                    </p>
+                    <div className="flex items-center justify-between text-[11px] text-[#6B7280] tabular-nums">
+                      <span>{formatBytes(item.fileSizeBytes)}</span>
+                      <span>Tải lên: {formatDateShort(item.createdAt)}</span>
+                    </div>
+                  </div>
+
+                  {/* Clean usage status + single row actions */}
+                  <div className="space-y-2.5 border-t border-[#E5E7EB]/80 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <StatusBadge
+                        dot
+                        label={
+                          item.isOrphan ? 'Chưa gắn đề' : `Đang dùng (${item.referenceCount})`
+                        }
+                        tone={item.isOrphan ? 'neutral' : 'success'}
+                      />
+                      {item.uploadStatus !== 'verified' && (
+                        <StatusBadge
+                          dot
+                          label={STATUS_LABEL[item.uploadStatus]}
+                          tone={STATUS_TONE[item.uploadStatus]}
+                        />
+                      )}
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(item.storagePath);
+                            setNotice(`Đã sao chép đường dẫn ${item.storagePath}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
+                        >
+                          <Copy className="h-3 w-3 text-[#6B7280]" />
+                          <span>Sao chép</span>
+                        </button>
+
+                        {item.assetType.startsWith('image_') && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImageItem(item)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
+                          >
+                            <ImageIcon className="h-3 w-3 text-[#6B7280]" />
+                            <span>Xem ảnh</span>
+                          </button>
+                        )}
+
+                        {canUpload && item.uploadStatus !== 'verified' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleVerifyHeadObject(item)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-medium text-[#374151] hover:bg-[#FAFAFA] whitespace-nowrap"
+                          >
+                            <ShieldCheck className="h-3 w-3 text-[#6B7280]" />
+                            <span>Xác minh</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setDeleteTarget(item)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#6B7280] transition-colors hover:bg-rose-50 hover:text-[#DA2527] whitespace-nowrap"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>Xóa</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {previewImageItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-extrabold text-slate-900">{previewImageItem.originalFilename ?? previewImageItem.storagePath}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg space-y-3 rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-sm font-semibold text-[#111827]">
+                {previewImageItem.originalFilename ?? previewImageItem.storagePath}
+              </p>
               <button
                 type="button"
                 onClick={() => setPreviewImageItem(null)}
-                className="rounded-xl border border-slate-200 px-3 py-1 text-xs font-bold"
+                className="rounded-lg border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA]"
               >
                 Đóng
               </button>
             </div>
-            <img src={previewImageItem.previewUrl} alt={previewImageItem.storagePath} className="max-h-80 w-full rounded-xl bg-slate-100 object-contain" />
-            <p className="font-mono text-xs text-slate-500">{previewImageItem.storagePath}</p>
+            <img
+              src={previewImageItem.previewUrl}
+              alt={previewImageItem.storagePath}
+              className="max-h-80 w-full rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] object-contain"
+            />
+            <p className="font-mono text-xs text-[#6B7280]">{previewImageItem.storagePath}</p>
           </div>
         </div>
       )}
@@ -599,7 +643,7 @@ export function MediaVaultClient({
         title="Xác nhận xóa tài nguyên Media"
         description={
           deleteTarget
-            ? `Bạn muốn xóa "${deleteTarget.storagePath}"? Nếu tài nguyên đang gắn vào stimuli hoặc bản nháp đề thi, server sẽ chặn bằng 409 Conflict.`
+            ? `Bạn muốn xóa "${deleteTarget.storagePath}"? Nếu tài nguyên đang được đề thi hoặc bản nháp sử dụng, hệ thống sẽ tự động khóa thao tác xóa.`
             : ''
         }
         confirmLabel="Xóa tài nguyên"

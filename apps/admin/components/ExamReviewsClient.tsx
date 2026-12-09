@@ -26,6 +26,7 @@ import {
   type DataTableColumn,
   ErrorBanner,
   FilterBar,
+  MetricStrip,
   StatusBadge,
   type StatusTone,
 } from './ui';
@@ -233,7 +234,7 @@ export function ExamReviewsClient({
         return;
       }
       updateDraftInList(data.draft);
-      setNotice(`Đã từ chối "${rejectTarget.title}" và ghi lý do vào content_reviews.`);
+      setNotice(`Đã từ chối "${rejectTarget.title}" và lưu ghi chú kiểm duyệt.`);
       setRejectTarget(null);
       router.refresh();
     } catch {
@@ -322,17 +323,17 @@ export function ExamReviewsClient({
             <button
               type="button"
               onClick={() => setPreviewDraftId(previewDraftId === row.id ? null : row.id)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <Eye className="h-3.5 w-3.5" />
+              <Eye className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
               <span>Xem nhanh</span>
             </button>
 
             <Link
               href={`/exams/${row.id}/edit`}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <FileEdit className="h-3.5 w-3.5" />
+              <FileEdit className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
               <span>Sửa</span>
             </Link>
 
@@ -341,9 +342,9 @@ export function ExamReviewsClient({
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handleAiCheck(row)}
-                className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-40"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-40 whitespace-nowrap"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                 <span>AI-Check</span>
               </button>
             )}
@@ -354,9 +355,9 @@ export function ExamReviewsClient({
                   type="button"
                   disabled={isBusy || row.workflowStatus !== 'ai_checked'}
                   onClick={() => setApproveTarget(row)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                   <span>Duyệt</span>
                 </button>
                 <button
@@ -366,9 +367,9 @@ export function ExamReviewsClient({
                     (row.workflowStatus !== 'ai_checked' && row.workflowStatus !== 'teacher_approved')
                   }
                   onClick={() => setRejectTarget(row)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                 >
-                  <XCircle className="h-3.5 w-3.5" />
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Từ chối</span>
                 </button>
               </>
@@ -379,10 +380,10 @@ export function ExamReviewsClient({
                 type="button"
                 disabled={isBusy || row.workflowStatus !== 'teacher_approved'}
                 onClick={() => setPublishTarget(row)}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#111827] px-2.5 text-xs font-semibold text-white hover:bg-[#1f2937] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
               >
-                <Rocket className="h-3.5 w-3.5" />
-                <span>Publish</span>
+                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Xuất bản</span>
               </button>
             )}
           </div>
@@ -396,16 +397,18 @@ export function ExamReviewsClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            M04 · Hàng đợi Kiểm duyệt 4 bước &amp; 4 mắt
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Kiểm duyệt &amp; Xuất bản Đề thi
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Mọi bản nháp cần qua: <strong>AI-Check kỹ thuật → Giảng viên Duyệt / Từ chối → Admin Publish</strong>.
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Kiểm duyệt &amp; Xuất bản Đề thi
+            </h1>
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {stats.total} bản nháp
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            Quy trình 4 mắt: AI-Check kỹ thuật → Giảng viên duyệt / từ chối → Quản trị viên xuất bản.
           </p>
         </div>
 
@@ -413,43 +416,30 @@ export function ExamReviewsClient({
           <button
             type="button"
             onClick={() => setAuditOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <History className="h-4 w-4 text-[#da2527]" />
-            <span>Audit Log ({auditItems.length})</span>
+            <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+            <span className="tabular-nums">Nhật ký ({auditItems.length})</span>
           </button>
           <Link
             href="/exams"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#da2527] px-4 text-sm font-semibold text-white hover:bg-[#b91c1c] whitespace-nowrap"
           >
             <span>Về Ngân hàng Đề</span>
           </Link>
         </div>
       </div>
 
-      {/* Queue Stats */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Tổng bản nháp</p>
-          <p className="mt-1 text-2xl font-black text-slate-900">{stats.total}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">1. Nháp / Cần sửa</p>
-          <p className="mt-1 text-2xl font-black text-slate-700">{stats.draft}</p>
-        </div>
-        <div className="rounded-2xl border border-sky-200 bg-sky-50/40 p-4 shadow-xs">
-          <p className="text-xs font-bold text-sky-700">2. Chờ Giảng viên duyệt</p>
-          <p className="mt-1 text-2xl font-black text-sky-800">{stats.aiChecked}</p>
-        </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
-          <p className="text-xs font-bold text-amber-800">3. Chờ Admin Publish</p>
-          <p className="mt-1 text-2xl font-black text-amber-900">{stats.teacherApproved}</p>
-        </div>
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-          <p className="text-xs font-bold text-emerald-700">4. Đã xuất bản</p>
-          <p className="mt-1 text-2xl font-black text-emerald-800">{stats.published}</p>
-        </div>
-      </section>
+      <MetricStrip
+        colsClass="grid-cols-2 sm:grid-cols-5"
+        items={[
+          { label: 'Tổng bản nháp', value: stats.total },
+          { label: '1. Nháp / Cần sửa', value: stats.draft },
+          { label: '2. Chờ Giảng viên duyệt', value: stats.aiChecked, tone: 'info' },
+          { label: '3. Chờ xuất bản', value: stats.teacherApproved, tone: 'warning' },
+          { label: '4. Đã xuất bản', value: stats.published, tone: 'success' },
+        ]}
+      />
 
       <FilterBar
         searchValue={query}
@@ -623,7 +613,7 @@ export function ExamReviewsClient({
       <ConfirmModal
         open={Boolean(rejectTarget)}
         title="Từ chối duyệt bản nháp"
-        description={`Trả đề "${rejectTarget?.title ?? ''}" về trạng thái 1. Nháp và ghi nhận lý do vào content_reviews.`}
+        description={`Trả đề "${rejectTarget?.title ?? ''}" về trạng thái 1. Nháp và lưu ghi chú kiểm duyệt.`}
         confirmLabel="Xác nhận từ chối"
         tone="danger"
         busy={Boolean(rejectTarget && busyId === rejectTarget.id)}
@@ -637,8 +627,8 @@ export function ExamReviewsClient({
       <ConfirmModal
         open={Boolean(publishTarget)}
         title="Xuất bản chính thức lên Web"
-        description={`Đề "${publishTarget?.title ?? ''}" sẽ tạo phiên bản published mới trên Neon DB và tự động archive bản cũ (nếu có).`}
-        confirmLabel="Publish ngay"
+        description={`Đề "${publishTarget?.title ?? ''}" sẽ tạo phiên bản xuất bản mới trên hệ thống và tự động lưu trữ bản cũ (nếu có).`}
+        confirmLabel="Xuất bản ngay"
         tone="primary"
         busy={Boolean(publishTarget && busyId === publishTarget.id)}
         requireReason={false}

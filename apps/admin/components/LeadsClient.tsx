@@ -36,10 +36,28 @@ import {
   EmptyState,
   ErrorBanner,
   FilterBar,
+  InitialsAvatar,
   LoadingSkeleton,
   StatusBadge,
   type StatusTone,
 } from './ui';
+
+const PIPELINE_GROUPS: readonly LifecycleGroup[] = [
+  'seed_under18',
+  'ausbildung_ready',
+  'university_18b',
+  'skilled_worker_18b',
+  'general_referral',
+];
+
+const PIPELINE_DOT_COLORS: Record<LifecycleGroup, string> = {
+  seed_under18: 'bg-sky-500',
+  ausbildung_ready: 'bg-[#da2527]',
+  university_18b: 'bg-indigo-500',
+  skilled_worker_18b: 'bg-emerald-600',
+  general_referral: 'bg-amber-500',
+  unclassified: 'bg-slate-400',
+};
 
 const TIER_META: Record<LifecycleTier, { label: string; tone: StatusTone }> = {
   hot: { label: 'HOT', tone: 'danger' },
@@ -379,20 +397,23 @@ export function LeadsClient({
       key: 'lead',
       header: 'Học viên & Đối tượng',
       render: (lead) => (
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs font-extrabold text-[#da2527]">
-              {lead.studentCode}
-            </span>
-            <span className="font-bold text-slate-900">{lead.fullName}</span>
-            {lead.source === 'demo' && <StatusBadge label="DEMO MẪU" tone="warning" />}
+        <div className="flex items-start gap-3">
+          <InitialsAvatar name={lead.fullName} size="sm" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-[#111827]">{lead.fullName}</span>
+              <span className="font-mono text-xs font-medium text-[#6B7280] tabular-nums">
+                {lead.studentCode}
+              </span>
+              {lead.source === 'demo' && <StatusBadge label="DEMO MẪU" tone="warning" />}
+            </div>
+            <p className="truncate text-xs text-[#6B7280]">{lead.email ?? 'Chưa khai báo email'}</p>
+            <p className="text-[11px] font-medium text-[#374151] tabular-nums">
+              {AUDIENCE_LABELS[lead.audienceType]}
+              {lead.expectedGraduationYear ? ` · Tốt nghiệp ${lead.expectedGraduationYear}` : ''}
+              {lead.hasRelativesInGermany === true ? ' · Có thân nhân Đức' : ''}
+            </p>
           </div>
-          <p className="text-xs text-slate-500">{lead.email ?? 'Chưa khai báo email'}</p>
-          <p className="text-[11px] font-semibold text-slate-600">
-            {AUDIENCE_LABELS[lead.audienceType]}
-            {lead.expectedGraduationYear ? ` · Tốt nghiệp ${lead.expectedGraduationYear}` : ''}
-            {lead.hasRelativesInGermany === true ? ' · Có thân nhân Đức' : ''}
-          </p>
         </div>
       ),
     },
@@ -402,7 +423,7 @@ export function LeadsClient({
       render: (lead) => {
         const tierMeta = TIER_META[lead.lifecycleTier];
         return (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusBadge label={tierMeta.label} tone={tierMeta.tone} dot={true} />
               <StatusBadge
@@ -410,7 +431,7 @@ export function LeadsClient({
                 tone={lead.lifecycleGroup === 'unclassified' ? 'neutral' : 'info'}
               />
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#6B7280] tabular-nums">
               {lead.targetProgram} · {lead.examSlug}
               {lead.examVersionNumber ? ` (v${lead.examVersionNumber})` : ''} · L:{lead.lesenScore ?? '—'}/H:{lead.hoerenScore ?? '—'}
             </p>
@@ -423,20 +444,22 @@ export function LeadsClient({
       header: 'SĐT (Che ẩn mặc định)',
       render: (lead) =>
         lead.phonePlain ? (
-          <span className="inline-flex rounded-lg bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-800">
+          <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-800 tabular-nums">
             {lead.phonePlain}
           </span>
         ) : (
           <div className="flex flex-col items-start gap-1.5">
-            <span className="font-mono text-xs font-bold text-slate-700">{lead.phoneMasked}</span>
+            <span className="font-mono text-xs font-semibold text-[#374151] tabular-nums">
+              {lead.phoneMasked}
+            </span>
             {canRevealPhone && (
               <button
                 type="button"
                 disabled={busyId === `reveal-${lead.id}`}
                 onClick={() => void handleRevealPhone(lead)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2 text-[11px] font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
               >
-                <Eye className="h-3 w-3" aria-hidden="true" />
+                <Eye className="h-3 w-3 text-[#6B7280]" aria-hidden="true" />
                 <span>Mở khóa SĐT</span>
               </button>
             )}
@@ -452,22 +475,22 @@ export function LeadsClient({
         const crmMeta = CRM_META[lead.crmSyncStatus];
         return (
           <div className="flex flex-col items-start gap-1">
-            <StatusBadge label={consentMeta.label} tone={consentMeta.tone} />
+            <StatusBadge label={consentMeta.label} tone={consentMeta.tone} dot={true} />
             {lead.educationConsentStatus === 'granted' && lead.marketingConsentStatus !== 'granted' && (
-              <StatusBadge label="Chỉ đồng ý học tập (chưa cấp tư vấn)" tone="neutral" />
+              <StatusBadge label="Chỉ đồng ý học tập (chưa cấp tư vấn)" tone="neutral" dot={true} />
             )}
-            <StatusBadge label={guardianMeta.label} tone={guardianMeta.tone} />
+            <StatusBadge label={guardianMeta.label} tone={guardianMeta.tone} dot={true} />
             {!lead.crmEligible && lead.source === 'live' && (
-              <StatusBadge label="Chưa đủ ĐK chuyển CRM" tone="danger" />
+              <StatusBadge label="Chưa đủ ĐK chuyển CRM" tone="danger" dot={true} />
             )}
-            <StatusBadge label={crmMeta.label} tone={crmMeta.tone} />
+            <StatusBadge label={crmMeta.label} tone={crmMeta.tone} dot={true} />
           </div>
         );
       },
     },
     {
       key: 'actions',
-      header: 'Thao tác M08',
+      header: 'Thao tác',
       align: 'right',
       render: (lead) => (
         <div className="flex flex-wrap justify-end gap-1.5">
@@ -475,9 +498,9 @@ export function LeadsClient({
             <button
               type="button"
               onClick={() => void openSignalsDrawer(lead)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <Activity className="h-3 w-3" aria-hidden="true" />
+              <Activity className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
               <span>Tín hiệu</span>
             </button>
           )}
@@ -491,9 +514,9 @@ export function LeadsClient({
                 setNextGroup(lead.lifecycleGroup);
                 setLifecycleReason('');
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-amber-200 hover:bg-amber-50 hover:text-amber-800"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <Layers className="h-3 w-3" aria-hidden="true" />
+              <Layers className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
               <span>Phân tầng</span>
             </button>
           )}
@@ -502,9 +525,9 @@ export function LeadsClient({
             <button
               type="button"
               onClick={() => setRevokeTarget(lead)}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-[#da2527] hover:bg-rose-100"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 whitespace-nowrap"
             >
-              <Ban className="h-3 w-3" aria-hidden="true" />
+              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Thu hồi Consent</span>
             </button>
           )}
@@ -514,9 +537,9 @@ export function LeadsClient({
               type="button"
               disabled={busyId === `sync-${lead.id}`}
               onClick={() => void handleSyncCrm(lead)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#da2527] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#da2527] px-2.5 text-xs font-semibold text-white hover:bg-[#b91c1c] disabled:opacity-60 whitespace-nowrap"
             >
-              <Send className="h-3 w-3" aria-hidden="true" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{busyId === `sync-${lead.id}` ? 'Đang kiểm...' : 'Đẩy CRM'}</span>
             </button>
           )}
@@ -536,68 +559,178 @@ export function LeadsClient({
     summary: JSON.stringify(log.metadata),
   }));
 
+  const pageItemCount = data.items.length;
+  const unclassifiedCount = data.items.filter(
+    (lead) => lead.lifecycleGroup === 'unclassified',
+  ).length;
+  const pipelineStages = PIPELINE_GROUPS.map((group) => {
+    const count = data.items.filter((lead) => lead.lifecycleGroup === group).length;
+    const sharePct = pageItemCount > 0 ? Math.round((count / pageItemCount) * 100) : 0;
+    return {
+      code: group,
+      label: LIFECYCLE_GROUP_LABELS[group],
+      count,
+      sharePct,
+    };
+  });
+
   return (
-    <div className="space-y-5">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge label='M08 · Lead Lifecycle "Không Bỏ Sót"' tone="danger" dot={true} />
-              <StatusBadge
-                label={
-                  sourceMode === 'demo'
-                    ? 'Nguồn Demo tách biệt (không gộp số thật)'
-                    : 'Dữ liệu thật hệ thống (không trộn mẫu Demo)'
-                }
-                tone={sourceMode === 'demo' ? 'warning' : 'success'}
-              />
-            </div>
-            <h1 className="text-xl font-black tracking-tight text-slate-900">
-              Phễu Lead, 5 Nhóm Vòng Đời, Tín Hiệu &amp; Consent
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Lead Lifecycle &amp; Quản lý Phễu
             </h1>
-            <p className="text-xs text-slate-600">
-              Phân trang trực tiếp trên hệ thống, giới hạn mở khóa tối đa 10 SĐT / 5 phút, kiểm tra chặn
-              Consent &amp; Phụ huynh &lt;18 trước mọi thao tác chuyển tiếp CRM.
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {data.total} hồ sơ
+            </span>
+            <StatusBadge
+              label={
+                sourceMode === 'demo'
+                  ? 'Nguồn Demo tách biệt (không gộp số thật)'
+                  : 'Dữ liệu thật hệ thống (không trộn mẫu Demo)'
+              }
+              tone={sourceMode === 'demo' ? 'warning' : 'success'}
+              dot={true}
+            />
+          </div>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            Phân trang trực tiếp trên hệ thống, giới hạn mở khóa tối đa 10 SĐT / 5 phút, kiểm tra chặn
+            Consent &amp; Phụ huynh &lt;18 trước mọi thao tác chuyển tiếp CRM.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {data.demoAvailable && (
+            <button
+              type="button"
+              onClick={() => {
+                setSourceMode((m) => (m === 'live' ? 'demo' : 'live'));
+                setPage(1);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
+            >
+              <ShieldAlert className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <span>{sourceMode === 'demo' ? 'Quay về Lead thật' : 'Xem dữ liệu Demo tách riêng'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAuditOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
+          >
+            <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+            <span className="tabular-nums">Nhật ký ({auditItems.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
+          >
+            <RefreshCw className={`h-4 w-4 text-[#6B7280] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+        </div>
+      </div>
+
+      {/* HubSpot 5-Stage Lifecycle Pipeline Strip (real page data, click to filter) */}
+      <section className="space-y-3 rounded-lg border border-[#E5E7EB] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[#111827]">
+              Pipeline 5 nhóm Vòng đời
+            </h2>
+            <p className="text-xs text-[#6B7280] tabular-nums">
+              Thống kê từ {pageItemCount} hồ sơ trên trang hiện tại · bấm chặng để lọc nhanh
             </p>
           </div>
-
           <div className="flex flex-wrap items-center gap-2">
-            {data.demoAvailable && (
+            {unclassifiedCount > 0 && (
               <button
                 type="button"
                 onClick={() => {
-                  setSourceMode((m) => (m === 'live' ? 'demo' : 'live'));
+                  setGroupFilter((prev) => (prev === 'unclassified' ? 'all' : 'unclassified'));
                   setPage(1);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                  groupFilter === 'unclassified'
+                    ? 'border-[#da2527] bg-white text-[#111827]'
+                    : 'border-[#E5E7EB] bg-[#FAFAFA] text-[#6B7280] hover:bg-white'
+                }`}
               >
-                <ShieldAlert className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                <span>{sourceMode === 'demo' ? 'Quay về Lead thật' : 'Xem dữ liệu Demo tách riêng'}</span>
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+                <span>Chưa xác định ({unclassifiedCount})</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setAuditOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-[#da2527]"
-            >
-              <History className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Audit Log ({auditItems.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>Làm mới</span>
-            </button>
+            {groupFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGroupFilter('all');
+                  setPage(1);
+                }}
+                className="text-xs font-medium text-[#da2527] hover:underline"
+              >
+                Hiện tất cả vòng đời
+              </button>
+            )}
           </div>
+        </div>
+
+        <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          {pageItemCount > 0 &&
+            [...pipelineStages, { code: 'unclassified' as const, count: unclassifiedCount }].map(
+              (seg) =>
+                seg.count > 0 ? (
+                  <div
+                    key={seg.code}
+                    className={`h-full transition-all ${PIPELINE_DOT_COLORS[seg.code]}`}
+                    style={{ width: `${(seg.count / pageItemCount) * 100}%` }}
+                  />
+                ) : null,
+            )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {pipelineStages.map((stage) => {
+            const active = groupFilter === stage.code;
+            return (
+              <button
+                key={stage.code}
+                type="button"
+                onClick={() => {
+                  setGroupFilter((prev) => (prev === stage.code ? 'all' : stage.code));
+                  setPage(1);
+                }}
+                className={`flex flex-col justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                  active
+                    ? 'border-[#da2527] bg-white'
+                    : 'border-[#E5E7EB] bg-[#FAFAFA] hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#6B7280] line-clamp-1">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${PIPELINE_DOT_COLORS[stage.code]}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{stage.label}</span>
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2 tabular-nums">
+                  <span className="text-lg font-semibold text-[#111827]">{stage.count}</span>
+                  <span className="text-xs font-medium text-[#6B7280]">{stage.sharePct}%</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
       {errorMsg && <ErrorBanner message={errorMsg} onRetry={() => setReloadNonce((n) => n + 1)} />}
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-xs font-medium text-emerald-800">
           {notice}
         </div>
       )}
@@ -806,17 +939,17 @@ export function LeadsClient({
         <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-slate-900/40" onClick={() => setSignalsOpen(false)} />
           <aside className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4">
+            <div className="flex items-start justify-between border-b border-[#E5E7EB] px-5 py-4">
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">
-                  M08.04 · Tín hiệu Học thuật
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Tín hiệu Học thuật &amp; Điểm theo đề
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#6B7280]">
                   Tổng hợp điểm theo phiên bản đề thi &amp; lỗi sai tiêu biểu (luôn ẩn đáp án gốc).
                 </p>
               </div>
               <button type="button" onClick={() => setSignalsOpen(false)} aria-label="Đóng">
-                <X className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <X className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
               </button>
             </div>
 

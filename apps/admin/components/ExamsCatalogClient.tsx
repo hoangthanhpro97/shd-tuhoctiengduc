@@ -28,30 +28,31 @@ import { type AnyAdminRole } from '../lib/roles';
 import type { AdminExamDraftRecord } from '../lib/server/exam-drafts-service';
 import type { AdminExamCatalogSummary } from '../lib/server/exams-catalog-service';
 import { ImportJsonModal } from './editor/ImportJsonModal';
+import { MetricStrip, StatusBadge, type StatusTone } from './ui';
 import { ConfirmModal } from './ui/ConfirmModal';
 
 const WORKFLOW_BADGE: Record<
   ExamWorkflowStatus,
-  { label: string; className: string; step: number }
+  { label: string; tone: StatusTone; step: number }
 > = {
   draft: {
     label: '1. Nháp',
-    className: 'bg-slate-100 text-slate-700 ring-slate-200',
+    tone: 'neutral',
     step: 1,
   },
   ai_checked: {
     label: '2. AI-Checked',
-    className: 'bg-sky-50 text-sky-700 ring-sky-200',
+    tone: 'info',
     step: 2,
   },
   teacher_approved: {
     label: '3. Giảng viên duyệt',
-    className: 'bg-amber-50 text-amber-800 ring-amber-200',
+    tone: 'warning',
     step: 3,
   },
   published: {
     label: '4. Đã xuất bản',
-    className: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    tone: 'success',
     step: 4,
   },
 };
@@ -212,7 +213,7 @@ export function ExamsCatalogClient({
       }
       updateDraftInState(data.draft);
       setNotice(
-        `Xuất bản thành công! Đề [${draft.title}] đã được ghi vào hệ thống thi thật (exam_id: ${data.draft.publishedExamId}).`,
+        `Xuất bản thành công! Đề [${draft.title}] đã được ghi vào hệ thống thi thật (Mã đề: ${data.draft.publishedExamId}).`,
       );
       router.refresh();
     } catch {
@@ -274,40 +275,42 @@ export function ExamsCatalogClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            CMS Ngân hàng Đề &amp; Kiểm duyệt 4 bước
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Quản lý đề thi &amp; Soạn đề No-Code B1/B2
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Luồng chuẩn: <span className="font-bold">Nháp → AI-Checked → Giảng viên duyệt → Xuất bản lên Web</span>.
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Quản lý đề thi &amp; Soạn đề No-Code B1/B2
+            </h1>
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {catalog.totalExams} đề vận hành
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            Luồng chuẩn: Nháp → AI-Checked → Giảng viên duyệt → Xuất bản lên Web.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/exams/reviews"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition-colors hover:border-[#da2527] hover:text-[#da2527]"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <ClipboardCheck className="h-4 w-4 text-[#da2527]" />
+            <ClipboardCheck className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
             <span>Hàng đợi kiểm duyệt</span>
           </Link>
 
           <button
             type="button"
             onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition-colors hover:border-[#da2527] hover:text-[#da2527]"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <FileJson className="h-4 w-4 text-[#da2527]" />
+            <FileJson className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
             <span>Nhập từ tệp JSON</span>
           </button>
 
           <Link
             href="/exams/new"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#b91c1c]"
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#da2527] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#b91c1c] whitespace-nowrap"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Tạo đề thi mới</span>
@@ -315,52 +318,50 @@ export function ExamsCatalogClient({
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Bản nháp CMS</p>
-          <p className="mt-1.5 text-2xl font-black text-slate-900">{drafts.length}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Đề đang vận hành</p>
-          <p className="mt-1.5 text-2xl font-black text-slate-900">{catalog.totalExams}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Lưu trên cơ sở dữ liệu</p>
-          <p className="mt-1.5 text-2xl font-black text-emerald-700">{catalog.seededCount}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-bold text-slate-500">Chạy JSON Fallback</p>
-          <p className="mt-1.5 text-2xl font-black text-amber-700">{catalog.jsonFallbackCount}</p>
-        </div>
-      </section>
+      <MetricStrip
+        colsClass="grid-cols-2 sm:grid-cols-4"
+        items={[
+          { label: 'Bản nháp biên soạn', value: drafts.length },
+          { label: 'Đề đang vận hành', value: catalog.totalExams },
+          {
+            label: 'Lưu trên cơ sở dữ liệu',
+            value: catalog.seededCount,
+            tone: 'success',
+          },
+          {
+            label: 'Chạy dữ liệu dự phòng',
+            value: catalog.jsonFallbackCount,
+            tone: 'warning',
+          },
+        ]}
+      />
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      {/* Underline Tabs */}
+      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB]">
         <button
           type="button"
           onClick={() => setActiveTab('drafts')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
+          className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
             activeTab === 'drafts'
-              ? 'bg-[#da2527] text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              ? 'border-[#da2527] font-semibold text-[#111827]'
+              : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
           }`}
         >
-          <Sparkles className="h-4 w-4" />
-          <span>Bản soạn thảo &amp; Kiểm duyệt CMS ({drafts.length})</span>
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          <span className="tabular-nums">Bản soạn thảo &amp; Kiểm duyệt ({drafts.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('catalog')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
+          className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
             activeTab === 'catalog'
-              ? 'bg-[#da2527] text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              ? 'border-[#da2527] font-semibold text-[#111827]'
+              : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
           }`}
         >
-          <Database className="h-4 w-4" />
-          <span>Danh mục {catalog.totalExams} đề đang vận hành</span>
+          <Database className="h-4 w-4" aria-hidden="true" />
+          <span className="tabular-nums">Danh mục {catalog.totalExams} đề đang vận hành</span>
         </button>
       </div>
 
@@ -397,49 +398,45 @@ export function ExamsCatalogClient({
               return (
                 <div
                   key={draft.id}
-                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+                  className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4 p-5">
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <StatusBadge label={badge.label} tone={badge.tone} />
+                        <span className="text-xs font-medium text-[#374151]">
                           {draft.providerFormat} · {draft.cefrLevel}
                         </span>
-                        <span className="font-mono text-xs text-slate-500">{draft.slug}</span>
+                        <span className="font-mono text-xs text-[#6B7280]">{draft.slug}</span>
                       </div>
-                      <h2 className="text-lg font-extrabold text-slate-900">{draft.title}</h2>
-                      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                      <h2 className="text-base font-semibold text-[#111827]">{draft.title}</h2>
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-[#6B7280] tabular-nums">
                         <span>Tạo bởi: {draft.createdBy}</span>
                         <span>Cập nhật: {new Date(draft.updatedAt).toLocaleString('vi-VN')}</span>
                         {draft.approvedBy && (
-                          <span className="font-semibold text-amber-700">
+                          <span className="font-medium text-[#374151]">
                             Duyệt bởi: {draft.approvedBy}
                           </span>
                         )}
                         {draft.publishedAt && (
-                          <span className="font-semibold text-emerald-700">
+                          <span className="font-medium text-emerald-700">
                             Xuất bản: {new Date(draft.publishedAt).toLocaleString('vi-VN')}
                           </span>
                         )}
                       </div>
                       {draft.reviewNotes && (
-                        <p className="rounded-xl bg-amber-50/80 px-3 py-1.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200/70">
+                        <p className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-1.5 text-xs font-medium text-amber-900">
                           Ghi chú duyệt: {draft.reviewNotes}
                         </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Link
                         href={`/exams/${draft.id}/edit`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                       >
-                        <FileEdit className="h-3.5 w-3.5" />
+                        <FileEdit className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                         <span>
                           {draft.workflowStatus === 'published' ? 'Sửa / Cập nhật v+' : 'Chỉnh sửa'}
                         </span>
@@ -449,12 +446,12 @@ export function ExamsCatalogClient({
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleAiCheck(draft)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-45 whitespace-nowrap"
                       >
                         {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6B7280]" aria-hidden="true" />
                         ) : (
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <Sparkles className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                         )}
                         <span>AI-Check</span>
                       </button>
@@ -464,10 +461,10 @@ export function ExamsCatalogClient({
                           type="button"
                           disabled={isBusy || draft.workflowStatus !== 'ai_checked'}
                           onClick={() => void handleApprove(draft)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                         >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          <span>Approve</span>
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
+                          <span>Duyệt học thuật</span>
                         </button>
                       )}
 
@@ -476,9 +473,9 @@ export function ExamsCatalogClient({
                           type="button"
                           disabled={isBusy || (draft.workflowStatus !== 'ai_checked' && draft.workflowStatus !== 'teacher_approved')}
                           onClick={() => setRejectTarget(draft)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                         >
-                          <XCircle className="h-3.5 w-3.5" />
+                          <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Từ chối</span>
                         </button>
                       )}
@@ -486,9 +483,9 @@ export function ExamsCatalogClient({
                       {draft.publishedExamId && (
                         <Link
                           href={`/exams/${draft.publishedExamId}/versions`}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                         >
-                          <History className="h-3.5 w-3.5" />
+                          <History className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                           <span>Phiên bản</span>
                         </Link>
                       )}
@@ -498,14 +495,14 @@ export function ExamsCatalogClient({
                           type="button"
                           disabled={isBusy || draft.workflowStatus !== 'teacher_approved'}
                           onClick={() => void handlePublish(draft)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-[#1f2937] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                         >
-                          <Rocket className="h-3.5 w-3.5" />
-                          <span>Publish lên Web</span>
+                          <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xuất bản lên Web</span>
                         </button>
                       ) : (
-                        <span className="rounded-xl bg-slate-100 px-2.5 py-2 text-[11px] font-semibold text-slate-500">
-                          Super Admin xuất bản
+                        <span className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-1.5 text-[11px] font-medium text-[#6B7280] whitespace-nowrap">
+                          Chờ Quản trị viên xuất bản
                         </span>
                       )}
 
@@ -514,7 +511,7 @@ export function ExamsCatalogClient({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleDeleteDraft(draft)}
-                          className="inline-flex items-center rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                          className="inline-flex h-8 items-center rounded-lg border border-[#E5E7EB] bg-white px-2 text-[#6B7280] hover:border-rose-200 hover:bg-rose-50/50 hover:text-rose-700 disabled:opacity-40"
                           title="Xóa bản nháp"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -524,18 +521,18 @@ export function ExamsCatalogClient({
                   </div>
 
                   {hasReport && (
-                    <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+                    <div className="border-t border-[#E5E7EB] bg-[#FAFAFA] px-5 py-3">
                       <button
                         type="button"
                         onClick={() => setExpandedReportId(showReport ? null : draft.id)}
-                        className="text-xs font-bold text-slate-600 hover:text-slate-900"
+                        className="text-xs font-medium text-[#374151] hover:text-[#111827]"
                       >
                         {showReport ? 'Ẩn báo cáo AI-Check ▲' : 'Xem chi tiết báo cáo AI-Check ▼'}
                         {report?.summary && (
-                          <span className="ml-2 font-mono text-[11px] text-slate-500">
-                            ({report.summary.totalQuestions} câu · L:{report.summary.lesenPoints}đ / H:
-                            {report.summary.hoerenPoints}đ · fill_in_blank:{report.summary.fillInBlankCount} ·
-                            multiple_select:{report.summary.multipleSelectCount})
+                          <span className="ml-2 text-[11px] text-[#6B7280] tabular-nums">
+                            ({report.summary.totalQuestions} câu · L: {report.summary.lesenPoints}đ / H:{' '}
+                            {report.summary.hoerenPoints}đ · Điền từ: {report.summary.fillInBlankCount} ·
+                            Nhiều lựa chọn: {report.summary.multipleSelectCount})
                           </span>
                         )}
                       </button>
@@ -545,16 +542,16 @@ export function ExamsCatalogClient({
                           {report!.checks.map((item) => (
                             <div
                               key={item.id}
-                              className={`rounded-xl border px-3 py-2 text-xs ${
+                              className={`rounded-lg border px-3 py-2 text-xs ${
                                 item.status === 'pass'
-                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                                  ? 'border-emerald-200 bg-white text-emerald-900'
                                   : item.status === 'warning'
-                                    ? 'border-amber-200 bg-amber-50/80 text-amber-900'
-                                    : 'border-rose-200 bg-rose-50 text-rose-900'
+                                    ? 'border-amber-200 bg-white text-amber-900'
+                                    : 'border-rose-200 bg-white text-rose-900'
                               }`}
                             >
-                              <p className="font-bold">{item.label}</p>
-                              <p className="mt-0.5 opacity-90">{item.detail}</p>
+                              <p className="font-semibold">{item.label}</p>
+                              <p className="mt-0.5 text-[#374151]">{item.detail}</p>
                             </div>
                           ))}
                         </div>
@@ -569,17 +566,17 @@ export function ExamsCatalogClient({
       ) : (
         <>
           {/* Filters */}
-          <section className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-12">
+          <section className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-white p-4 sm:grid-cols-12">
             <div className="relative sm:col-span-4">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
               <input
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setCatalogPage(1);
                 }}
-                placeholder="Tìm theo slug, mã đề, tiêu đề..."
-                className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-[#da2527]"
+                placeholder="Tìm theo mã định danh, mã đề, tiêu đề..."
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm text-[#111827] outline-none focus:border-[#da2527]"
               />
             </div>
             <div className="sm:col-span-2">
@@ -590,7 +587,7 @@ export function ExamsCatalogClient({
                   setProviderFilter(e.target.value as 'all' | 'ÖSD' | 'Goethe' | 'TELC');
                   setCatalogPage(1);
                 }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi chuẩn thi</option>
                 <option value="ÖSD">ÖSD</option>
@@ -606,7 +603,7 @@ export function ExamsCatalogClient({
                   setLevelFilter(e.target.value as 'all' | 'A1' | 'A2' | 'B1' | 'B2');
                   setCatalogPage(1);
                 }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi cấp độ</option>
                 <option value="A1">A1</option>
@@ -623,11 +620,11 @@ export function ExamsCatalogClient({
                   setStorageFilter(e.target.value as 'all' | 'Seeded DB' | 'JSON Fallback');
                   setCatalogPage(1);
                 }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi nguồn đề</option>
-                <option value="Seeded DB">Seeded DB ({catalog.seededCount})</option>
-                <option value="JSON Fallback">JSON Fallback ({catalog.jsonFallbackCount})</option>
+                <option value="Seeded DB">Cơ sở dữ liệu ({catalog.seededCount})</option>
+                <option value="JSON Fallback">Dự phòng tĩnh ({catalog.jsonFallbackCount})</option>
               </select>
             </div>
             <div className="sm:col-span-2">
@@ -638,22 +635,22 @@ export function ExamsCatalogClient({
                   setStatusFilter(e.target.value as 'all' | 'published' | 'archived_only' | 'json_fallback');
                   setCatalogPage(1);
                 }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium outline-none focus:border-[#da2527]"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] outline-none focus:border-[#da2527]"
               >
                 <option value="all">Mọi trạng thái</option>
-                <option value="published">Đang Publish</option>
-                <option value="archived_only">Đã Archive / Unpublish</option>
-                <option value="json_fallback">Fallback tĩnh</option>
+                <option value="published">Đang xuất bản</option>
+                <option value="archived_only">Đã gỡ / Lưu trữ</option>
+                <option value="json_fallback">Dự phòng tĩnh</option>
               </select>
             </div>
           </section>
 
           {/* Catalog Table */}
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <section className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-[#E5E7EB] bg-[#FAFAFA] text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
                     <th className="px-4 py-3">Bộ đề</th>
                     <th className="px-4 py-3">Chuẩn thi</th>
                     <th className="px-4 py-3">Cấp độ</th>
@@ -663,54 +660,46 @@ export function ExamsCatalogClient({
                     <th className="px-4 py-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#E5E7EB]">
                   {pagedCatalog.map((exam) => (
-                    <tr key={exam.slug} className="hover:bg-slate-50/70">
+                    <tr key={exam.slug} className="hover:bg-[#FAFAFA]">
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <BookOpen className="h-4 w-4 shrink-0 text-slate-400" />
+                        <div className="flex items-center gap-2.5">
+                          <BookOpen className="h-4 w-4 shrink-0 text-[#6B7280]" aria-hidden="true" />
                           <div>
-                            <p className="font-bold text-slate-900">{exam.title}</p>
-                            <p className="font-mono text-xs text-slate-500">{exam.slug}</p>
+                            <p className="font-semibold text-[#111827]">{exam.title}</p>
+                            <p className="font-mono text-xs text-[#6B7280]">{exam.slug}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-700">{exam.providerFormat}</td>
+                      <td className="px-4 py-3 font-medium text-[#374151]">{exam.providerFormat}</td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-extrabold text-slate-800">
+                        <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-xs font-semibold text-[#111827]">
                           {exam.cefrLevel}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                        <strong>{exam.totalQuestions} câu</strong> (L: {exam.lesenCount} · H:{' '}
+                      <td className="px-4 py-3 text-xs text-[#374151] tabular-nums">
+                        <strong className="font-semibold text-[#111827]">{exam.totalQuestions} câu</strong> (L: {exam.lesenCount} · H:{' '}
                         {exam.hoerenCount})
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock3 className="h-3.5 w-3.5 text-slate-400" />
+                      <td className="px-4 py-3 text-xs text-[#6B7280] tabular-nums">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <Clock3 className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                           <span>{exam.durationMinutes} phút</span>
                         </span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {exam.storageStatus === 'Seeded DB' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
-                              <Database className="h-3 w-3" />
-                              <span>
-                                Seeded DB
-                                {exam.publishedVersionNumber ? ` · v${exam.publishedVersionNumber}` : ''}
-                              </span>
-                            </span>
+                            <StatusBadge
+                              label={`CSDL${exam.publishedVersionNumber ? ` · v${exam.publishedVersionNumber}` : ''}`}
+                              tone="success"
+                            />
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800 ring-1 ring-amber-200">
-                              <FileJson className="h-3 w-3" />
-                              <span>JSON Fallback</span>
-                            </span>
+                            <StatusBadge label="Dự phòng tĩnh" tone="warning" />
                           )}
                           {exam.workflowStatus === 'archived_only' && (
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                              Đã gỡ Publish
-                            </span>
+                            <StatusBadge label="Đã gỡ" tone="neutral" />
                           )}
                         </div>
                       </td>
@@ -718,13 +707,13 @@ export function ExamsCatalogClient({
                         {exam.id ? (
                           <Link
                             href={`/exams/${exam.id}/versions`}
-                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                           >
-                            <History className="h-3.5 w-3.5" />
-                            <span>Phiên bản ({exam.versionCount})</span>
+                            <History className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
+                            <span className="tabular-nums">Phiên bản ({exam.versionCount})</span>
                           </Link>
                         ) : (
-                          <span className="text-xs text-slate-400">Chưa seed DB</span>
+                          <span className="text-xs text-[#6B7280]">Chưa lưu CSDL</span>
                         )}
                       </td>
                     </tr>
@@ -732,18 +721,19 @@ export function ExamsCatalogClient({
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] bg-[#FAFAFA] px-4 py-3 text-xs text-[#6B7280] tabular-nums">
               <span>
-                Hiển thị <strong>{pagedCatalog.length}</strong> /{' '}
-                <strong>{filteredCatalog.length}</strong> đề lọc (Trang{' '}
-                <strong>{safeCatalogPage}</strong> / <strong>{totalCatalogPages}</strong>)
+                Hiển thị <strong className="font-semibold text-[#111827]">{pagedCatalog.length}</strong> /{' '}
+                <strong className="font-semibold text-[#111827]">{filteredCatalog.length}</strong> đề lọc (Trang{' '}
+                <strong className="font-semibold text-[#111827]">{safeCatalogPage}</strong> /{' '}
+                <strong className="font-semibold text-[#111827]">{totalCatalogPages}</strong>)
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={safeCatalogPage <= 1}
                   onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1 font-medium text-[#374151] hover:bg-[#FAFAFA] disabled:opacity-40"
                 >
                   Trang trước
                 </button>
@@ -751,7 +741,7 @@ export function ExamsCatalogClient({
                   type="button"
                   disabled={safeCatalogPage >= totalCatalogPages}
                   onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1 font-medium text-[#374151] hover:bg-[#FAFAFA] disabled:opacity-40"
                 >
                   Trang sau
                 </button>

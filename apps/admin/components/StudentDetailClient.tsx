@@ -25,6 +25,8 @@ import {
   type AuditHistoryItem,
   EmptyState,
   ErrorBanner,
+  InitialsAvatar,
+  MetricStrip,
   StatusBadge,
   type StatusTone,
 } from './ui';
@@ -152,460 +154,140 @@ export function StudentDetailClient({
   }));
 
   const tabs: Array<{ id: StudentDetailTab; label: string; count?: number }> = [
-    { id: 'overview', label: 'M07.01 · Hồ sơ' },
-    { id: 'history', label: 'M07.02 · Lịch sử học tập', count: detail.timeline.length },
-    { id: 'results', label: 'M07.03 · Kết quả theo phiên bản', count: detail.examResults.length },
-    { id: 'goals', label: 'M07.04 · Mục tiêu & Tiến độ' },
+    { id: 'overview', label: 'Hồ sơ & Năng lực' },
+    { id: 'history', label: 'Dòng hoạt động', count: detail.timeline.length },
+    { id: 'results', label: 'Kết quả theo phiên bản', count: detail.examResults.length },
+    { id: 'goals', label: 'Mục tiêu & Tiến độ' },
   ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
         <Link
           href="/students"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827]"
         >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Quay lại Danh sách Học viên</span>
+          <ArrowLeft className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+          <span>Quay lại Danh bạ Học viên</span>
         </Link>
 
         <button
           type="button"
           onClick={() => setAuditOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-[#da2527]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827]"
         >
-          <History className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Nhật ký thay đổi ({auditItems.length})</span>
+          <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+          <span className="tabular-nums">Nhật ký thay đổi ({auditItems.length})</span>
         </button>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-extrabold text-[#da2527]">
-                {student.studentCode}
-              </span>
-              {student.isUnder18 && <StatusBadge label="Học viên <18t" tone="warning" />}
-              {student.isAnonymized && <StatusBadge label="Đã ẩn danh PII" tone="neutral" />}
-              {isTeacher && (
-                <StatusBadge label="Giảng viên · Đã khóa PII cá nhân" tone="warning" dot={true} />
-              )}
+      {/* HubSpot 2-Column Record Page Layout */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Left Record Column: Identity, PII & Goal Controls */}
+        <aside className="space-y-4 lg:col-span-4">
+          <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <InitialsAvatar name={student.displayName} size="lg" />
+              <div className="min-w-0 space-y-1">
+                <h1 className="text-lg font-semibold tracking-tight text-[#111827] truncate">
+                  {student.displayName}
+                </h1>
+                <p className="font-mono text-xs font-medium text-[#6B7280] tabular-nums">
+                  {student.studentCode}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {student.isUnder18 && <StatusBadge label="Học viên <18t" tone="warning" />}
+                  {student.isAnonymized && <StatusBadge label="Đã ẩn danh PII" tone="neutral" />}
+                  {isTeacher && (
+                    <StatusBadge label="Giảng viên · Ẩn PII cá nhân" tone="warning" dot={true} />
+                  )}
+                </div>
+              </div>
             </div>
-            <h1 className="text-xl font-black text-slate-900">{student.displayName}</h1>
-            <p className="text-xs text-slate-500">
-              Nhóm đối tượng: <strong>{AGE_GROUP_LABELS[student.ageGroup]}</strong> · Tham gia:{' '}
-              {formatDateTime(student.createdAt)}
-            </p>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-semibold text-slate-500">Tổng lượt thi</span>
-              <p className="mt-0.5 text-base font-black text-slate-900">{progress.attemptsCount}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-semibold text-slate-500">Đã chấm điểm</span>
-              <p className="mt-0.5 text-base font-black text-slate-900">{progress.gradedCount}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-semibold text-slate-500">Đạt chuẩn</span>
-              <p className="mt-0.5 text-base font-black text-emerald-700">{progress.passCount}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-semibold text-slate-500">Tiến độ thực</span>
-              <p className="mt-0.5 text-base font-black text-slate-900">
-                {progress.hasVerifiedScoreData ? progress.progressLabel : 'Chưa có dữ liệu'}
-              </p>
-            </div>
-          </div>
-        </div>
+            <dl className="divide-y divide-[#E5E7EB] border-t border-[#E5E7EB] pt-3 text-xs">
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="text-[#6B7280]">Nhóm đối tượng</dt>
+                <dd className="font-medium text-[#111827]">{AGE_GROUP_LABELS[student.ageGroup]}</dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="text-[#6B7280]">Ngày tham gia</dt>
+                <dd className="font-medium text-[#111827] tabular-nums">
+                  {formatDateTime(student.createdAt)}
+                </dd>
+              </div>
+            </dl>
+          </section>
 
-        <nav className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4" aria-label="Tab hồ sơ học viên">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
-                  active
-                    ? 'bg-[#da2527] text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {typeof tab.count === 'number' && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      </section>
-
-      {activeTab === 'overview' && (
-        <section className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <ShieldCheck className="h-4 w-4 text-[#da2527]" aria-hidden="true" />
-              <span>Thông tin định danh & Quyền xem PII</span>
+          <section className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111827]">
+              <ShieldCheck className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+              <span>Định danh &amp; Quyền xem liên hệ</span>
             </h2>
             {isTeacher ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
-                <p className="font-bold">Chính sách ẩn PII cho Giảng viên (PERMISSION_MATRIX.md)</p>
-                <p className="mt-1">
-                  Số điện thoại, email gốc và payload mã hóa đã được loại bỏ hoàn toàn ở tầng API. Giảng viên chỉ thao tác trên mã định danh học thuật{' '}
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-xs text-amber-900">
+                <p className="font-semibold">Chính sách ẩn PII cho Giảng viên</p>
+                <p className="mt-1 leading-relaxed text-[#374151]">
+                  Số điện thoại, email gốc và dữ liệu liên hệ được loại bỏ hoàn toàn ở tầng API. Giảng viên chỉ thao tác trên mã học thuật{' '}
                   <strong className="font-mono">{student.studentCode}</strong>.
                 </p>
               </div>
             ) : (
-              <dl className="mt-4 space-y-3 text-sm">
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Số điện thoại (che ẩn)</dt>
-                  <dd className="font-mono font-bold text-slate-800">{student.phoneMasked ?? '—'}</dd>
+              <dl className="mt-3 divide-y divide-[#E5E7EB] text-xs">
+                <div className="flex justify-between gap-3 py-2">
+                  <dt className="text-[#6B7280]">Số điện thoại</dt>
+                  <dd className="font-mono font-medium text-[#111827] tabular-nums">
+                    {student.phoneMasked ?? '—'}
+                  </dd>
                 </div>
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Email</dt>
-                  <dd className="font-medium text-slate-800">{student.email ?? 'Chưa cung cấp'}</dd>
+                <div className="flex justify-between gap-3 py-2">
+                  <dt className="text-[#6B7280]">Email</dt>
+                  <dd className="truncate font-medium text-[#111827]">
+                    {student.email ?? 'Chưa cung cấp'}
+                  </dd>
                 </div>
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Xác minh OTP</dt>
-                  <dd className="text-slate-800">
+                <div className="flex justify-between gap-3 py-2">
+                  <dt className="text-[#6B7280]">Xác minh OTP</dt>
+                  <dd className="font-medium text-[#111827] tabular-nums">
                     {student.phoneVerifiedAt ? formatDateTime(student.phoneVerifiedAt) : 'Chưa xác minh'}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-slate-500">Xác minh phụ huynh (&lt;18)</dt>
-                  <dd className="text-slate-800">
+                <div className="flex justify-between gap-3 pt-2">
+                  <dt className="text-[#6B7280]">Phụ huynh (&lt;18)</dt>
+                  <dd className="font-medium text-[#111827]">
                     {student.isUnder18 ? (student.guardianStatus ?? 'pending') : 'Không yêu cầu'}
                   </dd>
                 </div>
               </dl>
             )}
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <Target className="h-4 w-4 text-[#da2527]" aria-hidden="true" />
-              <span>Tóm tắt mục tiêu & Năng lực thực tế</span>
-            </h2>
-            <dl className="mt-4 space-y-3 text-sm">
-              <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                <dt className="text-slate-500">Mục tiêu học tập</dt>
-                <dd className="font-bold text-slate-900">
-                  {student.learningGoalName ?? 'Chưa thiết lập'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                <dt className="text-slate-500">Trình độ mục tiêu</dt>
-                <dd className="font-bold text-slate-900">
-                  {student.targetLevelCode
-                    ? `${student.targetLevelCode}${student.targetLevelName ? ` (${student.targetLevelName})` : ''}`
-                    : 'Chưa thiết lập'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                <dt className="text-slate-500">Kết quả theo đề đã thi</dt>
-                <dd className="font-bold text-slate-900">
-                  {progress.hasVerifiedScoreData
-                    ? `${progress.examOutcomeLabel} (${Math.round(progress.latestPercentage ?? 0)}%)`
-                    : 'Chưa có dữ liệu (N/A)'}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                <dt className="text-slate-500">Đánh giá CEFR chính thức</dt>
-                <dd className="text-right font-semibold text-amber-800">
-                  {progress.officialCefrStatus}
-                </dd>
-              </div>
-              {progress.weakSkills.length > 0 && (
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Kỹ năng yếu</dt>
-                  <dd className="text-right font-semibold text-[#da2527]">
-                    {progress.weakSkills.join(', ')}
-                  </dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-4">
-                <dt className="text-slate-500">Ghi chú học thuật</dt>
-                <dd className="max-w-xs text-right text-slate-700">
-                  {student.academicNotes ?? 'Chưa có ghi chú'}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </section>
-      )}
-
-      {activeTab === 'history' && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                M07.02 · Dòng thời gian Lịch sử học tập
-              </h2>
-              <p className="text-xs text-slate-500">
-                Tổng hợp quá trình rèn luyện và các lượt làm bài thi đã lưu trên hệ thống.
-              </p>
-            </div>
-          </div>
-
-          {detail.timeline.length === 0 ? (
-            <EmptyState
-              title="Chưa ghi nhận hoạt động học tập"
-              description="Học viên chưa có sự kiện học tập hay lượt thi nào được lưu trong cơ sở dữ liệu."
-              icon={<Clock3 className="h-5 w-5" aria-hidden="true" />}
-            />
-          ) : (
-            <ol className="space-y-3">
-              {detail.timeline.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge
-                        label={item.source === 'exam_attempt' ? 'Bài thi / Luyện tập' : item.eventName}
-                        tone={item.source === 'exam_attempt' ? 'info' : 'neutral'}
-                      />
-                      <span className="text-sm font-bold text-slate-900">{item.title}</span>
-                    </div>
-                    {item.detail && <p className="text-xs text-slate-600">{item.detail}</p>}
-                  </div>
-                  <time className="text-xs font-semibold text-slate-500" dateTime={item.occurredAt}>
-                    {formatDateTime(item.occurredAt)}
-                  </time>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      )}
-
-      {activeTab === 'results' && (
-        <section className="space-y-4">
-          {detail.examResults.length === 0 ? (
-            <EmptyState
-              title="Chưa có lượt thi nào"
-              description="Học viên chưa thực hiện bài thi mô phỏng hoặc bài luyện tập có chấm điểm."
-              icon={<FileCheck2 className="h-5 w-5" aria-hidden="true" />}
-            />
-          ) : (
-            detail.examResults.map((attempt) => {
-              const benchMeta = attempt.benchmarkStatusCode
-                ? BENCHMARK_META[attempt.benchmarkStatusCode]
-                : null;
-              return (
-                <article
-                  key={attempt.attemptId}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge
-                          label={`Phiên bản v${attempt.versionNumber} (${attempt.versionStatus})`}
-                          tone={attempt.versionStatus === 'published' ? 'success' : 'neutral'}
-                        />
-                        {attempt.examLevelCode && (
-                          <StatusBadge label={attempt.examLevelCode} tone="info" />
-                        )}
-                        {benchMeta && <StatusBadge label={benchMeta.label} tone={benchMeta.tone} />}
-                      </div>
-                      <h3 className="text-base font-extrabold text-slate-900">{attempt.examTitle}</h3>
-                      <p className="text-xs text-slate-500">
-                        Chế độ: <strong>{attempt.mode}</strong> · Kỹ năng:{' '}
-                        <strong>{attempt.sectionFilter}</strong> · Bắt đầu:{' '}
-                        {formatDateTime(attempt.startedAt)}
-                        {attempt.gradedAt ? ` · Chấm lúc: ${formatDateTime(attempt.gradedAt)}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="text-right">
-                      {attempt.resultId && attempt.percentage !== null ? (
-                        <>
-                          <p className="text-lg font-black text-slate-900">
-                            {attempt.totalScore}/{attempt.maxPossibleScore}đ (
-                            {Math.round(attempt.percentage)}%)
-                          </p>
-                          <p className="text-xs font-bold text-[#da2527]">
-                            {attempt.examOutcomeLabel}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {attempt.officialCefrStatus}
-                          </p>
-                          {attempt.weakSkills.length > 0 && (
-                            <p className="text-[11px] font-semibold text-amber-700">
-                              Kỹ năng yếu: {attempt.weakSkills.join(', ')}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <StatusBadge label={`Trạng thái: ${attempt.status} (N/A)`} tone="warning" />
-                      )}
-                    </div>
-                  </div>
-
-                  {attempt.sectionScores.length > 0 && (
-                    <div className="mt-4">
-                      <h4 className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                        <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Điểm từng kỹ năng / phần thi (result_section_scores)</span>
-                      </h4>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {attempt.sectionScores.map((sec) => (
-                          <div
-                            key={sec.sectionId}
-                            className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2 font-bold text-slate-800">
-                              <span>
-                                {sec.skillCode} · {sec.sectionTitle}
-                              </span>
-                              <StatusBadge label={sec.cefrCode} tone="info" />
-                            </div>
-                            <p className="mt-1 font-mono text-slate-700">
-                              Điểm: <strong>{sec.score}</strong> / {sec.maxScore}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {attempt.resultId && (
-                    <div className="mt-4">
-                      <h4 className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                        <AlertCircle className="h-3.5 w-3.5 text-[#da2527]" aria-hidden="true" />
-                        <span>
-                          Phân tích câu làm sai ({attempt.incorrectCount}/{attempt.totalItemCount} câu) —
-                          luôn ẩn đáp án gốc
-                        </span>
-                      </h4>
-                      {attempt.incorrectItems.length === 0 ? (
-                        <p className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs font-semibold text-emerald-800">
-                          Không ghi nhận câu làm sai ở lần thi này.
-                        </p>
-                      ) : (
-                        <ul className="space-y-2">
-                          {attempt.incorrectItems.map((item) => (
-                            <li
-                              key={item.questionId}
-                              className="rounded-xl border border-rose-100 bg-rose-50/40 p-3 text-xs"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-bold text-slate-900">
-                                  Câu {item.questionOrder} ({item.skillCode} · {item.sectionTitle})
-                                </span>
-                                <span className="font-mono font-bold text-[#da2527]">
-                                  Đã chọn: {item.selectedOptionLabel ?? 'Bỏ trống'} ({item.earnedPoints}/
-                                  {item.maxPoints}đ)
-                                </span>
-                              </div>
-                              <p className="mt-1 line-clamp-2 text-slate-600">{item.promptText}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            })
-          )}
-        </section>
-      )}
-
-      {activeTab === 'goals' && (
-        <section className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <Award className="h-4 w-4 text-[#da2527]" aria-hidden="true" />
-              <span>Tiến độ thực tế từ kết quả thi (M07.04)</span>
-            </h2>
-
-            {!progress.hasVerifiedScoreData ? (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                <p className="font-bold text-slate-900">Chưa có dữ liệu / N/A</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Học viên chưa có lượt thi nào đã chấm điểm (<code>results</code>). Hệ thống không tự suy
-                  diễn trình độ CEFR hoặc giả lập phần trăm tiến độ.
-                </p>
-              </div>
-            ) : (
-              <dl className="mt-4 space-y-3 text-sm">
-                <div className="flex justify-between border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Kết quả theo đề gần nhất</dt>
-                  <dd className="font-extrabold text-[#da2527]">
-                    {progress.examOutcomeLabel}
-                  </dd>
-                </div>
-                <div className="flex justify-between border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Đánh giá CEFR chính thức</dt>
-                  <dd className="text-right font-semibold text-amber-800">
-                    {progress.officialCefrStatus}
-                  </dd>
-                </div>
-                {progress.weakSkills.length > 0 && (
-                  <div className="flex justify-between border-b border-slate-100 pb-2">
-                    <dt className="text-slate-500">Kỹ năng yếu</dt>
-                    <dd className="text-right font-semibold text-[#da2527]">
-                      {progress.weakSkills.join(', ')}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex justify-between border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Điểm % gần nhất</dt>
-                  <dd className="font-bold text-slate-900">{progress.latestPercentage}%</dd>
-                </div>
-                <div className="flex justify-between border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Điểm % trung bình các bài đã chấm</dt>
-                  <dd className="font-bold text-slate-900">{progress.averagePercentage}%</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Số bài đạt chuẩn / đã chấm</dt>
-                  <dd className="font-bold text-emerald-700">
-                    {progress.passCount} / {progress.gradedCount}
-                  </dd>
-                </div>
-              </dl>
-            )}
-          </div>
+          </section>
 
           <form
             onSubmit={handleSaveGoal}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            className="space-y-3.5 rounded-lg border border-[#E5E7EB] bg-white p-5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Cập nhật Mục tiêu học & Trình độ mục tiêu
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111827]">
+                <Target className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+                <span>Mục tiêu học &amp; Ghi chú</span>
               </h2>
               {!canManageGoals && <StatusBadge label="Chỉ đọc (RBAC)" tone="neutral" />}
             </div>
 
             {goalError && <ErrorBanner message={goalError} />}
             {goalNotice && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-emerald-800">
                 {goalNotice}
               </div>
             )}
 
-            <label className="block space-y-1.5 text-xs font-bold text-slate-700">
+            <label className="block space-y-1 text-xs font-medium text-[#374151]">
               <span>Mục tiêu học tập</span>
               <select
                 value={goalCode}
                 onChange={(e) => setGoalCode(e.target.value)}
                 disabled={!canManageGoals || savingGoal}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs text-[#111827] disabled:cursor-not-allowed disabled:bg-[#FAFAFA] disabled:opacity-75"
               >
                 <option value="">— Chưa chọn mục tiêu —</option>
                 {detail.goalOptions.map((g) => (
@@ -616,13 +298,13 @@ export function StudentDetailClient({
               </select>
             </label>
 
-            <label className="block space-y-1.5 text-xs font-bold text-slate-700">
+            <label className="block space-y-1 text-xs font-medium text-[#374151]">
               <span>Trình độ CEFR mục tiêu</span>
               <select
                 value={targetLevelCode}
                 onChange={(e) => setTargetLevelCode(e.target.value)}
                 disabled={!canManageGoals || savingGoal}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs text-[#111827] disabled:cursor-not-allowed disabled:bg-[#FAFAFA] disabled:opacity-75"
               >
                 <option value="">— Chưa đặt trình độ mục tiêu —</option>
                 {detail.levelOptions.map((lv) => (
@@ -633,7 +315,7 @@ export function StudentDetailClient({
               </select>
             </label>
 
-            <label className="block space-y-1.5 text-xs font-bold text-slate-700">
+            <label className="block space-y-1 text-xs font-medium text-[#374151]">
               <span>Ghi chú học thuật</span>
               <textarea
                 rows={3}
@@ -641,12 +323,12 @@ export function StudentDetailClient({
                 onChange={(e) => setAcademicNotes(e.target.value)}
                 disabled={!canManageGoals || savingGoal}
                 placeholder="Ghi nhận kỹ năng cần kèm thêm hoặc lộ trình mục tiêu..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+                className="w-full rounded-lg border border-[#E5E7EB] bg-white p-2.5 text-xs text-[#111827] disabled:cursor-not-allowed disabled:bg-[#FAFAFA] disabled:opacity-75"
               />
             </label>
 
             {student.goalUpdatedAt && (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[#6B7280] tabular-nums">
                 Cập nhật gần nhất: {formatDateTime(student.goalUpdatedAt)}
                 {student.goalUpdatedBy ? ` bởi ${student.goalUpdatedBy}` : ''}
               </p>
@@ -656,15 +338,382 @@ export function StudentDetailClient({
               <button
                 type="submit"
                 disabled={savingGoal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-rose-700 disabled:opacity-60"
+                className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#b91c1c] disabled:opacity-60"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{savingGoal ? 'Đang lưu...' : 'Lưu mục tiêu & Ghi Audit'}</span>
               </button>
             )}
           </form>
-        </section>
-      )}
+        </aside>
+
+        {/* Right Activity & Record Tabs Column */}
+        <main className="space-y-5 lg:col-span-8">
+          <MetricStrip
+            colsClass="grid-cols-2 sm:grid-cols-4"
+            items={[
+              { label: 'Tổng lượt thi', value: progress.attemptsCount },
+              { label: 'Đã chấm điểm', value: progress.gradedCount },
+              { label: 'Đạt chuẩn', value: progress.passCount, tone: 'success' },
+              {
+                label: 'Tiến độ thực',
+                value: progress.hasVerifiedScoreData ? progress.progressLabel : 'Chưa có dữ liệu',
+              },
+            ]}
+          />
+
+          <nav className="flex flex-wrap gap-6 border-b border-[#E5E7EB]" aria-label="Tab hồ sơ học viên">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
+                    active
+                      ? 'border-[#da2527] font-semibold text-[#111827]'
+                      : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.count === 'number' && (
+                    <span className="rounded-md bg-[#FAFAFA] px-1.5 py-0.5 text-[11px] font-medium text-[#6B7280] tabular-nums">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {activeTab === 'overview' && (
+            <div className="space-y-4">
+              <section className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111827]">
+                  <Target className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+                  <span>Tóm tắt mục tiêu &amp; Năng lực thực tế</span>
+                </h2>
+                <dl className="mt-3 divide-y divide-[#E5E7EB] text-sm">
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-[#6B7280]">Mục tiêu học tập</dt>
+                    <dd className="font-semibold text-[#111827]">
+                      {student.learningGoalName ?? 'Chưa thiết lập'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-[#6B7280]">Trình độ mục tiêu</dt>
+                    <dd className="font-semibold text-[#111827]">
+                      {student.targetLevelCode
+                        ? `${student.targetLevelCode}${student.targetLevelName ? ` (${student.targetLevelName})` : ''}`
+                        : 'Chưa thiết lập'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-[#6B7280]">Kết quả theo đề đã thi</dt>
+                    <dd className="font-semibold text-[#111827] tabular-nums">
+                      {progress.hasVerifiedScoreData
+                        ? `${progress.examOutcomeLabel} (${Math.round(progress.latestPercentage ?? 0)}%)`
+                        : 'Chưa có dữ liệu / N/A'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-[#6B7280]">Đánh giá CEFR chính thức</dt>
+                    <dd className="text-right font-medium text-amber-800">
+                      {progress.officialCefrStatus}
+                    </dd>
+                  </div>
+                  {progress.weakSkills.length > 0 && (
+                    <div className="flex justify-between gap-4 py-2.5">
+                      <dt className="text-[#6B7280]">Kỹ năng yếu</dt>
+                      <dd className="text-right font-medium text-[#da2527]">
+                        {progress.weakSkills.join(', ')}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4 pt-2.5">
+                    <dt className="text-[#6B7280]">Ghi chú học thuật</dt>
+                    <dd className="max-w-xs text-right text-[#374151]">
+                      {student.academicNotes ?? 'Chưa có ghi chú'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#111827]">
+                  <Clock3 className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+                  <span>Hoạt động gần đây</span>
+                </h2>
+                {detail.timeline.length === 0 ? (
+                  <EmptyState
+                    title="Chưa ghi nhận hoạt động học tập"
+                    description="Học viên chưa có sự kiện học tập hay lượt thi nào được lưu."
+                    icon={<Clock3 className="h-5 w-5" aria-hidden="true" />}
+                  />
+                ) : (
+                  <ol className="divide-y divide-[#E5E7EB]">
+                    {detail.timeline.slice(0, 6).map((item) => (
+                      <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge
+                              label={item.source === 'exam_attempt' ? 'Bài thi' : item.eventName}
+                              tone={item.source === 'exam_attempt' ? 'info' : 'neutral'}
+                              dot={true}
+                            />
+                            <span className="text-sm font-medium text-[#111827]">{item.title}</span>
+                          </div>
+                          {item.detail && <p className="text-xs text-[#6B7280]">{item.detail}</p>}
+                        </div>
+                        <time className="text-xs text-[#6B7280] tabular-nums" dateTime={item.occurredAt}>
+                          {formatDateTime(item.occurredAt)}
+                        </time>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'history' && (
+            <section className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">
+                    Dòng thời gian Lịch sử học tập
+                  </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    Tổng hợp quá trình rèn luyện và các lượt làm bài thi đã lưu trên hệ thống.
+                  </p>
+                </div>
+              </div>
+
+              {detail.timeline.length === 0 ? (
+                <EmptyState
+                  title="Chưa ghi nhận hoạt động học tập"
+                  description="Học viên chưa có sự kiện học tập hay lượt thi nào được lưu trong cơ sở dữ liệu."
+                  icon={<Clock3 className="h-5 w-5" aria-hidden="true" />}
+                />
+              ) : (
+                <ol className="divide-y divide-[#E5E7EB]">
+                  {detail.timeline.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-start justify-between gap-3 py-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge
+                            label={item.source === 'exam_attempt' ? 'Bài thi / Luyện tập' : item.eventName}
+                            tone={item.source === 'exam_attempt' ? 'info' : 'neutral'}
+                            dot={true}
+                          />
+                          <span className="text-sm font-semibold text-[#111827]">{item.title}</span>
+                        </div>
+                        {item.detail && <p className="text-xs text-[#6B7280]">{item.detail}</p>}
+                      </div>
+                      <time className="text-xs font-medium text-[#6B7280] tabular-nums" dateTime={item.occurredAt}>
+                        {formatDateTime(item.occurredAt)}
+                      </time>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
+
+          {activeTab === 'results' && (
+            <section className="space-y-4">
+              {detail.examResults.length === 0 ? (
+                <EmptyState
+                  title="Chưa có lượt thi nào"
+                  description="Học viên chưa thực hiện bài thi mô phỏng hoặc bài luyện tập có chấm điểm."
+                  icon={<FileCheck2 className="h-5 w-5" aria-hidden="true" />}
+                />
+              ) : (
+                detail.examResults.map((attempt) => {
+                  const benchMeta = attempt.benchmarkStatusCode
+                    ? BENCHMARK_META[attempt.benchmarkStatusCode]
+                    : null;
+                  return (
+                    <article
+                      key={attempt.attemptId}
+                      className="rounded-lg border border-[#E5E7EB] bg-white p-5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E7EB] pb-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge
+                              label={`Phiên bản v${attempt.versionNumber} (${attempt.versionStatus})`}
+                              tone={attempt.versionStatus === 'published' ? 'success' : 'neutral'}
+                            />
+                            {attempt.examLevelCode && (
+                              <StatusBadge label={attempt.examLevelCode} tone="info" />
+                            )}
+                            {benchMeta && <StatusBadge label={benchMeta.label} tone={benchMeta.tone} />}
+                          </div>
+                          <h3 className="text-base font-semibold text-[#111827]">{attempt.examTitle}</h3>
+                          <p className="text-xs text-[#6B7280] tabular-nums">
+                            Chế độ: <strong className="text-[#374151]">{attempt.mode}</strong> · Kỹ năng:{' '}
+                            <strong className="text-[#374151]">{attempt.sectionFilter}</strong> · Bắt đầu:{' '}
+                            {formatDateTime(attempt.startedAt)}
+                            {attempt.gradedAt ? ` · Chấm lúc: ${formatDateTime(attempt.gradedAt)}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="text-right tabular-nums">
+                          {attempt.resultId && attempt.percentage !== null ? (
+                            <>
+                              <p className="text-lg font-semibold text-[#111827]">
+                                {attempt.totalScore}/{attempt.maxPossibleScore}đ (
+                                {Math.round(attempt.percentage)}%)
+                              </p>
+                              <p className="text-xs font-semibold text-[#da2527]">
+                                {attempt.examOutcomeLabel}
+                              </p>
+                              <p className="text-[11px] text-[#6B7280]">
+                                {attempt.officialCefrStatus}
+                              </p>
+                              {attempt.weakSkills.length > 0 && (
+                                <p className="text-[11px] font-medium text-amber-700">
+                                  Kỹ năng yếu: {attempt.weakSkills.join(', ')}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <StatusBadge label={`Trạng thái: ${attempt.status} (N/A)`} tone="warning" />
+                          )}
+                        </div>
+                      </div>
+
+                      {attempt.sectionScores.length > 0 && (
+                        <div className="mt-4">
+                          <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
+                            <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Điểm từng kỹ năng / phần thi</span>
+                          </h4>
+                          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {attempt.sectionScores.map((sec) => (
+                              <div
+                                key={sec.sectionId}
+                                className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2 font-semibold text-[#111827]">
+                                  <span>
+                                    {sec.skillCode} · {sec.sectionTitle}
+                                  </span>
+                                  <StatusBadge label={sec.cefrCode} tone="info" />
+                                </div>
+                                <p className="mt-1 font-mono text-[#374151] tabular-nums">
+                                  Điểm: <strong>{sec.score}</strong> / {sec.maxScore}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {attempt.resultId && (
+                        <div className="mt-4">
+                          <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
+                            <AlertCircle className="h-3.5 w-3.5 text-[#da2527]" aria-hidden="true" />
+                            <span>
+                              Phân tích câu làm sai ({attempt.incorrectCount}/{attempt.totalItemCount} câu) —
+                              luôn ẩn đáp án gốc
+                            </span>
+                          </h4>
+                          {attempt.incorrectItems.length === 0 ? (
+                            <p className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs font-medium text-emerald-800">
+                              Không ghi nhận câu làm sai ở lần thi này.
+                            </p>
+                          ) : (
+                            <ul className="divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
+                              {attempt.incorrectItems.map((item) => (
+                                <li
+                                  key={item.questionId}
+                                  className="p-3 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-[#111827]">
+                                      Câu {item.questionOrder} ({item.skillCode} · {item.sectionTitle})
+                                    </span>
+                                    <span className="font-mono font-medium text-[#da2527] tabular-nums">
+                                      Đã chọn: {item.selectedOptionLabel ?? 'Bỏ trống'} ({item.earnedPoints}/
+                                      {item.maxPoints}đ)
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 line-clamp-2 text-[#6B7280]">{item.promptText}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })
+              )}
+            </section>
+          )}
+
+          {activeTab === 'goals' && (
+            <section className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111827]">
+                <Award className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+                <span>Tiến độ thực tế từ kết quả thi</span>
+              </h2>
+
+              {!progress.hasVerifiedScoreData ? (
+                <div className="mt-4 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 text-sm text-[#374151]">
+                  <p className="font-semibold text-[#111827]">Chưa có dữ liệu / N/A</p>
+                  <p className="mt-1 text-xs text-[#6B7280]">
+                    Học viên chưa có lượt thi nào đã chấm điểm chính thức. Hệ thống không tự suy diễn trình độ CEFR hoặc giả lập phần trăm tiến độ.
+                  </p>
+                </div>
+              ) : (
+                <dl className="mt-4 divide-y divide-[#E5E7EB] text-sm">
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[#6B7280]">Kết quả theo đề gần nhất</dt>
+                    <dd className="font-semibold text-[#da2527]">
+                      {progress.examOutcomeLabel}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[#6B7280]">Đánh giá CEFR chính thức</dt>
+                    <dd className="text-right font-medium text-amber-800">
+                      {progress.officialCefrStatus}
+                    </dd>
+                  </div>
+                  {progress.weakSkills.length > 0 && (
+                    <div className="flex justify-between py-2.5">
+                      <dt className="text-[#6B7280]">Kỹ năng yếu</dt>
+                      <dd className="text-right font-medium text-[#da2527]">
+                        {progress.weakSkills.join(', ')}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[#6B7280]">Điểm % gần nhất</dt>
+                    <dd className="font-semibold text-[#111827] tabular-nums">{progress.latestPercentage}%</dd>
+                  </div>
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[#6B7280]">Điểm % trung bình các bài đã chấm</dt>
+                    <dd className="font-semibold text-[#111827] tabular-nums">{progress.averagePercentage}%</dd>
+                  </div>
+                  <div className="flex justify-between pt-2.5">
+                    <dt className="text-[#6B7280]">Số bài đạt chuẩn / đã chấm</dt>
+                    <dd className="font-semibold text-emerald-700 tabular-nums">
+                      {progress.passCount} / {progress.gradedCount}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+          )}
+        </main>
+      </div>
 
       <AuditHistoryDrawer
         open={auditOpen}

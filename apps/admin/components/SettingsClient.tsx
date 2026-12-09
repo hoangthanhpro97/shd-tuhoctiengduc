@@ -43,12 +43,12 @@ import {
   type AuditHistoryItem,
 } from './ui';
 
-const TABS: Array<{ id: CmsTabId; code: string; label: string; icon: typeof LayoutTemplate }> = [
-  { id: 'homepage_hero_config', code: 'M11.01', label: 'Trang chủ Hero', icon: LayoutTemplate },
-  { id: 'top_announcement_bar', code: 'M11.02', label: 'Banner & Lịch hẹn', icon: Megaphone },
-  { id: 'floating_support_bar', code: 'M11.03', label: 'Floating Sidebar', icon: PanelRight },
-  { id: 'cta_blocks_config', code: 'M11.04', label: 'CTA Blocks', icon: Link2 },
-  { id: 'navigation_footer_config', code: 'M11.05', label: 'Menu & Footer 4 miền', icon: CalendarClock },
+const TABS: Array<{ id: CmsTabId; label: string; icon: typeof LayoutTemplate }> = [
+  { id: 'homepage_hero_config', label: 'Trang chủ Hero', icon: LayoutTemplate },
+  { id: 'top_announcement_bar', label: 'Banner & Lịch hẹn', icon: Megaphone },
+  { id: 'floating_support_bar', label: 'Floating Sidebar', icon: PanelRight },
+  { id: 'cta_blocks_config', label: 'CTA Blocks', icon: Link2 },
+  { id: 'navigation_footer_config', label: 'Menu & Footer 4 miền', icon: CalendarClock },
 ];
 
 function toDatetimeLocalValue(raw: string | null | undefined): string {
@@ -282,19 +282,16 @@ export function SettingsClient({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-              M11 · Website CMS Toàn phần
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Quản trị giao diện Website Tự Học
+            </h1>
             <StatusBadge label="Phi thương mại §5.1" tone="info" />
-            {readOnly && <StatusBadge label="Chỉ đọc (Auditor)" tone="warning" dot />}
+            {readOnly && <StatusBadge label="Chỉ đọc" tone="warning" dot />}
           </div>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Quản trị giao diện Website Tự Học
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-[#6B7280]">
             Đồng bộ trực tiếp sang Website Tự Học · mọi đường dẫn đều được kiểm tra hợp lệ và an toàn trước khi lưu.
           </p>
         </div>
@@ -303,18 +300,18 @@ export function SettingsClient({
           <button
             type="button"
             onClick={() => setAuditOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <History className="h-4 w-4 text-slate-500" />
-            <span>Nhật ký chỉnh sửa ({auditLogs.length})</span>
+            <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+            <span className="tabular-nums">Nhật ký chỉnh sửa ({auditLogs.length})</span>
           </button>
           {!readOnly && (
             <button
               type="button"
               onClick={() => setConfirmResetOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
             >
-              <RotateCcw className="h-4 w-4 text-slate-500" />
+              <RotateCcw className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
               <span>Khôi phục mặc định tab</span>
             </button>
           )}
@@ -323,7 +320,7 @@ export function SettingsClient({
 
       {/* Non-commercial compliance & ReadOnly notice */}
       {readOnly && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-xs font-medium text-amber-900">
           <Eye className="h-4 w-4 shrink-0 text-amber-700" />
           <span>
             Bạn đang đăng nhập với vai trò <strong>{roleDisplayLabel}</strong> — chỉ được phép xem cấu hình và nhật ký chỉnh sửa, không thể lưu thay đổi.
@@ -332,7 +329,7 @@ export function SettingsClient({
       )}
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs font-medium text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -346,8 +343,8 @@ export function SettingsClient({
         />
       )}
 
-      {/* 5 Tabs Navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist">
+      {/* 5 Underline Tabs */}
+      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB]" role="tablist">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -362,14 +359,13 @@ export function SettingsClient({
                 setNotice(null);
                 setError(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+              className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
                 active
-                  ? 'bg-[#da2527] text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-[#da2527] font-semibold text-[#111827]'
+                  : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span className={active ? 'text-rose-100' : 'text-slate-400'}>{tab.code}</span>
+              <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{tab.label}</span>
             </button>
           );
@@ -377,21 +373,21 @@ export function SettingsClient({
       </div>
 
       {/* Main Editor + Live Preview Grid */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <section className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+        <section className="space-y-5 rounded-lg border border-[#E5E7EB] bg-white p-6 xl:col-span-7">
           {/* Tab 1: Homepage Hero */}
           {activeTab === 'homepage_hero_config' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    M11.01 · Hero Trang chủ &amp; Bố cục Trải nghiệm
+                  <h2 className="text-base font-semibold text-[#111827]">
+                    Hero Trang chủ &amp; Bố cục Trải nghiệm
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-[#6B7280]">
                     Tiêu đề chính, nút hành động và 4 thẻ trụ cột trang chủ
                   </p>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#374151]">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -570,16 +566,16 @@ export function SettingsClient({
           {/* Tab 2: Top Announcement Bar & Schedule */}
           {activeTab === 'top_announcement_bar' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    M11.02 · Thanh Thông báo Đầu trang &amp; Lịch Hiển thị
+                  <h2 className="text-base font-semibold text-[#111827]">
+                    Thanh Thông báo Đầu trang &amp; Lịch Hiển thị
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-[#6B7280]">
                     Nội dung banner trên cùng, liên kết và lịch bật/tắt tự động
                   </p>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#374151]">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -744,16 +740,16 @@ export function SettingsClient({
           {/* Tab 3: Floating Support Bar */}
           {activeTab === 'floating_support_bar' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    M11.03 · Thanh Hỗ trợ Nổi &amp; Thứ tự Thẻ
+                  <h2 className="text-base font-semibold text-[#111827]">
+                    Thanh Hỗ trợ Nổi &amp; Thứ tự Thẻ
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-[#6B7280]">
                     Thanh thẻ nổi bên phải màn hình và thứ tự hiển thị
                   </p>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#374151]">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -834,16 +830,16 @@ export function SettingsClient({
           {/* Tab 4: CTA Blocks */}
           {activeTab === 'cta_blocks_config' && (
             <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    M11.04 · CTA Điều hướng &amp; Kích hoạt Code (Phi thương mại §5.1)
+                  <h2 className="text-base font-semibold text-[#111827]">
+                    CTA Điều hướng &amp; Kích hoạt Mã (Phi thương mại §5.1)
                   </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Khối kêu gọi hành động trên trang chủ, bài mẫu và trang kích hoạt code
+                  <p className="text-xs text-[#6B7280]">
+                    Khối kêu gọi hành động trên trang chủ, bài mẫu và trang kích hoạt mã
                   </p>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#374151]">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -1121,16 +1117,16 @@ export function SettingsClient({
           {/* Tab 5: Navigation & Footer */}
           {activeTab === 'navigation_footer_config' && (
             <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    M11.05 · Menu Đầu trang &amp; Footer Hệ sinh thái 4 miền
+                  <h2 className="text-base font-semibold text-[#111827]">
+                    Menu Đầu trang &amp; Footer Hệ sinh thái 4 miền
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-[#6B7280]">
                     Menu đầu trang, thông tin liên hệ và liên kết hệ sinh thái SHD
                   </p>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#374151]">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -1361,8 +1357,8 @@ export function SettingsClient({
           )}
 
           {/* Save Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <span className="text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-4">
+            <span className="text-xs text-[#6B7280] tabular-nums">
               Cập nhật cuối: {new Date(currentMeta.updatedAt).toLocaleString('vi-VN')} bởi{' '}
               {currentMeta.updatedBy ?? 'hệ thống mặc định'}
             </span>
@@ -1371,7 +1367,7 @@ export function SettingsClient({
                 type="button"
                 disabled={savingKey === activeTab}
                 onClick={handleSaveCurrentTab}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#da2527] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#b81e20] disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#da2527] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#b81e20] disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>

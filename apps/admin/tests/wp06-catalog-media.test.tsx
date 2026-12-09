@@ -471,7 +471,8 @@ describe('@shd/admin WP06 M02 Master Catalog & M06 R2 Media Vault', () => {
         currentUser={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
       />,
     );
-    expect(catalogHtml).toContain('M02 · Danh mục Học tập');
+    expect(catalogHtml).toContain('Danh mục Học tập &amp; Chuẩn hóa Dữ liệu');
+    expect(catalogHtml).not.toContain('M02 · ');
     expect(catalogHtml).not.toContain('PostgreSQL');
     expect(catalogHtml).not.toContain('admin_audit_logs');
     expect(catalogHtml).not.toContain('super_admin');
@@ -539,9 +540,11 @@ describe('@shd/admin WP06 M02 Master Catalog & M06 R2 Media Vault', () => {
         currentUser={ADMIN_ROLE_DEFINITIONS.teacher.defaultUser}
       />,
     );
-    expect(mediaHtml).toContain('M06 · Kho Tài Nguyên Cloudflare R2');
+    expect(mediaHtml).toContain('Kho Tài Nguyên Media');
+    expect(mediaHtml).toContain('Tải tài nguyên');
+    expect(mediaHtml).not.toContain('M06 · ');
     expect(mediaHtml).toContain('track1.mp3');
     expect(mediaHtml).toContain('<audio');
-    expect(mediaHtml).toContain('Orphan');
+    expect(mediaHtml).toContain('Chưa gắn đề');
   });
 });

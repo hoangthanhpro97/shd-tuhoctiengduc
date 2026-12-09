@@ -202,13 +202,20 @@ export function CatalogClient({
     });
   }, [data.exams, topicExamFilter, query]);
 
-  const tabs: Array<{ key: CatalogTabKey; label: string; count: number; code: string }> = [
-    { key: 'levels', label: 'Trình độ CEFR', count: data.levels.length, code: 'M02.01' },
-    { key: 'standards', label: 'Chuẩn khảo thí', count: data.standards.length, code: 'M02.02' },
-    { key: 'skills', label: 'Kỹ năng', count: data.skills.length, code: 'M02.03' },
-    { key: 'topics', label: 'Chủ đề & Gắn thẻ', count: data.topics.length, code: 'M02.04' },
-    { key: 'question_types', label: 'Dạng câu hỏi', count: data.questionTypes.length, code: 'M02.05' },
+  const tabs: Array<{ key: CatalogTabKey; label: string; count: number }> = [
+    { key: 'levels', label: 'Trình độ CEFR', count: data.levels.length },
+    { key: 'standards', label: 'Chuẩn khảo thí', count: data.standards.length },
+    { key: 'skills', label: 'Kỹ năng', count: data.skills.length },
+    { key: 'topics', label: 'Chủ đề & Gắn thẻ', count: data.topics.length },
+    { key: 'question_types', label: 'Dạng câu hỏi', count: data.questionTypes.length },
   ];
+
+  const totalCatalogCount =
+    data.levels.length +
+    data.standards.length +
+    data.skills.length +
+    data.topics.length +
+    data.questionTypes.length;
 
   const levelColumns: DataTableColumn<CatalogLevelItem>[] = [
     { key: 'code', header: 'Mã CEFR', render: (r) => <span className="font-mono font-extrabold text-[#da2527]">{r.code}</span> },
@@ -232,7 +239,7 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => void toggleActive('/api/v1/catalog/levels', r.id, !r.isActive, r.code)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                 >
                   {r.isActive ? 'Tắt' : 'Bật'}
                 </button>
@@ -240,9 +247,9 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => setDeleteTarget({ entity: 'levels', id: r.id, label: `${r.code} — ${r.name}` })}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-[#da2527] hover:bg-rose-100"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 whitespace-nowrap"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Xóa</span>
                 </button>
               </div>
@@ -274,7 +281,7 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => void toggleActive('/api/v1/catalog/standards', r.id, !r.isActive, r.code)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                 >
                   {r.isActive ? 'Tắt' : 'Bật'}
                 </button>
@@ -282,9 +289,9 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => setDeleteTarget({ entity: 'standards', id: r.id, label: `${r.code} — ${r.name}` })}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-[#da2527] hover:bg-rose-100"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 whitespace-nowrap"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Xóa</span>
                 </button>
               </div>
@@ -316,7 +323,7 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => void toggleActive('/api/v1/catalog/skills', r.id, !r.isActive, r.code)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                 >
                   {r.isActive ? 'Tắt' : 'Bật'}
                 </button>
@@ -324,9 +331,9 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => setDeleteTarget({ entity: 'skills', id: r.id, label: `${r.code} — ${r.name}` })}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-[#da2527] hover:bg-rose-100"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 whitespace-nowrap"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Xóa</span>
                 </button>
               </div>
@@ -368,7 +375,7 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => void toggleActive('/api/v1/catalog/topics', r.id, !r.isActive, r.code)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                 >
                   {r.isActive ? 'Tắt' : 'Bật'}
                 </button>
@@ -376,9 +383,9 @@ export function CatalogClient({
                   type="button"
                   disabled={busy}
                   onClick={() => setDeleteTarget({ entity: 'topics', id: r.id, label: `${r.code} — ${r.name}` })}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-[#da2527] hover:bg-rose-100"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 whitespace-nowrap"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Xóa</span>
                 </button>
               </div>
@@ -420,7 +427,7 @@ export function CatalogClient({
                 type="button"
                 disabled={busy}
                 onClick={() => void toggleActive('/api/v1/catalog/question-types', r.id, !r.isActive, r.code)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
               >
                 {r.isActive ? 'Tắt' : 'Bật'}
               </button>
@@ -432,43 +439,45 @@ export function CatalogClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">
-            M02 · Danh mục Học tập ({getRoleDisplayMeta(currentUser.role).label})
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Danh mục Trình độ, Chuẩn thi, Kỹ năng, Chủ đề &amp; Dạng câu hỏi
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Quản lý chuẩn hóa dữ liệu gốc trên hệ thống kèm khóa bảo vệ mục đang có đề thi tham chiếu và lưu nhật ký kiểm soát.
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Danh mục Học tập &amp; Chuẩn hóa Dữ liệu
+            </h1>
+            <span className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-0.5 text-xs font-medium text-[#6B7280] tabular-nums">
+              {totalCatalogCount} mục ({getRoleDisplayMeta(currentUser.role).label})
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            Quản lý chuẩn hóa trình độ, chuẩn thi, kỹ năng, chủ đề và dạng câu hỏi kèm bảo vệ khóa xóa và lưu nhật ký kiểm soát.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!canManage && <StatusBadge label="Chế độ Chỉ đọc (Read-only)" tone="neutral" />}
+          {!canManage && <StatusBadge label="Chế độ Chỉ đọc" tone="neutral" />}
           <button
             type="button"
             onClick={() => setAuditOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <History className="h-4 w-4" />
-            <span>Nhật ký Catalog ({data.auditLogs.length})</span>
+            <History className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
+            <span className="tabular-nums">Nhật ký ({data.auditLogs.length})</span>
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => void refreshOverview()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
           >
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 text-[#6B7280] ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Làm mới</span>
           </button>
         </div>
       </div>
 
-      {/* 5 Tabs */}
-      <div className="flex flex-wrap gap-2">
+      {/* Underline Tabs */}
+      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB]">
         {tabs.map((tab) => {
           const active = activeTab === tab.key;
           return (
@@ -476,15 +485,15 @@ export function CatalogClient({
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-colors ${
+              className={`inline-flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors ${
                 active
-                  ? 'border-[#da2527] bg-rose-50 text-[#da2527]'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-[#da2527] font-semibold text-[#111827]'
+                  : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
+              <Layers className="h-4 w-4" aria-hidden="true" />
               <span>{tab.label}</span>
-              <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-slate-600 ring-1 ring-slate-200/80">
+              <span className="rounded-md bg-[#FAFAFA] px-1.5 py-0.5 text-[11px] font-medium text-[#6B7280] tabular-nums">
                 {tab.count}
               </span>
             </button>
@@ -559,21 +568,21 @@ export function CatalogClient({
                   () => setNewLevel({ code: '', name: '', rankOrder: '6', description: '' }),
                 );
               }}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+              className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-5"
             >
               <input
                 required
                 placeholder="Mã CEFR (vd: C1)"
                 value={newLevel.code}
                 onChange={(e) => setNewLevel((p) => ({ ...p, code: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
                 placeholder="Tên trình độ"
                 value={newLevel.name}
                 onChange={(e) => setNewLevel((p) => ({ ...p, name: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
@@ -583,20 +592,20 @@ export function CatalogClient({
                 placeholder="Thứ tự"
                 value={newLevel.rankOrder}
                 onChange={(e) => setNewLevel((p) => ({ ...p, rankOrder: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 placeholder="Mô tả ngắn (tuỳ chọn)"
                 value={newLevel.description}
                 onChange={(e) => setNewLevel((p) => ({ ...p, description: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white hover:bg-[#b81e20]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm Trình độ</span>
               </button>
             </form>
@@ -623,26 +632,26 @@ export function CatalogClient({
                   () => setNewStandard((p) => ({ ...p, code: '', name: '' })),
                 );
               }}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-4"
+              className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-4"
             >
               <input
                 required
                 placeholder="Mã chuẩn (vd: telc-b2)"
                 value={newStandard.code}
                 onChange={(e) => setNewStandard((p) => ({ ...p, code: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
                 placeholder="Tên chuẩn (vd: telc Deutsch B2)"
                 value={newStandard.name}
                 onChange={(e) => setNewStandard((p) => ({ ...p, name: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <select
                 value={newStandard.trackId}
                 onChange={(e) => setNewStandard((p) => ({ ...p, trackId: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               >
                 {data.tracks.map((tr) => (
                   <option key={tr.id} value={tr.id}>
@@ -653,9 +662,9 @@ export function CatalogClient({
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white hover:bg-[#b81e20]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm Chuẩn thi</span>
               </button>
             </form>
@@ -683,21 +692,21 @@ export function CatalogClient({
                   () => setNewSkill({ code: '', name: '', displayOrder: '10', description: '' }),
                 );
               }}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+              className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-5"
             >
               <input
                 required
                 placeholder="Mã kỹ năng (vd: wortschatz)"
                 value={newSkill.code}
                 onChange={(e) => setNewSkill((p) => ({ ...p, code: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
                 placeholder="Tên kỹ năng"
                 value={newSkill.name}
                 onChange={(e) => setNewSkill((p) => ({ ...p, name: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
@@ -707,20 +716,20 @@ export function CatalogClient({
                 placeholder="Thứ tự"
                 value={newSkill.displayOrder}
                 onChange={(e) => setNewSkill((p) => ({ ...p, displayOrder: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 placeholder="Mô tả"
                 value={newSkill.description}
                 onChange={(e) => setNewSkill((p) => ({ ...p, description: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white hover:bg-[#b81e20]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm Kỹ năng</span>
               </button>
             </form>
@@ -748,21 +757,21 @@ export function CatalogClient({
                   () => setNewTopic({ code: '', name: '', description: '', displayOrder: '10' }),
                 );
               }}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+              className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-5"
             >
               <input
                 required
                 placeholder="Mã chủ đề (vd: beruf-arbeit)"
                 value={newTopic.code}
                 onChange={(e) => setNewTopic((p) => ({ ...p, code: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
                 placeholder="Tên chủ đề (vd: Nghề nghiệp & Công việc)"
                 value={newTopic.name}
                 onChange={(e) => setNewTopic((p) => ({ ...p, name: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 type="number"
@@ -771,20 +780,20 @@ export function CatalogClient({
                 placeholder="Thứ tự"
                 value={newTopic.displayOrder}
                 onChange={(e) => setNewTopic((p) => ({ ...p, displayOrder: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 placeholder="Mô tả"
                 value={newTopic.description}
                 onChange={(e) => setNewTopic((p) => ({ ...p, description: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white hover:bg-[#b81e20]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm Chủ đề</span>
               </button>
             </form>
@@ -793,14 +802,14 @@ export function CatalogClient({
           <DataTable columns={topicColumns} rows={filteredTopics} rowKey={(r) => r.id} />
 
           {/* Topic Tagging on Exams */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <div className="space-y-4 rounded-lg border border-[#E5E7EB] bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">
+                <h2 className="text-base font-semibold text-[#111827]">
                   Gắn &amp; Lọc Chủ đề cho Đề thi ({filteredExamsForTopic.length} đề)
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Chủ đề đang gắn với đề thi sẽ được khóa xóa (<code className="font-mono">409 Conflict</code>) để bảo toàn cấu trúc phân loại.
+                <p className="text-xs text-[#6B7280]">
+                  Chủ đề đang gắn với đề thi được khóa xóa để bảo toàn cấu trúc phân loại.
                 </p>
               </div>
             </div>
@@ -808,9 +817,9 @@ export function CatalogClient({
             {editingTopicExam && canManage && (
               <form
                 onSubmit={handleSaveExamTags}
-                className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 space-y-3"
+                className="space-y-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4"
               >
-                <p className="text-xs font-extrabold text-slate-900">
+                <p className="text-xs font-semibold text-[#111827]">
                   Chọn chủ đề cho đề <code className="text-[#da2527]">{editingTopicExam.slug}</code>
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -819,10 +828,10 @@ export function CatalogClient({
                     return (
                       <label
                         key={topic.id}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
                           checked
-                            ? 'border-[#da2527] bg-white text-[#da2527]'
-                            : 'border-slate-200 bg-white text-slate-700'
+                            ? 'border-[#da2527] bg-white text-[#111827]'
+                            : 'border-[#E5E7EB] bg-white text-[#374151]'
                         }`}
                       >
                         <input
@@ -845,7 +854,7 @@ export function CatalogClient({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#da2527] px-3.5 py-2 text-xs font-bold text-white"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#da2527] px-3.5 text-xs font-semibold text-white"
                   >
                     <Check className="h-3.5 w-3.5" />
                     <span>Lưu thẻ chủ đề</span>
@@ -853,7 +862,7 @@ export function CatalogClient({
                   <button
                     type="button"
                     onClick={() => setEditingTopicExam(null)}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700"
+                    className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-xs font-medium text-[#374151]"
                   >
                     Hủy
                   </button>
@@ -865,13 +874,13 @@ export function CatalogClient({
               {filteredExamsForTopic.slice(0, 12).map((exam) => (
                 <div
                   key={exam.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-bold text-slate-900">{exam.slug}</p>
+                    <p className="truncate font-semibold text-[#111827]">{exam.slug}</p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {exam.topicIds.length === 0 ? (
-                        <span className="text-[11px] text-slate-400">Chưa gắn chủ đề</span>
+                        <span className="text-[11px] text-[#6B7280]">Chưa gắn chủ đề</span>
                       ) : (
                         exam.topicIds.map((tid) => {
                           const t = data.topics.find((item) => item.id === tid);
@@ -893,9 +902,9 @@ export function CatalogClient({
                         setEditingTopicExam(exam);
                         setSelectedTopicIds(exam.topicIds);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:border-[#da2527] hover:text-[#da2527]"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-medium text-[#374151] hover:bg-[#FAFAFA] hover:text-[#111827] whitespace-nowrap"
                     >
-                      <Tag className="h-3.5 w-3.5" />
+                      <Tag className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                       <span>Gắn thẻ</span>
                     </button>
                   )}
@@ -935,26 +944,26 @@ export function CatalogClient({
                     })),
                 );
               }}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+              className="grid grid-cols-1 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-5"
             >
               <input
                 required
                 placeholder="Mã dạng (vd: fill_in_blank)"
                 value={newQuestionType.code}
                 onChange={(e) => setNewQuestionType((p) => ({ ...p, code: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <input
                 required
                 placeholder="Tên dạng câu hỏi"
                 value={newQuestionType.name}
                 onChange={(e) => setNewQuestionType((p) => ({ ...p, name: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <select
                 value={newQuestionType.scoringMethod}
                 onChange={(e) => setNewQuestionType((p) => ({ ...p, scoringMethod: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               >
                 <option value="exact_match">exact_match</option>
                 <option value="multiple_select">multiple_select</option>
@@ -964,14 +973,14 @@ export function CatalogClient({
                 placeholder="Mô tả"
                 value={newQuestionType.description}
                 onChange={(e) => setNewQuestionType((p) => ({ ...p, description: e.target.value }))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#da2527]"
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#111827] outline-none focus:border-[#da2527]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#da2527] px-4 py-2 text-xs font-bold text-white hover:bg-[#b81e20]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#da2527] px-4 text-xs font-semibold text-white hover:bg-[#b81e20]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Lưu dạng câu hỏi</span>
               </button>
             </form>

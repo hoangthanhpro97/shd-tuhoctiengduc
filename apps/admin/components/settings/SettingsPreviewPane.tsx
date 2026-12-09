@@ -55,42 +55,42 @@ export function SettingsPreviewPane({
           : { label: 'Đang tắt thủ công', tone: 'neutral' as const };
 
   return (
-    <aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+    <aside className="space-y-4 rounded-lg border border-[#E5E7EB] bg-white p-5">
+      <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Live Preview (`tuhoctiengduc`)
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+            Xem trước trực tiếp
           </p>
-          <h3 className="text-sm font-extrabold text-slate-900">Xem trước giao diện thực tế</h3>
+          <h3 className="text-sm font-semibold text-[#111827]">Giao diện Website Tự Học</h3>
         </div>
-        <StatusBadge label="An toàn XSS" tone="success" dot />
+        <StatusBadge label="An toàn liên kết" tone="success" dot />
       </div>
 
       {activeTab === 'homepage_hero_config' && (
-        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center">
+        <div className="space-y-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 text-center">
           <div className="flex items-center justify-between text-[11px]">
             <StatusBadge
               label={heroActive ? 'Hero đang bật' : 'Dùng mặc định hệ thống'}
               tone={heroActive ? 'success' : 'neutral'}
             />
-            <span className="font-semibold text-slate-500">
-              Floating Books: {heroValue.showFloatingBooks ? 'BẬT' : 'TẮT'}
+            <span className="font-medium text-[#6B7280]">
+              Hiệu ứng sách nổi: {heroValue.showFloatingBooks ? 'BẬT' : 'TẮT'}
             </span>
           </div>
-          <div className="rounded-xl bg-white p-5 shadow-xs border border-slate-100">
-            <p className="text-base font-black leading-snug text-slate-900">{heroValue.titleLine1}</p>
-            <p className="text-base font-black leading-snug text-[#da2527]">{heroValue.titleLine2}</p>
-            <p className="mt-0.5 text-sm font-semibold text-slate-700">{heroValue.titleLine3}</p>
-            <p className="mt-3 text-[11px] leading-relaxed text-slate-600 line-clamp-3">
+          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+            <p className="text-base font-bold leading-snug text-[#111827]">{heroValue.titleLine1}</p>
+            <p className="text-base font-bold leading-snug text-[#da2527]">{heroValue.titleLine2}</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#374151]">{heroValue.titleLine3}</p>
+            <p className="mt-3 text-[11px] leading-relaxed text-[#6B7280] line-clamp-3">
               {heroValue.description}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#da2527] px-3.5 py-2 text-xs font-bold text-white">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#da2527] px-3.5 py-2 text-xs font-semibold text-white">
                 <span>{heroValue.primaryCtaLabel}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
               {heroValue.secondaryCtaLabel.trim() && (
-                <span className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+                <span className="inline-flex items-center rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-medium text-[#374151]">
                   {heroValue.secondaryCtaLabel}
                 </span>
               )}

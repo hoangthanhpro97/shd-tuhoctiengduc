@@ -679,6 +679,8 @@ describe('@shd/admin WP09 M07 Students Management & PII RBAC', () => {
         userRole="admin"
       />,
     );
+    expect(resultsHtml).toContain('lg:col-span-4');
+    expect(resultsHtml).toContain('lg:col-span-8');
     expect(resultsHtml).toContain('Phiên bản v1 (archived)');
     expect(resultsHtml).toContain('Phiên bản v2 (published)');
     expect(resultsHtml).toContain('21/30đ');

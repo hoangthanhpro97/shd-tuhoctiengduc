@@ -703,7 +703,9 @@ describe('@shd/admin WP10 M08 Lead Lifecycle, Consent Controls & PII Rate-Limit'
     const html = renderToStaticMarkup(
       <LeadsClient initialData={initialData} user={ADMIN_ROLE_DEFINITIONS.consultant.defaultUser} />,
     );
-    expect(html).toContain('M08 · Lead Lifecycle');
+    expect(html).toContain('Lead Lifecycle &amp; Quản lý Phễu');
+    expect(html).toContain('Pipeline 5 nhóm Vòng đời');
+    expect(html).not.toContain('M08 · ');
     expect(html).toContain('Ausbildung (Lớp 12 &amp; 18–24t)');
     expect(html).toContain('PH &lt;18: Chờ duyệt');
     expect(html).toContain('Consent: Đã cấp');
