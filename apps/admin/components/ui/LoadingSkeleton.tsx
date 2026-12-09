@@ -9,7 +9,7 @@ export function LoadingSkeleton({ lines = 3, className = '' }: LoadingSkeletonPr
       role="status"
       aria-busy="true"
       aria-label="Đang tải dữ liệu"
-      className={`animate-pulse space-y-2.5 rounded-2xl border border-slate-200 bg-white p-5 ${className}`.trim()}
+      className={`animate-pulse space-y-2.5 rounded-lg border border-[#E5E7EB] bg-white p-5 ${className}`.trim()}
     >
       {Array.from({ length: Math.max(1, lines) }, (_, idx) => (
         <div
@@ -35,9 +35,9 @@ export function TableLoadingSkeleton({
       role="status"
       aria-busy="true"
       aria-label="Đang tải bảng dữ liệu"
-      className="animate-pulse overflow-hidden rounded-2xl border border-slate-200 bg-white"
+      className="animate-pulse overflow-hidden rounded-lg border border-[#E5E7EB] bg-white"
     >
-      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+      <div className="border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-3">
         <div className="h-4 w-1/3 rounded bg-slate-200" />
       </div>
       <div className="divide-y divide-slate-100">

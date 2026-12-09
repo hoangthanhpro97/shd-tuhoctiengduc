@@ -458,7 +458,7 @@ export function getBreadcrumbs(pathname: string): BreadcrumbSegment[] {
   }
 
   const segments: BreadcrumbSegment[] = [
-    { label: `${resolved.group.code}. ${resolved.group.label}` },
+    { label: resolved.group.label },
   ];
 
   if (resolved.childLabel) {

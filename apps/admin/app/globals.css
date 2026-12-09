@@ -5,9 +5,13 @@
 :root {
   --shd-red: #da2527;
   --shd-red-dark: #b81e20;
+  --surface-primary: #ffffff;
+  --surface-secondary: #fafafa;
+  --border-hairline: #e5e7eb;
 }
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #ffffff;
+  color: #111827;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }

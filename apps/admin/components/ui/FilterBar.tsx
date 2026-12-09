@@ -43,14 +43,14 @@ export function FilterBar({
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs ${className}`.trim()}
+      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[#E5E7EB] bg-white p-2.5 ${className}`.trim()}
     >
-      <div className="flex flex-1 flex-wrap items-center gap-2.5">
+      <div className="flex flex-1 flex-wrap items-center gap-2">
         {onSearchChange && (
           <label className="relative min-w-[220px] flex-1 sm:max-w-xs">
             <span className="sr-only">{searchPlaceholder}</span>
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7280]"
               aria-hidden="true"
             />
             <input
@@ -58,19 +58,19 @@ export function FilterBar({
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm text-slate-800 outline-none transition-colors focus:border-[#da2527] focus:bg-white"
+              className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] pl-8 pr-3 text-xs text-[#111827] placeholder-[#6B7280] outline-none transition-colors focus:border-[#DA2527] focus:bg-white"
             />
           </label>
         )}
 
         {filters.map((filter) => (
-          <label key={filter.key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+          <label key={filter.key} className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280]">
             <span className="sr-only">{filter.label}</span>
             <select
               aria-label={filter.label}
               value={filter.value}
               onChange={(e) => filter.onChange(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-bold text-slate-700 outline-none transition-colors focus:border-[#da2527] focus:bg-white"
+              className="h-9 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 text-xs font-medium text-[#374151] outline-none transition-colors hover:bg-white focus:border-[#DA2527] focus:bg-white"
             >
               {filter.options.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -85,9 +85,9 @@ export function FilterBar({
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-[#da2527]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:bg-slate-50 hover:text-[#111827] tabular-nums"
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RotateCcw className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
             <span>Xóa lọc ({computedActiveCount})</span>
           </button>
         )}

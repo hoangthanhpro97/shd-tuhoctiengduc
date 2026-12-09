@@ -67,25 +67,25 @@ export function AuditHistoryDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="audit-drawer-title">
-      <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
-      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+      <div className="fixed inset-0 bg-slate-900/30" onClick={onClose} />
+      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#E5E7EB] bg-white shadow-sm">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] px-5 py-4">
           <div className="flex items-start gap-2.5">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-[#da2527]">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] text-[#374151]">
               <History className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id="audit-drawer-title" className="text-sm font-extrabold text-slate-900">
+              <h2 id="audit-drawer-title" className="text-sm font-semibold text-[#111827]">
                 {title}
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
+              <p className="mt-0.5 text-xs text-[#6B7280]">{subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng nhật ký"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-[#6B7280] hover:bg-slate-100 hover:text-[#111827]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -100,32 +100,32 @@ export function AuditHistoryDrawer({
             <EmptyState
               title="Chưa có bản ghi kiểm toán"
               description="Các thao tác tạo, duyệt, xuất bản hoặc mở khóa dữ liệu sẽ tự động ghi nhận tại đây."
-              icon={<History className="h-5 w-5" aria-hidden="true" />}
+              icon={<History className="h-4 w-4" aria-hidden="true" />}
             />
           ) : (
-            <ol className="space-y-3">
+            <ol className="space-y-2.5">
               {items.map((item) => (
                 <li
                   key={item.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs"
+                  className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge label={item.action} tone="info" />
-                    <time className="text-[11px] font-semibold text-slate-400" dateTime={item.createdAt}>
+                    <time className="text-[11px] font-medium text-[#6B7280] tabular-nums" dateTime={item.createdAt}>
                       {formatAuditTime(item.createdAt)}
                     </time>
                   </div>
-                  <p className="mt-2 font-bold text-slate-800">
+                  <p className="mt-2 font-semibold text-[#111827]">
                     {item.actorEmail}{' '}
-                    <span className="font-semibold text-slate-500">({item.actorRole})</span>
+                    <span className="font-medium text-[#6B7280]">({item.actorRole})</span>
                   </p>
                   {item.targetId && (
-                    <p className="mt-0.5 text-[11px] text-slate-500">
+                    <p className="mt-0.5 text-[11px] text-[#6B7280]">
                       Đối tượng: <code>{item.targetType ? `${item.targetType}:` : ''}{item.targetId}</code>
                     </p>
                   )}
                   {item.summary && (
-                    <p className="mt-1.5 rounded-lg bg-white px-2.5 py-1.5 text-slate-600 ring-1 ring-slate-200/70">
+                    <p className="mt-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[#374151]">
                       {item.summary}
                     </p>
                   )}

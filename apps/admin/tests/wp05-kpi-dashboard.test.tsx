@@ -316,10 +316,15 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     const adminHtml = renderToStaticMarkup(
       <DashboardClient data={adminData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
     );
-    expect(adminHtml).toContain('M01.01');
-    expect(adminHtml).toContain('M01.02');
-    expect(adminHtml).toContain('M01.03');
+    expect(adminHtml).toContain('Chỉ số Học thuật');
+    expect(adminHtml).toContain('Phễu chuyển đổi &amp; Chỉ số Lead');
+    expect(adminHtml).toContain('Vận hành &amp; Trạng thái Hệ thống');
     expect(adminHtml).toContain('Cảnh báo &amp; Việc cần xử lý');
+    expect(adminHtml).not.toContain('M01.01');
+    expect(adminHtml).not.toContain('M01.02');
+    expect(adminHtml).not.toContain('M01.03');
+    expect(adminHtml).toContain('divide-x');
+    expect(adminHtml).toContain('tabular-nums');
     expect(adminHtml).toContain('N/A');
     expect(adminHtml).toContain('osd-b1-lesen-q03');
     expect(adminHtml).toContain('href="/exams"');

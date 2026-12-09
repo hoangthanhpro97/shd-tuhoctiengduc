@@ -57,26 +57,28 @@ export function ConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div
-              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                tone === 'danger' ? 'bg-rose-50 text-[#da2527]' : 'bg-slate-100 text-slate-700'
+              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
+                tone === 'danger'
+                  ? 'border-rose-200 bg-rose-50/70 text-[#DA2527]'
+                  : 'border-[#E5E7EB] bg-[#FAFAFA] text-[#374151]'
               }`}
             >
-              <AlertCircle className="h-5 w-5" aria-hidden="true" />
+              <AlertCircle className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id="confirm-modal-title" className="text-base font-extrabold text-slate-900">
+              <h2 id="confirm-modal-title" className="text-base font-semibold text-[#111827]">
                 {title}
               </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{description}</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#6B7280]">{description}</p>
             </div>
           </div>
 
@@ -85,7 +87,7 @@ export function ConfirmModal({
             disabled={busy}
             onClick={onCancel}
             aria-label="Đóng hộp thoại"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-40"
+            className="rounded-lg p-1 text-[#6B7280] hover:bg-slate-100 hover:text-[#111827] disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -93,14 +95,14 @@ export function ConfirmModal({
 
         {requireReason && (
           <div className="mt-4">
-            <label className="block text-xs font-bold text-slate-700">
-              {reasonLabel} <span className="text-[#da2527]">*</span>
+            <label className="block text-xs font-medium text-[#374151]">
+              {reasonLabel} <span className="text-[#DA2527]">*</span>
               <textarea
                 rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={reasonPlaceholder}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 outline-none focus:border-[#da2527] focus:bg-white"
+                className="mt-1.5 w-full rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-xs text-[#111827] outline-none focus:border-[#DA2527] focus:bg-white"
               />
             </label>
           </div>
@@ -111,7 +113,7 @@ export function ConfirmModal({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
+            className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-medium text-[#374151] transition-colors hover:bg-slate-50 disabled:opacity-40"
           >
             {cancelLabel}
           </button>
@@ -119,10 +121,10 @@ export function ConfirmModal({
             type="button"
             disabled={busy || reasonInvalid}
             onClick={() => void onConfirm(requireReason ? trimmedReason : undefined)}
-            className={`rounded-xl px-4 py-2 text-xs font-bold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               tone === 'danger'
-                ? 'bg-[#da2527] hover:bg-[#b81e20]'
-                : 'bg-slate-900 hover:bg-slate-800'
+                ? 'bg-[#DA2527] hover:bg-[#b81e20]'
+                : 'bg-[#111827] hover:bg-slate-800'
             }`}
           >
             {busy ? 'Đang xử lý...' : confirmLabel}

@@ -82,18 +82,18 @@ export function DataTable<T>({
 
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs ${className}`.trim()}
+      className={`overflow-hidden rounded-lg border border-[#E5E7EB] bg-white ${className}`.trim()}
     >
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
+        <table className="min-w-full divide-y divide-[#E5E7EB] text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
-          <thead className="bg-slate-50/90">
+          <thead className="bg-[#FAFAFA]">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-slate-500 ${
+                  className={`px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] ${
                     ALIGN_CLASS[col.align ?? 'left']
                   } ${col.className ?? ''}`.trim()}
                 >
@@ -102,7 +102,7 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
+          <tbody className="divide-y divide-[#E5E7EB]/80 bg-white">
             {rows.map((row, rowIndex) => (
               <tr
                 key={rowKey(row, rowIndex)}
@@ -110,13 +110,13 @@ export function DataTable<T>({
                 className={
                   onRowClick
                     ? 'cursor-pointer transition-colors hover:bg-slate-50/80'
-                    : 'transition-colors hover:bg-slate-50/40'
+                    : 'transition-colors hover:bg-slate-50/80'
                 }
               >
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`px-4 py-3 text-slate-700 ${
+                    className={`px-4 py-3 text-[#374151] tabular-nums ${
                       ALIGN_CLASS[col.align ?? 'left']
                     } ${col.className ?? ''}`.trim()}
                   >
@@ -130,18 +130,18 @@ export function DataTable<T>({
       </div>
 
       {pagination && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5 text-xs text-[#6B7280] tabular-nums">
           <p>
-            Hiển thị <strong className="text-slate-900">{rows.length}</strong> /{' '}
-            <strong className="text-slate-900">{pagination.total}</strong> bản ghi (Trang{' '}
-            <strong className="text-slate-900">{pagination.page}</strong>/{totalPages})
+            Hiển thị <strong className="font-semibold text-[#111827]">{rows.length}</strong> /{' '}
+            <strong className="font-semibold text-[#111827]">{pagination.total}</strong> bản ghi (Trang{' '}
+            <strong className="font-semibold text-[#111827]">{pagination.page}</strong>/{totalPages})
           </p>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={pagination.page <= 1}
               onClick={() => pagination.onPageChange(pagination.page - 1)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-medium text-[#374151] transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Trước</span>
@@ -150,7 +150,7 @@ export function DataTable<T>({
               type="button"
               disabled={pagination.page >= totalPages}
               onClick={() => pagination.onPageChange(pagination.page + 1)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-medium text-[#374151] transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span>Sau</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

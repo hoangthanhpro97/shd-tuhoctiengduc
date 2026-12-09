@@ -206,24 +206,24 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(resolveAdminModuleByPath('/exams/new')?.childLabel).toBe('Soạn đề thi mới');
 
     expect(getBreadcrumbs('/')).toEqual([
-      { label: '01. Tổng quan' },
+      { label: 'Tổng quan' },
       { label: 'Dashboard điều hành' },
     ]);
     expect(getBreadcrumbs('/exams/123e4567-e89b-12d3-a456-426614174000/edit')).toEqual([
-      { label: '02. Quản trị Học thuật' },
+      { label: 'Quản trị Học thuật' },
       { label: 'Ngân hàng đề thi', href: '/exams' },
       { label: 'Chỉnh sửa đề thi' },
     ]);
     expect(getBreadcrumbs('/leads')).toEqual([
-      { label: '03. Học viên & Tăng trưởng' },
+      { label: 'Học viên & Tăng trưởng' },
       { label: 'Lead Lifecycle' },
     ]);
     expect(getBreadcrumbs('/gift-codes')).toEqual([
-      { label: '03. Học viên & Tăng trưởng' },
+      { label: 'Học viên & Tăng trưởng' },
       { label: 'Gift Codes' },
     ]);
     expect(getBreadcrumbs('/settings')).toEqual([
-      { label: '04. Marketing & Website' },
+      { label: 'Marketing & Website' },
       { label: 'CMS Website' },
     ]);
   });
@@ -291,7 +291,12 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(adminHtml).toContain('href="/staff"');
     expect(adminHtml).toContain('Kiểm duyệt đề');
     expect(adminHtml).toContain('Nhân sự &amp; Quyền');
-    expect(adminHtml).toContain('w-[304px]');
+    expect(adminHtml).toContain('w-[268px]');
+    expect(adminHtml).toContain('bg-[#FAFAFA]');
+    expect(adminHtml).toContain('w-[2px]');
+    expect(adminHtml).not.toContain('SHD Learning Ops Center');
+    expect(adminHtml).not.toContain('>M01<');
+    expect(adminHtml).not.toContain('>M13<');
     expect(adminHtml).not.toContain('super_admin');
     expect(adminHtml).not.toContain('feature flag');
     expect(adminHtml).not.toContain('href="/crm"');
@@ -424,10 +429,13 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     );
 
     expect(uiHtml).toContain('Đã xuất bản');
+    expect(uiHtml).toContain('h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500');
     expect(uiHtml).toContain('Xóa lọc (2)');
     expect(uiHtml).toContain('req-123');
     expect(uiHtml).toContain('Xác nhận khóa');
     expect(uiHtml).toContain('UPDATE_SITE_SETTING');
     expect(uiHtml).toContain('Cập nhật banner đầu trang');
+    expect(tableHtml).toContain('border-[#E5E7EB]');
+    expect(tableHtml).toContain('bg-[#FAFAFA]');
   });
 });
