@@ -311,29 +311,37 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(advisorJson.alerts.some((a) => a.id === 'drafts-pending-review')).toBe(false);
   });
 
-  it('renders role-based Dashboard blocks cleanly for admin, teacher, and advisor while respecting QH-04 UX rules', async () => {
+  it('renders Phase 1 Executive Overview and role-based tabs cleanly for admin, teacher, and advisor while respecting QH-04 UX rules', async () => {
     const adminData = await getDashboardKpiData({ actorRole: 'admin' });
     const adminHtml = renderToStaticMarkup(
       <DashboardClient data={adminData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
     );
-    expect(adminHtml).toContain('Chỉ số Học thuật');
-    expect(adminHtml).toContain('Phễu chuyển đổi &amp; Chỉ số Lead');
-    expect(adminHtml).toContain('Vận hành &amp; Trạng thái Hệ thống');
-    expect(adminHtml).toContain('Cảnh báo &amp; Việc cần xử lý');
+    expect(adminHtml).toContain('Tổng quan hoạt động');
+    expect(adminHtml).toContain('Learning Intelligence · SHD Tự Học Tiếng Đức');
+    // Tier 1 — 6 Executive KPI Cards
+    expect(adminHtml).toContain('Người bắt đầu thi');
+    expect(adminHtml).toContain('Lượt thi');
+    expect(adminHtml).toContain('Đã nộp bài');
+    expect(adminHtml).toContain('Đã chấm điểm');
+    expect(adminHtml).toContain('Lead đủ điều kiện');
+    expect(adminHtml).toContain('Đề đã xuất bản');
+    // Tier 2, 3, 4
+    expect(adminHtml).toContain('Xu hướng học tập');
+    expect(adminHtml).toContain('Lượt thi theo chứng chỉ');
+    expect(adminHtml).toContain('Phễu chuyển đổi người học');
+    expect(adminHtml).toContain('Công việc cần xử lý');
+    expect(adminHtml).toContain('Mức độ sẵn sàng dữ liệu');
+    expect(adminHtml).toContain('Trạng thái hệ thống');
     expect(adminHtml).not.toContain('M01.01');
     expect(adminHtml).not.toContain('M01.02');
     expect(adminHtml).not.toContain('M01.03');
     expect(adminHtml).toContain('divide-x');
     expect(adminHtml).toContain('tabular-nums');
     expect(adminHtml).toContain('N/A');
-    expect(adminHtml).toContain('osd-b1-lesen-q03');
-    expect(adminHtml).toContain('href="/exams"');
     expect(adminHtml).toContain('href="/leads"');
-    expect(adminHtml).toContain('href="/settings"');
-    expect(adminHtml).toContain('href="/staff"');
     expect(adminHtml).toContain('items-start');
-    expect(adminHtml).toContain('whitespace-nowrap');
-    expect(adminHtml).toContain('Mẫu nhỏ (&lt;5)');
+    // Top wrong questions table moved out of Overview into Academic tab
+    expect(adminHtml).not.toContain('osd-b1-lesen-q03');
     // Q16: Unified Demo status bar lives in AdminShell; DashboardClient has zero duplicate SEC-07 box or DB jargon
     expect(adminHtml).not.toContain('SEC-07 · Tách sạch Demo');
     expect(adminHtml).not.toContain('Real-Only Neon PostgreSQL');
@@ -342,38 +350,44 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(adminHtml).not.toContain('admin_demo_leads');
     expect(adminHtml).not.toContain('super_admin');
 
-    // Teacher: Công việc học thuật hôm nay + Học thuật at top, Lead/CRM completely hidden (no RBAC empty card)
+    // Academic tab preserves Top câu hỏi hay sai nhất & Top 5 expand toggle
+    const adminAcademicHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={adminData}
+        user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
+        initialTab="academic"
+      />,
+    );
+    expect(adminAcademicHtml).toContain('osd-b1-lesen-q03');
+    expect(adminAcademicHtml).toContain('whitespace-nowrap');
+    expect(adminAcademicHtml).toContain('Mẫu nhỏ (&lt;5)');
+
+    // Teacher: hides Growth tab, Lead KPI card, Lead funnel & Lead Action Center completely (zero PII)
     const teacherData = await getDashboardKpiData({ actorRole: 'teacher' });
     const teacherHtml = renderToStaticMarkup(
       <DashboardClient data={teacherData} user={ADMIN_ROLE_DEFINITIONS.teacher.defaultUser} />,
     );
-    expect(teacherHtml).toContain('Công việc học thuật hôm nay');
+    expect(teacherHtml).toContain('Đề chờ kiểm duyệt');
+    expect(teacherHtml).toContain('Tình trạng kho học liệu');
     expect(teacherHtml).toContain('href="/exams/reviews"');
-    expect(teacherHtml).toContain('href="/lessons"');
     expect(teacherHtml).toContain('href="/media"');
-    expect(teacherHtml.indexOf('Công việc học thuật hôm nay')).toBeLessThan(
-      teacherHtml.indexOf('Chỉ số Học thuật'),
-    );
-    expect(teacherHtml).not.toContain('Số liệu chuyển đổi Lead/CRM được ẩn theo phân quyền RBAC');
-    expect(teacherHtml).not.toContain('Phễu chuyển đổi');
+    expect(teacherHtml).not.toContain('Tăng trưởng');
+    expect(teacherHtml).not.toContain('Lead đủ điều kiện');
+    expect(teacherHtml).not.toContain('Phễu chuyển đổi người học');
     expect(teacherHtml).not.toContain('href="/leads"');
 
-    // Advisor: Hàng đợi Lead & Phễu chuyển đổi prioritized ABOVE Chỉ số Học thuật
+    // Advisor: sees Lead funnel, Growth tab & Lead CTA
     const advisorData = await getDashboardKpiData({ actorRole: 'advisor' });
     const advisorHtml = renderToStaticMarkup(
       <DashboardClient data={advisorData} user={ADMIN_ROLE_DEFINITIONS.consultant.defaultUser} />,
     );
-    expect(advisorHtml).toContain('Hàng đợi Lead &amp; Việc cần xử lý');
+    expect(advisorHtml).toContain('Lead đủ điều kiện');
+    expect(advisorHtml).toContain('Phễu chuyển đổi người học');
+    expect(advisorHtml).toContain('Tăng trưởng');
     expect(advisorHtml).toContain('href="/leads"');
-    expect(advisorHtml).toContain('href="/students"');
-    expect(advisorHtml.indexOf('Hàng đợi Lead &amp; Việc cần xử lý')).toBeLessThan(
-      advisorHtml.indexOf('Chỉ số Học thuật'),
-    );
-    expect(advisorHtml.indexOf('Phễu chuyển đổi &amp; Chỉ số Lead')).toBeLessThan(
-      advisorHtml.indexOf('Chỉ số Học thuật'),
-    );
+    expect(advisorHtml).not.toContain('href="/exams/reviews"');
 
-    // Top 5 wrong questions default limit + Xem thêm expand toggle when >5 items
+    // Top 5 wrong questions default limit + Xem thêm expand toggle when >5 items on Academic tab
     const sevenWrongQuestions = Array.from({ length: 7 }, (_, i) => ({
       sourceQuestionId: `osd-q-${String(i + 1).padStart(2, '0')}`,
       promptText: `Câu hỏi mẫu ${i + 1}`,
@@ -396,7 +410,11 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
       },
     };
     const top5Html = renderToStaticMarkup(
-      <DashboardClient data={expandedData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
+      <DashboardClient
+        data={expandedData}
+        user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
+        initialTab="academic"
+      />,
     );
     expect(top5Html).toContain('osd-q-05');
     expect(top5Html).not.toContain('osd-q-06');

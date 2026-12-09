@@ -1,6 +1,7 @@
 import { AdminShell } from '../components/AdminShell';
 import { DashboardClient } from '../components/DashboardClient';
 import { ForbiddenScreen } from '../components/ForbiddenScreen';
+import { resolveVisibleDashboardTab } from '../lib/dashboard-analytics';
 import { requireAdminPageAccess } from '../lib/server/auth';
 import { getDashboardKpiData } from '../lib/server/kpi-service';
 import { getAdminShellConfig } from '../lib/server/shell-context';
@@ -11,7 +12,7 @@ export const revalidate = 0;
 export default async function AdminDashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ range?: string; standard?: string }>;
+  searchParams?: Promise<{ range?: string; standard?: string; tab?: string }>;
 }) {
   const { user, forbidden } = await requireAdminPageAccess('dashboard');
   const shellConfig = getAdminShellConfig();
@@ -25,15 +26,18 @@ export default async function AdminDashboardPage({
   }
 
   const resolvedParams = searchParams ? await searchParams : {};
-  const data = await getDashboardKpiData({
-    range: resolvedParams.range ?? null,
-    standard: resolvedParams.standard ?? null,
-    actorRole: user.role,
-  });
+  const [data] = await Promise.all([
+    getDashboardKpiData({
+      range: resolvedParams.range ?? null,
+      standard: resolvedParams.standard ?? null,
+      actorRole: user.role,
+    }),
+  ]);
+  const initialTab = resolveVisibleDashboardTab(resolvedParams.tab ?? null, user.role);
 
   return (
     <AdminShell user={user} {...shellConfig}>
-      <DashboardClient data={data} user={user} />
+      <DashboardClient data={data} user={user} initialTab={initialTab} />
     </AdminShell>
   );
 }

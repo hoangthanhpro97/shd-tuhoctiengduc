@@ -1,4 +1,15 @@
 import 'server-only';
+import {
+  buildDailyTrendSeries,
+  computePeriodComparison,
+  DATA_READINESS_BREAKDOWN,
+  formatVnDateKey,
+  type DashboardDateRange,
+  type DashboardExamStandard,
+  type LearningTrendPoint,
+  type PeriodComparisonDelta,
+  type RawDailySeriesRow,
+} from '../dashboard-analytics';
 import { hasAnyPermission, hasPermission, type AdminPermission } from '../permissions';
 import type { AnyAdminRole } from '../roles';
 import { getAdminPool } from './db';
@@ -14,8 +25,13 @@ import {
   type AdminQueryExecutor,
 } from './lead-reconciliation';
 
-export type DashboardDateRange = '7d' | '30d' | 'all';
-export type DashboardExamStandard = string;
+export type {
+  DashboardDateRange,
+  DashboardExamStandard,
+  DashboardTabKey,
+  LearningTrendPoint,
+  PeriodComparisonDelta,
+} from '../dashboard-analytics';
 
 export interface DashboardFilters {
   range: DashboardDateRange;
@@ -95,7 +111,6 @@ export interface UnconnectedMetric {
 }
 
 export interface ConversionKpiBlock {
-  // Unique cohort base & 6 separated Q01/Q02 compliance & CRM metrics
   cohortUniqueStartedLearners: number;
   cohortUniqueSubmittedLearners: number;
   totalLeads: number;
@@ -108,7 +123,6 @@ export interface ConversionKpiBlock {
   crmConfigured: boolean;
   crmStatusLabel: string;
   crmSyncRatePct: number | null;
-  // Backward-compatible summary aliases cleanly scoped
   verifiedLeads: number;
   validConsentLeads: number;
   hotProgramLeads: number;
@@ -126,9 +140,19 @@ export interface ConversionKpiBlock {
 export interface OperationsKpiBlock {
   database: {
     status: 'connected' | 'error';
+    latencyMs: number | null;
   };
   r2Storage: {
     status: 'configured' | 'not_configured';
+  };
+  studentWeb: {
+    status: 'configured' | 'unknown';
+    url: string | null;
+    note: string;
+  };
+  oneCenterCrm: {
+    status: 'configured' | 'not_configured';
+    note: string;
   };
   draftPipeline: {
     draft: number;
@@ -153,6 +177,65 @@ export interface OperationsKpiBlock {
   };
 }
 
+export interface MissingResultAttemptItem {
+  attemptId: string;
+  examCode: string;
+  examSlug: string;
+  examTitle: string;
+  standardCode: string;
+  levelCode: string;
+  mode: string;
+  sectionFilter: string;
+  submissionType: string | null;
+  startedAt: string;
+  submittedAt: string | null;
+  elapsedMs: number | null;
+  savedAnswersCount: number;
+}
+
+export interface ExecutiveActionItem {
+  id: string;
+  tone: 'danger' | 'warning' | 'info' | 'success';
+  title: string;
+  detail: string;
+  count: number;
+  actionType: 'drawer_missing_results' | 'link';
+  actionHref?: '/exams/reviews' | '/media' | '/leads' | '/students';
+  actionLabel: string;
+}
+
+export interface ExecutiveContentHealth {
+  publishedExams: number;
+  targetExamsProposal: number;
+  publishedLessons: number;
+  verifiedAudioAssets: number;
+  targetAudioProposal: number;
+  audioMissingSizeCount: number;
+  lessonsMissingAudioFkCount: number;
+  pendingDrafts: number;
+  stalePendingOver48h: number;
+}
+
+export interface ExecutiveKpiBlock {
+  uniqueStarters: number;
+  uniqueStartersComparison: PeriodComparisonDelta;
+  attemptsComparison: PeriodComparisonDelta;
+  submittedComparison: PeriodComparisonDelta;
+  completionRateComparison: PeriodComparisonDelta;
+  gradedComparison: PeriodComparisonDelta;
+  eligibleLeadsComparison: PeriodComparisonDelta | null;
+  publishedExamsCount: number;
+  submittedMissingResultCountInRange: number;
+  openSubmittedMissingResultCount: number;
+  missingResultAttempts: MissingResultAttemptItem[];
+  learningTrend: LearningTrendPoint[];
+  hasPreviousTrendData: boolean;
+  trendGranularityNote: string;
+  contentHealth: ExecutiveContentHealth;
+  actionItems: ExecutiveActionItem[];
+  dataReadiness: typeof DATA_READINESS_BREAKDOWN;
+}
+
 export interface DashboardAlertItem {
   id: string;
   severity: 'danger' | 'warning' | 'info';
@@ -175,6 +258,7 @@ export interface DashboardKpiData {
   academic: AcademicKpiBlock;
   conversion: ConversionKpiBlock | null;
   operations: OperationsKpiBlock;
+  executive: ExecutiveKpiBlock;
   alerts: DashboardAlertItem[];
   demoContext: DemoIsolationContext | null;
   generatedAt: string;
@@ -194,7 +278,12 @@ export function normalizeDashboardFilters(raw?: {
   standard?: string | null;
 }): DashboardFilters {
   const range: DashboardDateRange =
-    raw?.range === '7d' || raw?.range === '30d' || raw?.range === 'all' ? raw.range : 'all';
+    raw?.range === '7d' ||
+    raw?.range === '30d' ||
+    raw?.range === '90d' ||
+    raw?.range === 'all'
+      ? raw.range
+      : 'all';
   const rawStandard = raw?.standard?.trim().toLowerCase() ?? 'all';
   let standard = 'all';
   if (rawStandard && rawStandard !== 'all' && /^[a-z0-9_-]{1,32}$/.test(rawStandard)) {
@@ -203,10 +292,34 @@ export function normalizeDashboardFilters(raw?: {
   return { range, standard };
 }
 
-function resolveRangeCutoff(range: DashboardDateRange): Date | null {
-  if (range === '7d') return new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  if (range === '30d') return new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  return null;
+function addDaysToKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1) + deltaDays * 24 * 60 * 60 * 1000);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Resolves cutoff & equal-width previous period bounds using `Asia/Ho_Chi_Minh` (`+07:00`) day boundaries
+ * so KPI card counts and daily trend series align 100%.
+ */
+function resolveRangeBounds(
+  range: DashboardDateRange,
+  now = new Date(),
+): { cutoff: Date | null; prevCutoff: Date | null } {
+  if (range === 'all') {
+    return { cutoff: null, prevCutoff: null };
+  }
+  const windowDays = range === '7d' ? 7 : range === '30d' ? 30 : 90;
+  const todayKey = formatVnDateKey(now);
+  const startKey = addDaysToKey(todayKey, -(windowDays - 1));
+  const prevStartKey = addDaysToKey(startKey, -windowDays);
+  return {
+    cutoff: new Date(`${startKey}T00:00:00+07:00`),
+    prevCutoff: new Date(`${prevStartKey}T00:00:00+07:00`),
+  };
 }
 
 function isR2Configured(): boolean {
@@ -244,7 +357,8 @@ export async function getDashboardKpiData(options?: {
     standard: options?.standard,
   });
   const actorRole: AnyAdminRole = options?.actorRole ?? 'admin';
-  const cutoff = resolveRangeCutoff(filters.range);
+  const now = new Date();
+  const { cutoff, prevCutoff } = resolveRangeBounds(filters.range, now);
   const crmConfigured = isRealOneCenterCrmConfigured();
 
   const canViewLeads = hasPermission(actorRole, 'leads:read');
@@ -254,14 +368,24 @@ export async function getDashboardKpiData(options?: {
     'exams:publish',
     'system:read',
   ]);
+  const canViewMediaOps = hasAnyPermission(actorRole, ['media:read', 'exams:read', 'system:read']);
   const canViewCrmOps = hasAnyPermission(actorRole, ['leads:read', 'leads:sync_crm', 'system:read']);
+  const canReconcileMissingResults = hasAnyPermission(actorRole, [
+    'exams:read',
+    'exams:approve',
+    'students:read',
+    'system:read',
+  ]);
 
-  const standardFilterSql = buildStandardFilterSql(2, 'es', 'e');
+  const standardFilterSql2 = buildStandardFilterSql(2, 'es', 'e');
+  const standardFilterSql3 = buildStandardFilterSql(3, 'es', 'e');
   const activeEducationConsentSql = buildActiveEducationConsentSql('lr');
   const activeCareerConsentSql = buildActiveCareerConsentSql('ld', 'lr');
   const verifiedAdultOrGuardianSql = buildGuardianVerifiedOrAdultSql('lr', 'g');
   const isCrmEligibleSql = buildCrmEligibleSql('ld', 'lr', 'g');
   const confirmedRealCrmSql = buildConfirmedRealCrmDeliverySql('ld', 'lr', 'cl');
+
+  const queryStartMs = Date.now();
 
   const [
     attemptStatsRes,
@@ -272,6 +396,13 @@ export async function getDashboardKpiData(options?: {
     leadComplianceRes,
     draftStatsRes,
     outboxStatsRes,
+    executiveAttemptMetricsRes,
+    dailyTrendRes,
+    missingResultDetailsRes,
+    contentInventoryRes,
+    prevAttemptSummaryRes,
+    prevDailyTrendRes,
+    prevEligibleLeadsRes,
   ] = await Promise.all([
     // 1. Attempt Metrics (total + split Full Test vs Skill-only)
     pool.query<{
@@ -309,7 +440,7 @@ export async function getDashboardKpiData(options?: {
        JOIN exam_standards es ON es.id = e.standard_id
        LEFT JOIN results r ON r.attempt_id = ea.id
        WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
-         AND ${standardFilterSql}`,
+         AND ${standardFilterSql2}`,
       [cutoff, filters.standard],
     ),
     // 2. Dynamic Exam Standard x Level distribution from DB catalog
@@ -337,7 +468,7 @@ export async function getDashboardKpiData(options?: {
        JOIN levels lv ON lv.id = e.level_id
        JOIN exam_versions ev ON ev.exam_id = e.id
        LEFT JOIN exam_attempts ea ON ea.version_id = ev.id
-       WHERE ${standardFilterSql}
+       WHERE ${standardFilterSql2}
        GROUP BY es.code, es.name, lv.code, lv.rank_order
        HAVING COUNT(DISTINCT e.id) FILTER (WHERE ev.status = 'published') > 0
            OR COUNT(DISTINCT ea.id) FILTER (WHERE ea.id IS NOT NULL AND ($1::timestamptz IS NULL OR ea.started_at >= $1)) > 0
@@ -378,7 +509,7 @@ export async function getDashboardKpiData(options?: {
        JOIN exams e ON e.id = ev.exam_id
        JOIN exam_standards es ON es.id = e.standard_id
        WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, r.graded_at) >= $1)
-         AND ${standardFilterSql}
+         AND ${standardFilterSql2}
        GROUP BY q.id, q.source_question_id, q.prompt_text, sk.code, s.title, e.slug, e.title
        HAVING COUNT(*) FILTER (WHERE NOT ris.is_correct) > 0
        ORDER BY wrong_count DESC, attempt_count DESC, q.question_order ASC
@@ -406,7 +537,7 @@ export async function getDashboardKpiData(options?: {
              JOIN exams e ON e.id = ev.exam_id
              JOIN exam_standards es ON es.id = e.standard_id
              WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
-               AND ${standardFilterSql}
+               AND ${standardFilterSql2}
            ),
            visitor_to_learner AS (
              SELECT DISTINCT ON (ea_all.visitor_id)
@@ -488,11 +619,12 @@ export async function getDashboardKpiData(options?: {
            WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, ld.created_at) >= $1)
              AND (
                $2::text = 'all'
-               OR (es.id IS NOT NULL AND ${standardFilterSql})
+               OR (es.id IS NOT NULL AND ${standardFilterSql2})
              )`,
           [cutoff, filters.standard, crmConfigured],
         )
       : Promise.resolve({ rows: [] }),
+    // 7. Draft pipeline (teacher / admin / auditor)
     canViewAcademicOps
       ? pool.query<{
           draft_cnt: number;
@@ -512,6 +644,7 @@ export async function getDashboardKpiData(options?: {
            FROM admin_exam_drafts`,
         )
       : Promise.resolve({ rows: [] }),
+    // 8. CRM outbox
     canViewCrmOps
       ? pool.query<{
           pending_cnt: number;
@@ -529,7 +662,207 @@ export async function getDashboardKpiData(options?: {
            FROM crm_outbox`,
         )
       : Promise.resolve({ rows: [] }),
+    // 9. Executive Cohort Unique Starters & Missing Results (100% consistent with visitor_to_learner & shd_staff_api)
+    pool.query<{
+      cohort_unique_starters_window: number;
+      submitted_missing_results_in_range: number;
+      published_exams_filtered: number;
+    }>(
+      `WITH visitor_to_learner AS (
+         SELECT DISTINCT ON (ea_all.visitor_id)
+           ea_all.visitor_id,
+           ea_all.learner_id
+         FROM exam_attempts ea_all
+         WHERE ea_all.learner_id IS NOT NULL
+         ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+       )
+       SELECT
+         COUNT(DISTINCT COALESCE(ea.learner_id::text, vtl.learner_id::text, 'visitor:' || ea.visitor_id::text)) FILTER (WHERE ea.id IS NOT NULL)::int AS cohort_unique_starters_window,
+         COUNT(DISTINCT ea.id) FILTER (WHERE ea.id IS NOT NULL AND ea.status = 'submitted' AND r.id IS NULL)::int AS submitted_missing_results_in_range,
+         COUNT(DISTINCT e.id) FILTER (WHERE ev.status = 'published')::int AS published_exams_filtered
+       FROM exams e
+       JOIN exam_versions ev ON ev.exam_id = e.id
+       JOIN exam_standards es ON es.id = e.standard_id
+       LEFT JOIN exam_attempts ea
+         ON ea.version_id = ev.id
+         AND ($1::timestamptz IS NULL OR ea.started_at >= $1)
+       LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = ea.visitor_id
+       LEFT JOIN results r ON r.attempt_id = ea.id
+       WHERE ${standardFilterSql2}`,
+      [cutoff, filters.standard],
+    ),
+    // 10. Current Daily Series in Asia/Ho_Chi_Minh
+    pool.query<RawDailySeriesRow>(
+      `WITH visitor_to_learner AS (
+         SELECT DISTINCT ON (ea_all.visitor_id)
+           ea_all.visitor_id,
+           ea_all.learner_id
+         FROM exam_attempts ea_all
+         WHERE ea_all.learner_id IS NOT NULL
+         ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+       )
+       SELECT
+         to_char((ea.started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+         COUNT(DISTINCT ea.id)::int AS attempts,
+         COUNT(DISTINCT COALESCE(ea.learner_id::text, vtl.learner_id::text, 'visitor:' || ea.visitor_id::text))::int AS unique_starters
+       FROM exam_attempts ea
+       JOIN exam_versions ev ON ev.id = ea.version_id
+       JOIN exams e ON e.id = ev.exam_id
+       JOIN exam_standards es ON es.id = e.standard_id
+       LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = ea.visitor_id
+       WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
+         AND ${standardFilterSql2}
+       GROUP BY 1
+       ORDER BY 1 ASC`,
+      [cutoff, filters.standard],
+    ),
+    // 11. Read-only open backlog of submitted attempts lacking results (zero PII)
+    canReconcileMissingResults
+      ? pool.query<{
+          missing_attempt_id: string;
+          exam_code: string;
+          exam_slug: string;
+          exam_title: string;
+          standard_code: string;
+          level_code: string;
+          mode: string;
+          section_filter: string;
+          submission_type: string | null;
+          started_at: Date | string;
+          submitted_at: Date | string | null;
+          saved_answers_count: number;
+          total_missing_count: number;
+        }>(
+          `SELECT
+             ea.id AS missing_attempt_id,
+             e.code AS exam_code,
+             e.slug AS exam_slug,
+             e.title AS exam_title,
+             es.code AS standard_code,
+             lv.code AS level_code,
+             ea.mode,
+             COALESCE(ea.section_filter, 'all') AS section_filter,
+             ea.submission_type,
+             ea.started_at,
+             ea.submitted_at,
+             COUNT(aa.id)::int AS saved_answers_count,
+             COUNT(*) OVER()::int AS total_missing_count
+           FROM exam_attempts ea
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           JOIN levels lv ON lv.id = e.level_id
+           LEFT JOIN results r ON r.attempt_id = ea.id
+           LEFT JOIN attempt_answers aa ON aa.attempt_id = ea.id
+           WHERE ea.status = 'submitted'
+             AND r.id IS NULL
+             AND ${buildStandardFilterSql(1, 'es', 'e')}
+           GROUP BY ea.id, e.code, e.slug, e.title, es.code, lv.code
+           ORDER BY COALESCE(ea.submitted_at, ea.started_at) DESC
+           LIMIT 25`,
+          [filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 12. Content & Media inventory for Action Center & Teacher overview (passes under shd_staff_api)
+    canViewMediaOps || canViewAcademicOps
+      ? pool.query<{
+          published_lessons_cnt: number;
+          verified_audio_assets_cnt: number;
+          asset_missing_metadata_count: number;
+          lessons_missing_audio_fk_cnt: number;
+        }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM learning_lessons WHERE status = 'published') AS published_lessons_cnt,
+             (SELECT COUNT(*)::int FROM assets WHERE asset_type LIKE 'audio%' AND upload_status = 'verified') AS verified_audio_assets_cnt,
+             (SELECT COUNT(*)::int FROM assets WHERE asset_type LIKE 'audio%' AND (COALESCE(file_size_bytes, 0) <= 0 OR upload_status <> 'verified')) AS asset_missing_metadata_count,
+             (SELECT COUNT(*)::int FROM learning_lessons WHERE lesson_type IN ('diktat', 'hoeren', 'sprechen') AND audio_asset_id IS NULL) AS lessons_missing_audio_fk_cnt`,
+        )
+      : Promise.resolve({ rows: [] }),
+    // 13. Previous period attempts & starters summary (when cutoff !== null)
+    cutoff && prevCutoff
+      ? pool.query<{
+          prev_total_attempts: number;
+          prev_completed_attempts: number;
+          prev_graded_count: number;
+          prev_unique_starters: number;
+        }>(
+          `WITH visitor_to_learner AS (
+             SELECT DISTINCT ON (ea_all.visitor_id)
+               ea_all.visitor_id,
+               ea_all.learner_id
+             FROM exam_attempts ea_all
+             WHERE ea_all.learner_id IS NOT NULL
+             ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+           )
+           SELECT
+             COUNT(DISTINCT ea.id)::int AS prev_total_attempts,
+             COUNT(DISTINCT ea.id) FILTER (WHERE ea.status IN ('submitted', 'graded'))::int AS prev_completed_attempts,
+             COUNT(DISTINCT r.id)::int AS prev_graded_count,
+             COUNT(DISTINCT COALESCE(ea.learner_id::text, vtl.learner_id::text, 'visitor:' || ea.visitor_id::text))::int AS prev_unique_starters
+           FROM exam_attempts ea
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = ea.visitor_id
+           LEFT JOIN results r ON r.attempt_id = ea.id
+           WHERE ea.started_at >= $1
+             AND ea.started_at < $2
+             AND ${standardFilterSql3}`,
+          [prevCutoff, cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 14. Previous period daily trend
+    cutoff && prevCutoff
+      ? pool.query<RawDailySeriesRow>(
+          `WITH visitor_to_learner AS (
+             SELECT DISTINCT ON (ea_all.visitor_id)
+               ea_all.visitor_id,
+               ea_all.learner_id
+             FROM exam_attempts ea_all
+             WHERE ea_all.learner_id IS NOT NULL
+             ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+           )
+           SELECT
+             to_char((ea.started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+             COUNT(DISTINCT ea.id)::int AS attempts,
+             COUNT(DISTINCT COALESCE(ea.learner_id::text, vtl.learner_id::text, 'visitor:' || ea.visitor_id::text))::int AS unique_starters
+           FROM exam_attempts ea
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = ea.visitor_id
+           WHERE ea.started_at >= $1
+             AND ea.started_at < $2
+             AND ${standardFilterSql3}
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+          [prevCutoff, cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 15. Previous period eligible CRM leads (only when leads:read + bounded range)
+    canViewLeads && cutoff && prevCutoff
+      ? pool.query<{ prev_eligible_leads: number }>(
+          `SELECT
+             COUNT(DISTINCT ld.id) FILTER (WHERE ${isCrmEligibleSql})::int AS prev_eligible_leads
+           FROM leads ld
+           JOIN v_masked_learners lr ON lr.id = ld.learner_id
+           LEFT JOIN v_masked_guardians g ON g.learner_id = lr.id
+           LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
+           LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+           LEFT JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE COALESCE(ea.started_at, ld.created_at) >= $1
+             AND COALESCE(ea.started_at, ld.created_at) < $2
+             AND (
+               $3::text = 'all'
+               OR (es.id IS NOT NULL AND ${standardFilterSql3})
+             )`,
+          [prevCutoff, cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
   ]);
+
+  const dbLatencyMs = Math.max(1, Date.now() - queryStartMs);
 
   // SEC-07: Never query admin_demo_leads in Production and never mix demo counts into real KPIs.
   let demoContext: DemoIsolationContext | null = null;
@@ -587,7 +920,6 @@ export async function getDashboardKpiData(options?: {
     ),
   };
 
-  // Headline average & pass rate strictly represent Full Tests (never diluted by single-skill practice attempts).
   const averageScorePct = fullTest.averageScorePct;
   const passRatePct = fullTest.passRatePct;
 
@@ -789,8 +1121,216 @@ export async function getDashboardKpiData(options?: {
   const piiKeyConfigured = Boolean(
     process.env.PII_ENCRYPTION_KEY && process.env.PII_ENCRYPTION_KEY.trim().length >= 32,
   );
+  const studentWebConfiguredUrl = env.NEXT_PUBLIC_STUDENT_WEB_URL?.trim() || null;
 
-  // M01.04 Actionable Alerts — strictly filtered by RBAC permissions
+  // Build Executive Phase 1 metrics cleanly
+  const execRow = executiveAttemptMetricsRes.rows[0];
+  const uniqueStarters =
+    execRow?.cohort_unique_starters_window ?? conversion?.cohortUniqueStartedLearners ?? 0;
+  const submittedMissingResultCountInRange =
+    execRow?.submitted_missing_results_in_range ??
+    Math.max(0, completedAttempts - gradedCount);
+  const publishedExamsCount =
+    execRow?.published_exams_filtered ??
+    distribution.reduce((sum, item) => sum + item.publishedExams, 0);
+
+  const missingResultAttempts: MissingResultAttemptItem[] = missingResultDetailsRes.rows.map(
+    (row) => {
+      const startedMs = new Date(row.started_at).getTime();
+      const submittedMs = row.submitted_at ? new Date(row.submitted_at).getTime() : Number.NaN;
+      const elapsedMs =
+        !Number.isNaN(startedMs) && !Number.isNaN(submittedMs) && submittedMs >= startedMs
+          ? submittedMs - startedMs
+          : null;
+      return {
+        attemptId: row.missing_attempt_id,
+        examCode: row.exam_code,
+        examSlug: row.exam_slug,
+        examTitle: row.exam_title,
+        standardCode: row.standard_code,
+        levelCode: row.level_code,
+        mode: row.mode,
+        sectionFilter: row.section_filter,
+        submissionType: row.submission_type,
+        startedAt: new Date(row.started_at).toISOString(),
+        submittedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
+        elapsedMs,
+        savedAnswersCount: row.saved_answers_count,
+      };
+    },
+  );
+  const openMissingTotalFromSql =
+    missingResultDetailsRes.rows[0]?.total_missing_count ?? missingResultAttempts.length;
+  const openSubmittedMissingResultCount = Math.max(
+    submittedMissingResultCountInRange,
+    openMissingTotalFromSql,
+  );
+
+  const prevSummary = prevAttemptSummaryRes.rows[0];
+  const hasPreviousBounds = filters.range !== 'all' && cutoff !== null && prevCutoff !== null;
+  const prevAttempts = hasPreviousBounds ? (prevSummary?.prev_total_attempts ?? 0) : null;
+  const prevSubmitted = hasPreviousBounds ? (prevSummary?.prev_completed_attempts ?? 0) : null;
+  const prevGraded = hasPreviousBounds ? (prevSummary?.prev_graded_count ?? 0) : null;
+  const prevUniqueStarters = hasPreviousBounds ? (prevSummary?.prev_unique_starters ?? 0) : null;
+  const prevCompletionRatePct =
+    prevAttempts !== null && prevSubmitted !== null
+      ? toPctOrNull(prevSubmitted, prevAttempts)
+      : null;
+  const prevEligibleLeads =
+    canViewLeads && hasPreviousBounds
+      ? (prevEligibleLeadsRes.rows[0]?.prev_eligible_leads ?? 0)
+      : null;
+
+  const learningTrend = buildDailyTrendSeries({
+    range: filters.range,
+    currentRows: dailyTrendRes.rows,
+    previousRows: prevDailyTrendRes.rows,
+    now,
+  });
+  const hasPreviousTrendData = learningTrend.some((p) => (p.previousAttempts ?? 0) > 0);
+
+  const contentRow = contentInventoryRes.rows[0];
+  const pendingDraftsCount = draftPipeline
+    ? draftPipeline.draft + draftPipeline.aiChecked + draftPipeline.approved
+    : 0;
+  const contentHealth: ExecutiveContentHealth = {
+    publishedExams: publishedExamsCount,
+    targetExamsProposal: 47,
+    publishedLessons: contentRow?.published_lessons_cnt ?? 0,
+    verifiedAudioAssets: contentRow?.verified_audio_assets_cnt ?? 0,
+    targetAudioProposal: 300,
+    audioMissingSizeCount: contentRow?.asset_missing_metadata_count ?? 0,
+    lessonsMissingAudioFkCount: contentRow?.lessons_missing_audio_fk_cnt ?? 0,
+    pendingDrafts: pendingDraftsCount,
+    stalePendingOver48h: draftPipeline?.stalePendingOver48h ?? 0,
+  };
+
+  // RBAC-filtered Phase 1 Action Center items (zero PII / Lead leaks to teacher)
+  const candidateActionItems: Array<
+    ExecutiveActionItem & { requiredPermissions: readonly AdminPermission[] }
+  > = [
+    {
+      id: 'submitted-missing-results',
+      tone: 'danger',
+      title: 'Bài thi thiếu kết quả',
+      detail:
+        openSubmittedMissingResultCount > 0
+          ? `${openSubmittedMissingResultCount} lượt đã nộp chưa có bản ghi điểm để đối soát.`
+          : 'Tất cả lượt nộp bài đều đã có bản ghi kết quả chấm.',
+      count: openSubmittedMissingResultCount,
+      actionType: 'drawer_missing_results',
+      actionLabel: 'Mở danh sách đối soát',
+      requiredPermissions: ['exams:read', 'exams:approve', 'students:read', 'system:read'],
+    },
+    {
+      id: 'drafts-pending-approval',
+      tone: 'warning',
+      title: 'Đề thi chờ xử lý',
+      detail:
+        pendingDraftsCount > 0
+          ? `${draftPipeline?.draft ?? 0} bản nháp · ${draftPipeline?.aiChecked ?? 0} chờ duyệt GV · ${draftPipeline?.approved ?? 0} chờ xuất bản${
+              contentHealth.stalePendingOver48h > 0
+                ? ` (${contentHealth.stalePendingOver48h} quá 48h)`
+                : ''
+            }.`
+          : 'Không có bản nháp đề thi tồn đọng.',
+      count: pendingDraftsCount,
+      actionType: 'link',
+      actionHref: '/exams/reviews',
+      actionLabel: 'Kiểm duyệt đề',
+      requiredPermissions: ['exams:read', 'exams:approve', 'exams:publish'],
+    },
+    {
+      id: 'audio-missing-metadata',
+      tone: 'info',
+      title: 'Audio cần bổ sung metadata',
+      detail:
+        contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
+          ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học chưa gắn liên kết asset.`
+          : 'Tất cả tài nguyên audio và bài học đã đầy đủ metadata.',
+      count: contentHealth.audioMissingSizeCount,
+      actionType: 'link',
+      actionHref: '/media',
+      actionLabel: 'Mở kho tài nguyên',
+      requiredPermissions: ['media:read', 'exams:read'],
+    },
+    {
+      id: 'leads-eligible-counseling',
+      tone: 'success',
+      title: 'Lead đủ điều kiện tư vấn',
+      detail: conversion
+        ? conversion.eligibleForCrmCount > 0
+          ? `${conversion.eligibleForCrmCount} Lead đủ ĐK SĐT + đồng ý tư vấn + phụ huynh <18.`
+          : `0/${conversion.totalLeads} Lead đủ toàn bộ ĐK (chờ đồng ý tư vấn hoặc xác nhận <18).`
+        : '',
+      count: conversion?.eligibleForCrmCount ?? 0,
+      actionType: 'link',
+      actionHref: '/leads',
+      actionLabel: 'Mở Lead CRM',
+      requiredPermissions: ['leads:read'],
+    },
+  ];
+
+  const actionItems: ExecutiveActionItem[] = candidateActionItems
+    .filter((item) => hasAnyPermission(actorRole, item.requiredPermissions))
+    .map(({ requiredPermissions: _ignored, ...publicItem }) => publicItem);
+
+  const executive: ExecutiveKpiBlock = {
+    uniqueStarters,
+    uniqueStartersComparison: computePeriodComparison({
+      current: uniqueStarters,
+      previous: prevUniqueStarters,
+      range: filters.range,
+      unit: 'count',
+    }),
+    attemptsComparison: computePeriodComparison({
+      current: totalAttempts,
+      previous: prevAttempts,
+      range: filters.range,
+      unit: 'count',
+    }),
+    submittedComparison: computePeriodComparison({
+      current: completedAttempts,
+      previous: prevSubmitted,
+      range: filters.range,
+      unit: 'count',
+    }),
+    completionRateComparison: computePeriodComparison({
+      current: completionRatePct,
+      previous: prevCompletionRatePct,
+      range: filters.range,
+      unit: 'pct',
+    }),
+    gradedComparison: computePeriodComparison({
+      current: gradedCount,
+      previous: prevGraded,
+      range: filters.range,
+      unit: 'count',
+    }),
+    eligibleLeadsComparison: conversion
+      ? computePeriodComparison({
+          current: conversion.eligibleForCrmCount,
+          previous: prevEligibleLeads,
+          range: filters.range,
+          unit: 'count',
+        })
+      : null,
+    publishedExamsCount,
+    submittedMissingResultCountInRange,
+    openSubmittedMissingResultCount,
+    missingResultAttempts,
+    learningTrend,
+    hasPreviousTrendData,
+    trendGranularityNote:
+      filters.range === 'all'
+        ? 'Theo ngày thực tế phát sinh (GMT+7 · Asia/Ho_Chi_Minh)'
+        : 'Theo ngày trong khung lọc (GMT+7 · Asia/Ho_Chi_Minh)',
+    contentHealth,
+    actionItems,
+    dataReadiness: DATA_READINESS_BREAKDOWN,
+  };
+
+  // M01.04 Legacy Actionable Alerts — preserved for API compatibility & RBAC verification
   const candidateAlerts: Array<
     DashboardAlertItem & { requiredPermissions: readonly AdminPermission[] }
   > = [];
@@ -887,7 +1427,7 @@ export async function getDashboardKpiData(options?: {
     .filter((alert) => hasAnyPermission(actorRole, alert.requiredPermissions))
     .map(({ requiredPermissions: _ignored, ...publicAlert }) => publicAlert);
 
-  const nowIso = new Date().toISOString();
+  const nowIso = now.toISOString();
 
   return {
     filters,
@@ -907,8 +1447,19 @@ export async function getDashboardKpiData(options?: {
     },
     conversion,
     operations: {
-      database: { status: 'connected' },
+      database: { status: 'connected', latencyMs: dbLatencyMs },
       r2Storage: { status: r2Configured ? 'configured' : 'not_configured' },
+      studentWeb: {
+        status: studentWebConfiguredUrl ? 'configured' : 'unknown',
+        url: studentWebConfiguredUrl,
+        note: studentWebConfiguredUrl
+          ? 'Đã cấu hình đường dẫn miền tự học (kiểm tra runtime ở Phase 2+)'
+          : 'Chưa khai báo địa chỉ Website học viên',
+      },
+      oneCenterCrm: {
+        status: crmConfigured ? 'configured' : 'not_configured',
+        note: crmConfigured ? 'Đã cấu hình kết nối One Center CRM' : CRM_NOT_CONFIGURED_REASON,
+      },
       draftPipeline,
       crmOutbox,
       runtime: {
@@ -918,6 +1469,7 @@ export async function getDashboardKpiData(options?: {
         asOf: nowIso,
       },
     },
+    executive,
     alerts,
     demoContext,
     generatedAt: nowIso,

@@ -1,96 +1,76 @@
 'use client';
 
-import {
-  ArrowRight,
-  BookOpen,
-  ChevronDown,
-  ChevronUp,
-  ClipboardCheck,
-  Gift,
-  GraduationCap,
-  Music,
-  RefreshCw,
-  SlidersHorizontal,
-  TrendingUp,
-  UserCheck,
-  UserCog,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
+import { ArrowRight, ClipboardCheck, RefreshCw, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
-import { hasPermission } from '../lib/permissions';
-import { getRoleDisplayMeta, normalizeAdminRole, type AdminUser } from '../lib/roles';
-import type {
-  DashboardDateRange,
-  DashboardExamStandard,
-  DashboardKpiData,
-  WrongQuestionItem,
-} from '../lib/server/kpi-service';
+import { useMemo, useState } from 'react';
 import {
-  DataTable,
-  EmptyState,
-  ErrorBanner,
-  FilterBar,
-  LoadingSkeleton,
-  StatusBadge,
-  type DataTableColumn,
-  type StatusTone,
-} from './ui';
+  getVisibleDashboardTabs,
+  type DashboardDateRange,
+  type DashboardExamStandard,
+  type DashboardTabKey,
+} from '../lib/dashboard-analytics';
+import { hasPermission } from '../lib/permissions';
+import { normalizeAdminRole, type AdminUser } from '../lib/roles';
+import type { DashboardKpiData, ExecutiveActionItem } from '../lib/server/kpi-service';
+import { DashboardSecondaryTabPanel } from './dashboard/DashboardPreviewTabs';
+import { ExecutiveKpiCard } from './dashboard/ExecutiveKpiCard';
+import { MissingResultsDrawer } from './dashboard/MissingResultsDrawer';
+import { ErrorBanner, LoadingSkeleton, StatusBadge } from './ui';
+import {
+  CohortFunnelChart,
+  DistributionBarChart,
+  DONUT_PALETTE,
+  DonutChart,
+  TrendComparisonChart,
+  type TrendPoint,
+} from './ui/charts';
 
-const SEVERITY_TONE: Record<'danger' | 'warning' | 'info', StatusTone> = {
-  danger: 'danger',
-  warning: 'warning',
-  info: 'info',
+const RANGE_OPTIONS: ReadonlyArray<{ value: DashboardDateRange; label: string }> = [
+  { value: '7d', label: '7 ngày' },
+  { value: '30d', label: '30 ngày' },
+  { value: '90d', label: '90 ngày' },
+  { value: 'all', label: 'Toàn thời gian' },
+];
+
+const ACTION_DOT_CLASSES: Record<ExecutiveActionItem['tone'], string> = {
+  danger: 'bg-[#DA2527]',
+  warning: 'bg-amber-500',
+  info: 'bg-sky-500',
+  success: 'bg-emerald-500',
 };
 
-const SEVERITY_LABEL: Record<'danger' | 'warning' | 'info', string> = {
-  danger: 'Khẩn cấp',
-  warning: 'Cần xử lý',
-  info: 'Thông tin',
-};
-
-const RANGE_LABELS: Record<DashboardDateRange, string> = {
-  all: 'Toàn thời gian',
-  '7d': '7 ngày qua',
-  '30d': '30 ngày qua',
-};
-
-const FUNNEL_DOT_CLASSES = [
-  'bg-slate-700',
-  'bg-sky-500',
-  'bg-emerald-500',
-  'bg-amber-500',
-  'bg-[#DA2527]',
-] as const;
-
-interface QuickShortcut {
-  href: string;
-  label: string;
-  description: string;
-  icon: LucideIcon;
+function formatVnTimestamp(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
 }
 
 export function DashboardClient({
   data: initialData,
   user,
+  initialTab = 'overview',
 }: {
   data: DashboardKpiData;
   user: AdminUser;
+  initialTab?: DashboardTabKey;
 }) {
   const [data, setData] = useState<DashboardKpiData>(initialData);
   const [range, setRange] = useState<DashboardDateRange>(initialData.filters.range);
   const [standard, setStandard] = useState<DashboardExamStandard>(initialData.filters.standard);
+  const [activeTab, setActiveTab] = useState<DashboardTabKey>(initialTab);
+  const [trendMetric, setTrendMetric] = useState<'attempts' | 'uniqueStarters'>('attempts');
+  const [missingDrawerOpen, setMissingDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showAllWrongQuestions, setShowAllWrongQuestions] = useState(false);
 
   const canonicalRole = normalizeAdminRole(user.role);
-  const roleDisplayLabel = getRoleDisplayMeta(user.role).label;
   const canViewLeads = hasPermission(user.role, 'leads:read');
   const isTeacher = canonicalRole === 'teacher';
-  const isAdvisorOrDpo = canonicalRole === 'advisor' || canonicalRole === 'dpo';
-  const showAdminQuickLinks = canonicalRole === 'admin' || canonicalRole === 'auditor';
+  const visibleTabs = useMemo(() => getVisibleDashboardTabs(user.role), [user.role]);
 
   async function fetchFilteredDashboard(
     nextRange: DashboardDateRange,
@@ -106,7 +86,7 @@ export function DashboardClient({
       const payload = (await res.json().catch(() => null)) as
         | (DashboardKpiData & { detail?: string })
         | null;
-      if (!res.ok || !payload || !payload.academic) {
+      if (!res.ok || !payload || !payload.academic || !payload.executive) {
         throw new Error(payload?.detail ?? 'Không thể tải dữ liệu bảng điều khiển.');
       }
       setData(payload);
@@ -117,859 +97,247 @@ export function DashboardClient({
     }
   }
 
-  const maxFunnelCount = Math.max(1, data.conversion?.funnel[0]?.count ?? 1);
+  function handleTabChange(nextTab: DashboardTabKey) {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      if (nextTab === 'overview') {
+        nextUrl.searchParams.delete('tab');
+      } else {
+        nextUrl.searchParams.set('tab', nextTab);
+      }
+      window.history.replaceState(null, '', nextUrl.toString());
+    }
+  }
 
-  const academicCards = [
+  const trendPoints: TrendPoint[] = useMemo(
+    () =>
+      data.executive.learningTrend.map((pt) => ({
+        key: pt.dateKey,
+        label: pt.label,
+        fullLabel: pt.fullLabel,
+        value: trendMetric === 'attempts' ? pt.attempts : pt.uniqueStarters,
+        previousValue:
+          trendMetric === 'attempts' ? pt.previousAttempts : pt.previousUniqueStarters,
+      })),
+    [data.executive.learningTrend, trendMetric],
+  );
+
+  const attemptSparkline = useMemo(
+    () => data.executive.learningTrend.map((pt) => pt.attempts),
+    [data.executive.learningTrend],
+  );
+
+  const starterSparkline = useMemo(
+    () => data.executive.learningTrend.map((pt) => pt.uniqueStarters),
+    [data.executive.learningTrend],
+  );
+
+  const donutSlices = useMemo(
+    () =>
+      data.academic.distribution.map((item, idx) => ({
+        key: `${item.standardCode}-${item.levelCode}`,
+        label: item.label,
+        value: item.attempts,
+        subLabel: `${item.publishedExams} đề xuất bản`,
+        color: DONUT_PALETTE[idx % DONUT_PALETTE.length]!,
+      })),
+    [data.academic.distribution],
+  );
+
+  const readiness = data.executive.dataReadiness;
+  const readinessSegments = [
     {
-      label: 'Tổng lượt làm bài thi',
-      value: data.academic.totalAttempts.toLocaleString('vi-VN'),
-      sub: `Full Test: ${data.academic.fullTest.totalAttempts} lượt · Kỹ năng đơn: ${data.academic.skillOnly.totalAttempts} lượt`,
-      isNa: false,
+      key: 'available',
+      label: 'khả dụng',
+      count: readiness.available,
+      pct: Math.round((readiness.available / readiness.total) * 1000) / 10,
+      barClass: 'bg-emerald-600',
+      dotClass: 'bg-emerald-600',
     },
     {
-      label: 'Tỷ lệ hoàn thành theo lượt',
-      value: data.academic.completionRatePct !== null ? `${data.academic.completionRatePct}%` : 'N/A',
-      sub: `${data.academic.completedAttempts}/${data.academic.totalAttempts} lượt nộp · ${data.academic.gradedCount} lượt đã chấm`,
-      isNa: data.academic.completionRatePct === null,
+      key: 'partial',
+      label: 'một phần',
+      count: readiness.partial,
+      pct: Math.round((readiness.partial / readiness.total) * 1000) / 10,
+      barClass: 'bg-amber-500',
+      dotClass: 'bg-amber-500',
     },
     {
-      label: 'Điểm trung bình (Full Test)',
-      value: data.academic.averageScorePct !== null ? `${data.academic.averageScorePct}%` : 'N/A',
-      sub:
-        data.academic.skillOnly.gradedCount > 0
-          ? `Full Test: ${data.academic.fullTest.averageScorePct ?? 'N/A'}% (${data.academic.fullTest.gradedCount} lượt) · Kỹ năng đơn: ${data.academic.skillOnly.averageScorePct ?? 'N/A'}% (${data.academic.skillOnly.gradedCount} lượt)`
-          : data.academic.averageScorePct !== null
-            ? `Tính từ ${data.academic.fullTest.gradedCount} lượt Full Test đã chấm`
-            : 'Chưa phát sinh bài Full Test đã chấm',
-      isNa: data.academic.averageScorePct === null,
+      key: 'need_tracking',
+      label: 'cần tracking',
+      count: readiness.needTracking,
+      pct: Math.round((readiness.needTracking / readiness.total) * 1000) / 10,
+      barClass: 'bg-sky-500',
+      dotClass: 'bg-sky-500',
     },
     {
-      label: 'Tỷ lệ đạt chuẩn Full Test',
-      value: data.academic.passRatePct !== null ? `${data.academic.passRatePct}%` : 'N/A',
-      sub:
-        data.academic.skillOnly.gradedCount > 0
-          ? `Full Test: ${data.academic.fullTest.passRatePct ?? 'N/A'}% · Kỹ năng đơn: ${data.academic.skillOnly.passRatePct ?? 'N/A'}%`
-          : data.academic.passRatePct !== null
-            ? 'Tỷ lệ đạt mốc chuẩn trên các bài Full Test'
-            : 'Chưa có dữ liệu đối soát đạt chuẩn Full Test',
-      isNa: data.academic.passRatePct === null,
+      key: 'blocked',
+      label: 'chờ tích hợp',
+      count: readiness.blocked,
+      pct: Math.round((readiness.blocked / readiness.total) * 1000) / 10,
+      barClass: 'bg-slate-400',
+      dotClass: 'bg-slate-400',
     },
   ];
 
-  const wrongQuestionColumns: DataTableColumn<WrongQuestionItem>[] = [
-    {
-      key: 'examSkill',
-      header: 'Đề thi & Kỹ năng',
-      render: (row) => (
-        <div>
-          <StatusBadge label={row.skill} tone="neutral" />
-          <p className="mt-1 text-xs font-semibold text-[#111827]">{row.examSlug}</p>
-          <p className="text-[11px] text-[#6B7280]">{row.sectionTitle}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'prompt',
-      header: 'Mã câu & Nội dung',
-      render: (row) => (
-        <div className="max-w-md">
-          <p className="text-xs font-semibold text-[#111827]">{row.sourceQuestionId}</p>
-          <p className="mt-0.5 line-clamp-2 text-xs text-[#6B7280]">{row.promptText}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'attemptCount',
-      header: 'Lượt chấm',
-      align: 'right',
-      className: 'whitespace-nowrap',
-      render: (row) => (
-        <div className="inline-flex flex-col items-end gap-1 whitespace-nowrap">
-          <span className="font-semibold text-[#111827] tabular-nums">{row.attemptCount}</span>
-          {row.isSmallSample && (
+  const completionSub =
+    data.academic.totalAttempts > 0
+      ? `${data.academic.completionRatePct ?? 'N/A'}% hoàn thành · ${data.academic.completedAttempts}/${data.academic.totalAttempts} lượt`
+      : 'Chưa có lượt thi trong kỳ';
+
+  const gradedSub =
+    data.academic.averageScorePct !== null
+      ? `ĐTB Full Test: ${data.academic.averageScorePct}%`
+      : data.academic.skillOnly.gradedCount > 0
+        ? `ĐTB Kỹ năng: ${data.academic.skillOnly.averageScorePct ?? 'N/A'}%`
+        : 'Chưa có lượt chấm hoàn chỉnh';
+
+  return (
+    <div className="space-y-5">
+      {/* A. Compact Header + Controls + 7-Tab Bar */}
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">
+              Tổng quan hoạt động
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
+              <span>Learning Intelligence · SHD Tự Học Tiếng Đức</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                Cập nhật {formatVnTimestamp(data.generatedAt)} (GMT+7)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge
-              label="Mẫu nhỏ (<5)"
-              tone="warning"
-              className="whitespace-nowrap"
+              dot
+              tone={data.operations.runtime.stage === 'production' ? 'success' : 'warning'}
+              label={
+                data.operations.runtime.stage === 'production'
+                  ? 'Dữ liệu vận hành chính thức'
+                  : 'Dữ liệu thực tách riêng mẫu Demo'
+              }
             />
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'wrongCount',
-      header: 'Số lượt sai',
-      align: 'right',
-      className: 'whitespace-nowrap',
-      render: (row) => <span className="font-semibold text-[#111827] tabular-nums">{row.wrongCount}</span>,
-    },
-    {
-      key: 'wrongRatePct',
-      header: 'Tỷ lệ sai',
-      align: 'right',
-      className: 'whitespace-nowrap',
-      render: (row) => (
-        <StatusBadge
-          label={`${row.wrongRatePct}%`}
-          tone="danger"
-          className="whitespace-nowrap"
-        />
-      ),
-    },
-  ];
 
-  const visibleWrongQuestions = showAllWrongQuestions
-    ? data.academic.topWrongQuestions
-    : data.academic.topWrongQuestions.slice(0, 5);
-  const hasMoreWrongQuestions = data.academic.topWrongQuestions.length > 5;
-
-  const adminQuickShortcuts: QuickShortcut[] = [
-    {
-      href: '/exams',
-      label: 'Ngân hàng đề',
-      description: 'Đề thi & phiên bản',
-      icon: BookOpen,
-    },
-    {
-      href: '/leads',
-      label: 'Lead Lifecycle',
-      description: 'Phễu tư vấn & SĐT',
-      icon: Users,
-    },
-    {
-      href: '/settings',
-      label: 'CMS Website',
-      description: 'Banner, Hero & Footer',
-      icon: SlidersHorizontal,
-    },
-    {
-      href: '/staff',
-      label: 'Nhân sự & Quyền',
-      description: 'Tài khoản & Audit Log',
-      icon: UserCog,
-    },
-  ];
-
-  const teacherQuickShortcuts: QuickShortcut[] = [
-    {
-      href: '/exams/reviews',
-      label: 'Hàng đợi kiểm duyệt đề',
-      description: 'Kiểm định & duyệt nội dung',
-      icon: ClipboardCheck,
-    },
-    {
-      href: '/lessons',
-      label: 'Quản lý bài học',
-      description: 'Hören, Lesen, Schreiben, Sprechen',
-      icon: GraduationCap,
-    },
-    {
-      href: '/media',
-      label: 'Kho tài nguyên',
-      description: 'Âm thanh & học liệu đính kèm',
-      icon: Music,
-    },
-  ];
-
-  const advisorQuickShortcuts: QuickShortcut[] = [
-    {
-      href: '/leads',
-      label: 'Lead Lifecycle',
-      description: 'Xử lý phễu & mở khóa SĐT',
-      icon: Users,
-    },
-    {
-      href: '/students',
-      label: 'Hồ sơ học viên',
-      description: 'Theo dõi kết quả & mục tiêu',
-      icon: UserCheck,
-    },
-    ...(canonicalRole === 'advisor'
-      ? [
-          {
-            href: '/gift-codes',
-            label: 'Gift Codes',
-            description: 'Tra cứu & gửi mã trải nghiệm',
-            icon: Gift,
-          },
-        ]
-      : [
-          {
-            href: '/staff',
-            label: 'Nhân sự & Quyền',
-            description: 'Giám sát nhật ký kiểm soát',
-            icon: UserCog,
-          },
-        ]),
-  ];
-
-  const renderShortcutStrip = (shortcuts: readonly QuickShortcut[]) => (
-    <div
-      className={`grid grid-cols-1 gap-2.5 sm:grid-cols-3 ${
-        shortcuts.length >= 4 ? 'lg:grid-cols-4' : ''
-      }`}
-    >
-      {shortcuts.map((shortcut) => {
-        const Icon = shortcut.icon;
-        return (
-          <Link
-            key={shortcut.href}
-            href={shortcut.href}
-            className="group flex items-center justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2.5 transition-colors hover:border-slate-300 hover:bg-[#FAFAFA]"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <Icon className="h-4 w-4 shrink-0 text-[#6B7280] transition-colors group-hover:text-[#111827]" />
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-[#111827]">{shortcut.label}</p>
-                <p className="truncate text-[11px] text-[#6B7280]">{shortcut.description}</p>
-              </div>
-            </div>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#6B7280] transition-transform group-hover:translate-x-0.5 group-hover:text-[#111827]" />
-          </Link>
-        );
-      })}
-    </div>
-  );
-
-  const teacherFocusSection = (
-    <section key="teacher-focus" className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-            Công việc học thuật hôm nay
-          </h2>
-          <p className="mt-0.5 text-xs text-[#6B7280]">
-            Tổng hợp tiến độ bản nháp đề thi và lối tắt mở nhanh khu vực biên soạn chuyên môn.
-          </p>
-        </div>
-        <StatusBadge label="Ưu tiên Giảng viên" tone="info" />
-      </div>
-
-      {data.operations.draftPipeline && (
-        <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-          <div className="grid grid-cols-2 divide-x divide-y divide-[#E5E7EB] sm:grid-cols-4 sm:divide-y-0">
-            <div className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Đang soạn thảo</p>
-              <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-                {data.operations.draftPipeline.draft}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Đã kiểm định · Chờ duyệt</p>
-              <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-                {data.operations.draftPipeline.aiChecked}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Chờ xuất bản</p>
-              <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-                {data.operations.draftPipeline.approved}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Đề chờ quá 48 giờ</p>
-              <p
-                className={`mt-1.5 text-2xl font-semibold tabular-nums ${
-                  data.operations.draftPipeline.stalePendingOver48h > 0
-                    ? 'text-[#DA2527]'
-                    : 'text-[#111827]'
-                }`}
+            {isTeacher ? (
+              <Link
+                href="/exams/reviews"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#DA2527] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#b81e20]"
               >
-                {data.operations.draftPipeline.stalePendingOver48h}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {renderShortcutStrip(teacherQuickShortcuts)}
-    </section>
-  );
-
-  const leadFocusSection = data.conversion ? (
-    <section key="lead-focus" className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-            Hàng đợi Lead &amp; Việc cần xử lý
-          </h2>
-          <p className="mt-0.5 text-xs text-[#6B7280]">
-            Theo dõi Lead ưu tiên cao, hồ sơ dưới 18 tuổi chờ phụ huynh duyệt và trạng thái đồng bộ CRM.
-          </p>
-        </div>
-        <StatusBadge label={`Ưu tiên ${roleDisplayLabel}`} tone="info" />
-      </div>
-
-      <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-        <div className="grid grid-cols-2 divide-x divide-y divide-[#E5E7EB] sm:grid-cols-4 sm:divide-y-0">
-          <div className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Hot Lead ưu tiên</p>
-            <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-              {data.conversion.hotProgramLeads}
-            </p>
-          </div>
-          <div className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Chờ duyệt PH (&lt;18t)</p>
-            <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-              {data.conversion.under18PendingGuardianLeads}
-            </p>
-          </div>
-          <div className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Đủ ĐK chuyển CRM</p>
-            <p className="mt-1.5 text-2xl font-semibold text-[#111827] tabular-nums">
-              {data.conversion.eligibleForCrmCount}
-            </p>
-          </div>
-          <div className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Đồng bộ CRM thật</p>
-            <p
-              className={`mt-1.5 text-2xl font-semibold tabular-nums ${
-                data.conversion.crmConfirmedCount !== null ? 'text-[#111827]' : 'text-[#6B7280]'
-              }`}
-            >
-              {data.conversion.crmConfirmedCount !== null
-                ? data.conversion.crmConfirmedCount
-                : 'N/A'}
-            </p>
-            <p className="mt-1 text-[11px] text-[#6B7280]">{data.conversion.crmStatusLabel}</p>
-          </div>
-        </div>
-      </div>
-
-      {renderShortcutStrip(advisorQuickShortcuts)}
-    </section>
-  ) : null;
-
-  const academicSection = (
-    <section key="academic" className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-          Chỉ số Học thuật ({RANGE_LABELS[data.filters.range]})
-        </h2>
-        <span className="text-xs font-medium text-[#6B7280]">Khảo thí &amp; Luyện tập</span>
-      </div>
-
-      {/* Stripe Metric Strip */}
-      <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-        <div className="grid grid-cols-1 divide-y divide-[#E5E7EB] sm:grid-cols-2 xl:grid-cols-4 xl:divide-x xl:divide-y-0">
-          {academicCards.map((card) => (
-            <article key={card.label} className="p-5">
-              <p className="text-xs font-medium text-[#6B7280]">{card.label}</p>
-              <p
-                className={`mt-2 text-[28px] font-semibold leading-tight tracking-tight tabular-nums ${
-                  card.isNa ? 'text-[#6B7280]' : 'text-[#111827]'
-                }`}
-              >
-                {card.value}
-              </p>
-              <p className="mt-1.5 text-xs text-[#6B7280] tabular-nums">{card.sub}</p>
-            </article>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-5">
-          <h3 className="text-sm font-semibold text-[#111827]">
-            Phân bố lượt thi theo Chuẩn khảo thí
-          </h3>
-          <p className="mt-0.5 text-xs text-[#6B7280]">
-            Thống kê từ lượt làm bài thực tế và số bộ đề đang xuất bản.
-          </p>
-
-          <div className="mt-4 divide-y divide-[#E5E7EB]/70">
-            {data.academic.distribution.length === 0 ? (
-              <p className="py-3 text-xs text-[#6B7280]">Chưa có chuẩn khảo thí phù hợp bộ lọc.</p>
+                <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Mở hàng đợi duyệt đề</span>
+              </Link>
             ) : (
-              data.academic.distribution.map((item) => (
-                <div key={`${item.standardCode}-${item.levelCode}`} className="py-3 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="inline-flex items-center gap-2 font-medium text-[#111827]">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.toneClass}`} />
-                      <span>{item.label}</span>
-                    </span>
-                    <span
-                      className={`font-medium tabular-nums ${
-                        item.sharePct === null ? 'text-[#6B7280]' : 'text-[#374151]'
-                      }`}
-                    >
-                      {item.attempts} lượt · {item.sharePct !== null ? `${item.sharePct}%` : 'N/A'}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full ${item.toneClass}`}
-                      style={{
-                        width: `${item.attempts > 0 && item.sharePct !== null ? Math.max(4, item.sharePct) : 0}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-[#6B7280] tabular-nums">
-                    {item.publishedExams} đề đang xuất bản
-                  </p>
-                </div>
-              ))
+              canViewLeads && (
+                <Link
+                  href="/leads"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#DA2527] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#b81e20]"
+                >
+                  <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Mở Lead CRM</span>
+                </Link>
+              )
             )}
           </div>
         </div>
 
-        <div className="space-y-3 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-[#111827]">
-                Top câu hỏi hay sai nhất
-              </h3>
-              <p className="mt-0.5 text-xs text-[#6B7280]">
-                Thống kê câu sai thực tế từ các bài làm (luôn ẩn đáp án gốc).
-              </p>
-            </div>
-            {data.academic.hasSmallSampleWrongQuestions && (
-              <StatusBadge
-                label="Có câu cỡ mẫu nhỏ (<5 lượt chấm)"
-                tone="warning"
-              />
-            )}
-          </div>
-          <DataTable
-            columns={wrongQuestionColumns}
-            rows={visibleWrongQuestions}
-            rowKey={(row) => `${row.examSlug}-${row.sourceQuestionId}`}
-            emptyTitle="Chưa phát sinh câu trả lời sai"
-            emptyDescription="Khi học viên hoàn thành và nộp bài trên Web Tự Học, các câu có tỷ lệ sai cao sẽ hiện ở đây."
-          />
-          {hasMoreWrongQuestions && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowAllWrongQuestions((prev) => !prev)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] tabular-nums"
-              >
-                {showAllWrongQuestions ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
-                    <span>Thu gọn (Top 5)</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
-                    <span>Xem thêm ({data.academic.topWrongQuestions.length - 5} câu)</span>
-                  </>
-                )}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-
-  const consentGridMetrics = data.conversion
-    ? [
-        {
-          label: '1. Lead đã xác thực SĐT',
-          value: `${data.conversion.phoneVerifiedCount} / ${data.conversion.totalLeads}`,
-          sub: `Hot Lead: ${data.conversion.hotProgramLeads}`,
-          isNa: false,
-        },
-        {
-          label: '2. Đồng ý dùng cho học tập',
-          value: data.conversion.educationConsentCount.toLocaleString('vi-VN'),
-          sub: 'Không dùng thay đồng ý tư vấn',
-          isNa: false,
-        },
-        {
-          label: '3. Đồng ý nhận tư vấn lộ trình',
-          value: data.conversion.careerMarketingConsentCount.toLocaleString('vi-VN'),
-          sub: 'Đã trừ hồ sơ thu hồi / từ chối',
-          isNa: false,
-        },
-        {
-          label: '4. Đủ 18+ hoặc PH <18 duyệt',
-          value: data.conversion.guardianVerifiedOrAdultCount.toLocaleString('vi-VN'),
-          sub: `Chờ duyệt PH <18: ${data.conversion.under18PendingGuardianLeads}`,
-          isNa: false,
-        },
-        {
-          label: '5. Đủ ĐK chuyển CRM thật',
-          value: data.conversion.eligibleForCrmCount.toLocaleString('vi-VN'),
-          sub: 'SĐT + đồng ý tư vấn + PH duyệt',
-          isNa: false,
-        },
-        {
-          label: '6. Đã đồng bộ CRM thật',
-          value:
-            data.conversion.crmConfirmedCount !== null
-              ? `${data.conversion.crmConfirmedCount} (${data.conversion.crmSyncRatePct ?? 0}%)`
-              : 'N/A',
-          sub: data.conversion.crmStatusLabel,
-          isNa: data.conversion.crmConfirmedCount === null,
-        },
-      ]
-    : [];
-
-  const conversionSection =
-    !isTeacher && data.conversion !== null ? (
-      <section key="conversion" className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-            Phễu chuyển đổi &amp; Chỉ số Lead
-          </h2>
-          <span className="text-xs font-medium text-[#6B7280]">Người học duy nhất &amp; Consent</span>
-        </div>
-
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-7">
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-[#111827]">
-                  Phễu chuyển đổi theo Người học duy nhất
-                </h3>
-                <p className="mt-0.5 text-xs text-[#6B7280]">
-                  Thống nhất mẫu số theo từng người học duy nhất trong cùng khung thời gian &amp; chuẩn thi; loại trừ hoàn toàn hồ sơ mẫu thử nghiệm.
-                </p>
-              </div>
-              <Users className="h-4 w-4 shrink-0 text-[#6B7280]" aria-hidden="true" />
-            </div>
-
-            <div className="space-y-3.5">
-              {data.conversion.funnel.map((stage, index) => {
-                const barPct =
-                  stage.count !== null && stage.count > 0
-                    ? Math.max(6, Math.round((stage.count / maxFunnelCount) * 100))
-                    : 0;
-                const dotColor = FUNNEL_DOT_CLASSES[index] ?? 'bg-[#DA2527]';
-                const isNa = stage.count === null;
+        {/* Date Range Pills + Standard Select + Refresh */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Khung thời gian phân tích"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-0.5"
+            >
+              {RANGE_OPTIONS.map((opt) => {
+                const selected = range === opt.value;
                 return (
-                  <div key={stage.key} className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-2 font-medium text-[#374151]">
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
-                        <span>
-                          {index + 1}. {stage.label}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-2 tabular-nums">
-                        <span className={`font-semibold ${isNa ? 'text-[#6B7280]' : 'text-[#111827]'}`}>
-                          {stage.count !== null ? stage.count.toLocaleString('vi-VN') : 'N/A'}
-                        </span>
-                        <span
-                          className={`text-[11px] font-medium ${
-                            stage.displayValue === 'N/A' ? 'text-[#6B7280]' : 'text-[#374151]'
-                          }`}
-                        >
-                          {stage.displayValue}
-                        </span>
-                      </span>
-                    </div>
-                    {stage.note && (
-                      <p className="pl-3.5 text-[11px] font-medium text-[#6B7280]">{stage.note}</p>
-                    )}
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${dotColor}`}
-                        style={{ width: `${barPct}%` }}
-                      />
-                    </div>
-                  </div>
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={loading}
+                    onClick={() => void fetchFilteredDashboard(opt.value, standard)}
+                    className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
+                      selected
+                        ? 'bg-white font-semibold text-[#111827] ring-1 ring-[#E5E7EB]'
+                        : 'font-medium text-[#6B7280] hover:text-[#111827]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
                 );
               })}
             </div>
-          </div>
 
-          <div className="space-y-4 lg:col-span-5">
-            {/* Hairline 2x3 Metric Grid */}
-            <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-              <div className="grid grid-cols-2 divide-x divide-y divide-[#E5E7EB]">
-                {consentGridMetrics.map((item) => (
-                  <div key={item.label} className="p-4">
-                    <p className="text-[11px] font-medium text-[#6B7280]">{item.label}</p>
-                    <p
-                      className={`mt-1.5 text-xl font-semibold tracking-tight tabular-nums ${
-                        item.isNa ? 'text-[#6B7280]' : 'text-[#111827]'
-                      }`}
-                    >
-                      {item.value}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#6B7280] tabular-nums">{item.sub}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Nguồn ngoài chưa kết nối => hiện N/A trung tính */}
-            <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-              <div className="border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                Chỉ số chờ kết nối nguồn ngoài
-              </div>
-              <div className="divide-y divide-[#E5E7EB]/80">
-                {Object.values(data.conversion.unconnectedMetrics).map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-medium text-[#111827]">{metric.label}</p>
-                      <p className="text-[11px] text-[#6B7280]">{metric.reason}</p>
-                    </div>
-                    <span className="shrink-0 font-medium text-[#6B7280] tabular-nums">
-                      {metric.displayValue}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-    ) : null;
-
-  const visibleOperationCardCount =
-    2 + (data.operations.draftPipeline ? 1 : 0) + (data.operations.crmOutbox ? 1 : 0);
-
-  const operationsGridCols =
-    visibleOperationCardCount >= 4
-      ? 'xl:grid-cols-4'
-      : visibleOperationCardCount === 3
-        ? 'xl:grid-cols-3'
-        : 'xl:grid-cols-2';
-
-  const operationsSection = (
-    <section key="operations" className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-          Vận hành &amp; Trạng thái Hệ thống
-        </h2>
-        <span className="text-xs font-medium text-[#6B7280]">Hạ tầng &amp; Hàng đợi</span>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
-        <div className={`grid grid-cols-1 divide-y divide-[#E5E7EB] md:grid-cols-2 ${operationsGridCols} xl:divide-x xl:divide-y-0`}>
-          <article className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Cơ sở dữ liệu hệ thống</p>
-            <div className="mt-2.5">
-              <StatusBadge
-                dot
-                tone={data.operations.database.status === 'connected' ? 'success' : 'danger'}
-                label={
-                  data.operations.database.status === 'connected' ? 'Đang kết nối' : 'Mất kết nối'
+            <label className="inline-flex items-center text-xs">
+              <span className="sr-only">Lọc theo chuẩn khảo thí</span>
+              <select
+                aria-label="Chuẩn khảo thí"
+                value={standard}
+                disabled={loading}
+                onChange={(e) =>
+                  void fetchFilteredDashboard(range, e.target.value as DashboardExamStandard)
                 }
-              />
-            </div>
-            <p className="mt-2 text-[11px] text-[#6B7280] tabular-nums">
-              Cập nhật lúc: {new Date(data.operations.runtime.asOf).toLocaleString('vi-VN')}
-            </p>
-          </article>
-
-          <article className="p-4">
-            <p className="text-xs font-medium text-[#6B7280]">Kho lưu trữ media (R2)</p>
-            <div className="mt-2.5">
-              <StatusBadge
-                dot
-                tone={data.operations.r2Storage.status === 'configured' ? 'success' : 'warning'}
-                label={
-                  data.operations.r2Storage.status === 'configured'
-                    ? 'Đã cấu hình sẵn sàng'
-                    : 'Chưa cấu hình khóa lưu trữ'
-                }
-              />
-            </div>
-            <p className="mt-2 text-[11px] text-[#6B7280]">
-              Bảo mật SĐT:{' '}
-              {data.operations.runtime.piiKeyConfigured
-                ? 'Khóa mã hóa đã sẵn sàng'
-                : 'Chưa cấu hình khóa bảo mật'}
-            </p>
-          </article>
-
-          {data.operations.draftPipeline && (
-            <article className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Hàng đợi Bản nháp Đề thi</p>
-              <p className="mt-2 text-2xl font-semibold text-[#111827] tabular-nums">
-                {data.operations.draftPipeline.draft + data.operations.draftPipeline.aiChecked} chờ duyệt
-              </p>
-              <p className="mt-1.5 text-[11px] text-[#6B7280] tabular-nums">
-                {data.operations.draftPipeline.approved} đã duyệt ·{' '}
-                {data.operations.draftPipeline.published} đã xuất bản
-              </p>
-            </article>
-          )}
-
-          {data.operations.crmOutbox && (
-            <article className="p-4">
-              <p className="text-xs font-medium text-[#6B7280]">Hàng đợi đồng bộ CRM</p>
-              <p className="mt-2 text-2xl font-semibold text-[#111827] tabular-nums">
-                {data.operations.crmOutbox.failed + data.operations.crmOutbox.deadLetter} lỗi
-              </p>
-              <p className="mt-1.5 text-[11px] text-[#6B7280] tabular-nums">
-                {data.operations.crmOutbox.pending} đang chờ ·{' '}
-                {data.operations.crmOutbox.delivered} đã đồng bộ
-              </p>
-            </article>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-
-  const alertsSection = (
-    <section key="alerts" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-[#111827]">
-            Cảnh báo &amp; Việc cần xử lý
-          </h2>
-          <p className="mt-0.5 text-xs text-[#6B7280]">
-            Hiển thị các đầu việc thuộc phạm vi phụ trách của vai trò{' '}
-            <strong className="font-semibold text-[#111827]">{roleDisplayLabel}</strong>.
-          </p>
-        </div>
-        <StatusBadge
-          label={`${data.alerts.length} cảnh báo`}
-          tone={data.alerts.length > 0 ? 'warning' : 'success'}
-        />
-      </div>
-
-      {data.alerts.length === 0 ? (
-        <EmptyState
-          title="Không có cảnh báo tồn đọng trong phạm vi phụ trách"
-          description="Hệ thống vận hành bình thường và không phát sinh tác vụ chờ xử lý."
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {data.alerts.map((alert) => (
-            <article
-              key={alert.id}
-              className="flex flex-col justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-white p-4"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <StatusBadge
-                    dot
-                    label={SEVERITY_LABEL[alert.severity]}
-                    tone={SEVERITY_TONE[alert.severity]}
-                  />
-                  <span className="text-xs font-medium text-[#6B7280] tabular-nums">
-                    {alert.count} mục
-                  </span>
-                </div>
-                <h3 className="text-sm font-semibold text-[#111827]">{alert.title}</h3>
-                <p className="text-xs leading-relaxed text-[#6B7280]">{alert.detail}</p>
-              </div>
-              <div className="pt-1">
-                <Link
-                  href={alert.actionHref}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827] transition-colors hover:text-[#DA2527]"
-                >
-                  <span>{alert.actionLabel}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-
-  const orderedSections = isTeacher
-    ? [teacherFocusSection, academicSection, alertsSection, operationsSection]
-    : isAdvisorOrDpo
-      ? [leadFocusSection, conversionSection, alertsSection, operationsSection, academicSection]
-      : [academicSection, conversionSection, operationsSection, alertsSection];
-
-  return (
-    <div className="space-y-6">
-      {/* Clean Stripe-style Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-[#6B7280]">Bảng điều khiển điều hành</p>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-[#111827]">
-            Tổng quan Học thuật, Chuyển đổi &amp; Vận hành
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <StatusBadge
-            dot
-            tone={data.operations.runtime.stage === 'production' ? 'success' : 'warning'}
-            label={
-              data.operations.runtime.stage === 'production'
-                ? 'Dữ liệu vận hành chính thức'
-                : 'Dữ liệu thực tách riêng mẫu Demo'
-            }
-          />
-          {isTeacher ? (
-            <Link
-              href="/exams/reviews"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#DA2527] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#b81e20]"
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              <span>Mở hàng đợi duyệt đề</span>
-            </Link>
-          ) : (
-            canViewLeads && (
-              <Link
-                href="/leads"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#DA2527] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#b81e20]"
+                className="h-8 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 text-xs font-medium text-[#374151] outline-none transition-colors hover:bg-white focus:border-[#DA2527]"
               >
-                <TrendingUp className="h-3.5 w-3.5" />
-                <span>Mở Lead CRM</span>
-              </Link>
-            )
-          )}
-        </div>
-      </div>
+                <option value="all">Tất cả chuẩn thi</option>
+                {data.academic.availableStandards.length > 0 ? (
+                  data.academic.availableStandards.map((st) => (
+                    <option key={st.code} value={st.code === 'oesd' ? 'osd' : st.code}>
+                      Chuẩn {st.name}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="osd">Chuẩn ÖSD</option>
+                    <option value="goethe">Chuẩn Goethe</option>
+                  </>
+                )}
+              </select>
+            </label>
+          </div>
 
-      {/* Lightweight quick links for Admin / Auditor */}
-      {showAdminQuickLinks && renderShortcutStrip(adminQuickShortcuts)}
-
-      {/* Filter Bar */}
-      <FilterBar
-        filters={[
-          {
-            key: 'range',
-            label: 'Khoảng thời gian',
-            value: range,
-            options: [
-              { value: 'all', label: 'Toàn thời gian' },
-              { value: '7d', label: '7 ngày qua' },
-              { value: '30d', label: '30 ngày qua' },
-            ],
-            onChange: (nextVal) =>
-              void fetchFilteredDashboard(nextVal as DashboardDateRange, standard),
-          },
-          {
-            key: 'standard',
-            label: 'Chuẩn khảo thí',
-            value: standard,
-            options: [
-              { value: 'all', label: 'Tất cả chuẩn thi' },
-              ...(data.academic.availableStandards.length > 0
-                ? data.academic.availableStandards.map((st) => ({
-                    value: st.code === 'oesd' ? 'osd' : st.code,
-                    label: `Chỉ chuẩn ${st.name}`,
-                  }))
-                : [
-                    { value: 'osd', label: 'Chỉ chuẩn ÖSD (B1/B2)' },
-                    { value: 'goethe', label: 'Chỉ chuẩn Goethe B1' },
-                  ]),
-            ],
-            onChange: (nextVal) =>
-              void fetchFilteredDashboard(range, nextVal as DashboardExamStandard),
-          },
-        ]}
-        onReset={() => void fetchFilteredDashboard('all', 'all')}
-        actions={
           <button
             type="button"
             disabled={loading}
             onClick={() => void fetchFilteredDashboard(range, standard)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#374151] transition-colors hover:bg-[#FAFAFA] hover:text-[#111827] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 text-[#6B7280] ${loading ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
           </button>
-        }
-      />
+        </div>
+
+        {/* 7-Tab Navigation Underline Strip */}
+        <nav
+          aria-label="Phân khu bảng điều khiển"
+          className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB]"
+        >
+          {visibleTabs.map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleTabChange(tab.key)}
+                className={`relative shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-xs transition-colors ${
+                  active
+                    ? 'border-[#DA2527] font-semibold text-[#111827]'
+                    : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
 
       {errorMsg && (
         <ErrorBanner
@@ -978,7 +346,480 @@ export function DashboardClient({
         />
       )}
 
-      {loading ? <LoadingSkeleton lines={5} /> : <>{orderedSections}</>}
+      {loading ? (
+        <LoadingSkeleton lines={6} />
+      ) : activeTab !== 'overview' ? (
+        <DashboardSecondaryTabPanel
+          tab={activeTab}
+          data={data}
+          isTeacher={isTeacher}
+          onOpenMissingResults={() => setMissingDrawerOpen(true)}
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* B. Tier 1 — 6 Executive KPI Cards */}
+          <section aria-label="6 chỉ số điều hành trọng yếu">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <ExecutiveKpiCard
+                title="Người bắt đầu thi"
+                value={data.executive.uniqueStarters}
+                subLabel="Người dùng duy nhất (phiên thi)"
+                comparison={data.executive.uniqueStartersComparison}
+                sparklineValues={starterSparkline}
+                tooltipText="Số người học duy nhất có phát sinh lượt thi trong kỳ lọc (đối chiếu cả visitor ẩn danh và tài khoản định danh). Chưa bao gồm lượt chỉ đọc bài học ở Phase 1."
+              />
+
+              <ExecutiveKpiCard
+                title="Lượt thi"
+                value={data.academic.totalAttempts}
+                subLabel={`Full Test: ${data.academic.fullTest.totalAttempts} · Kỹ năng: ${data.academic.skillOnly.totalAttempts}`}
+                comparison={data.executive.attemptsComparison}
+                sparklineValues={attemptSparkline}
+                tooltipText="Tổng số lượt bắt đầu làm bài thi (tính theo từng lượt) bao gồm Full Test và Luyện kỹ năng đơn trong khung thời gian GMT+7."
+              />
+
+              <ExecutiveKpiCard
+                title="Đã nộp bài"
+                value={data.academic.completedAttempts}
+                subLabel={completionSub}
+                comparison={data.executive.submittedComparison}
+                tooltipText="Số lượt thi đã chuyển trạng thái nộp bài hoặc đã chấm điểm; tỷ lệ % tính trên tổng lượt thi cùng kỳ."
+              />
+
+              <ExecutiveKpiCard
+                title="Đã chấm điểm"
+                value={data.academic.gradedCount}
+                subLabel={gradedSub}
+                comparison={data.executive.gradedComparison}
+                warningActionLabel={
+                  data.executive.submittedMissingResultCountInRange > 0
+                    ? `Cần đối soát ${data.executive.submittedMissingResultCountInRange} lượt`
+                    : null
+                }
+                onWarningAction={
+                  data.executive.missingResultAttempts.length > 0
+                    ? () => setMissingDrawerOpen(true)
+                    : undefined
+                }
+                tooltipText="Số lượt thi đã sinh bản ghi điểm chính thức. Cảnh báo màu hổ phách xuất hiện khi tồn tại lượt đã nộp nhưng thiếu kết quả."
+              />
+
+              {canViewLeads && data.conversion ? (
+                <ExecutiveKpiCard
+                  title="Lead đủ điều kiện"
+                  value={data.conversion.eligibleForCrmCount}
+                  subLabel={`Trên ${data.conversion.totalLeads} Lead thật (Consent + PH)`}
+                  comparison={data.executive.eligibleLeadsComparison}
+                  tooltipText="Lead đã xác thực SĐT, có Consent tư vấn lộ trình còn hiệu lực (không gộp Consent học tập) và đủ 18+ hoặc đã có xác nhận phụ huynh."
+                />
+              ) : (
+                <ExecutiveKpiCard
+                  title="Đề chờ kiểm duyệt"
+                  value={data.executive.contentHealth.pendingDrafts}
+                  subLabel={`${data.executive.contentHealth.stalePendingOver48h} bản nháp chờ quá 48 giờ`}
+                  tooltipText="Tổng số bản nháp đề thi đang soạn thảo, đã kiểm tra AI hoặc chờ Admin xuất bản trong quy trình 4 bước."
+                />
+              )}
+
+              <ExecutiveKpiCard
+                title="Đề đã xuất bản"
+                value={data.executive.publishedExamsCount}
+                subLabel={`Lộ trình mục tiêu: ${data.executive.publishedExamsCount}/${data.executive.contentHealth.targetExamsProposal} đề`}
+                tooltipText="Tổng số bộ đề thi đang có phiên bản phát hành chính thức trên Web tự học theo bộ lọc chuẩn thi hiện tại."
+              />
+            </div>
+          </section>
+
+          {/* C. Tier 2 — Analytics Grid (8/12 Trend + 4/12 Certificate Donut) */}
+          <section
+            aria-label="Biểu đồ xu hướng và phân bố chứng chỉ"
+            className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12"
+          >
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-8">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">Xu hướng học tập</h2>
+                  <p className="mt-0.5 text-xs text-[#6B7280]">
+                    {data.executive.trendGranularityNote}
+                  </p>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Chỉ số vẽ xu hướng"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={trendMetric === 'attempts'}
+                    onClick={() => setTrendMetric('attempts')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                      trendMetric === 'attempts'
+                        ? 'bg-white font-semibold text-[#111827] ring-1 ring-[#E5E7EB]'
+                        : 'font-medium text-[#6B7280] hover:text-[#111827]'
+                    }`}
+                  >
+                    Lượt thi
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={trendMetric === 'uniqueStarters'}
+                    onClick={() => setTrendMetric('uniqueStarters')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                      trendMetric === 'uniqueStarters'
+                        ? 'bg-white font-semibold text-[#111827] ring-1 ring-[#E5E7EB]'
+                        : 'font-medium text-[#6B7280] hover:text-[#111827]'
+                    }`}
+                  >
+                    Người bắt đầu thi
+                  </button>
+                </div>
+              </div>
+
+              <TrendComparisonChart
+                points={trendPoints}
+                metricLabel={
+                  trendMetric === 'attempts' ? 'Lượt làm bài theo ngày' : 'Người bắt đầu thi theo ngày'
+                }
+                unitLabel={trendMetric === 'attempts' ? 'lượt' : 'người'}
+                ariaLabel="Biểu đồ xu hướng học tập theo ngày"
+                showPreviousSeries={range !== 'all' && data.executive.hasPreviousTrendData}
+              />
+            </div>
+
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-4">
+              <div className="mb-4">
+                <h2 className="text-sm font-semibold text-[#111827]">Lượt thi theo chứng chỉ</h2>
+                <p className="mt-0.5 text-xs text-[#6B7280]">
+                  Phân bổ lượt làm bài theo chuẩn khảo thí và trình độ.
+                </p>
+              </div>
+
+              <DonutChart
+                slices={donutSlices}
+                centerValue={data.academic.totalAttempts.toLocaleString('vi-VN')}
+                centerLabel="Tổng lượt thi"
+                ariaLabel="Biểu đồ phân bổ lượt thi theo chứng chỉ"
+                emptyTitle="Chưa có lượt thi theo chứng chỉ"
+                emptyDescription="Thử chuyển bộ lọc sang Toàn thời gian hoặc chuẩn thi khác."
+              />
+            </div>
+          </section>
+
+          {/* D. Tier 3 — Funnel / Content Health (7/12) + Action Center (5/12) */}
+          <section
+            aria-label="Phễu chuyển đổi và trung tâm hành động"
+            className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12"
+          >
+            {!isTeacher && data.conversion !== null ? (
+              <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-7">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#111827]">
+                      Phễu chuyển đổi người học
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#6B7280]">
+                      Tính trên từng người học duy nhất cùng khung thời gian và chuẩn thi; loại trừ hoàn toàn hồ sơ mẫu thử nghiệm.
+                    </p>
+                  </div>
+                  <Link
+                    href="/leads"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#111827] hover:text-[#DA2527]"
+                  >
+                    <span>Chi tiết Lead</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                <CohortFunnelChart
+                  ariaLabel="Phễu chuyển đổi người học duy nhất"
+                  steps={data.conversion.funnel.slice(0, 4)}
+                />
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-3 text-[#374151] tabular-nums">
+                    <span>
+                      SĐT OTP: <strong className="text-[#111827]">{data.conversion.phoneVerifiedCount}</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Học tập: <strong className="text-[#111827]">{data.conversion.educationConsentCount}</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Tư vấn: <strong className="text-[#111827]">{data.conversion.careerMarketingConsentCount}</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Chờ PH &lt;18: <strong className="text-[#111827]">{data.conversion.under18PendingGuardianLeads}</strong>
+                    </span>
+                  </div>
+                  <span className="font-medium text-[#6B7280]">
+                    One Center CRM: {data.conversion.crmStatusLabel} (N/A)
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-7">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#111827]">
+                      Tình trạng kho học liệu
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#6B7280]">
+                      Theo dõi tiến độ bộ đề thi, bài học kỹ năng và tài nguyên âm thanh R2.
+                    </p>
+                  </div>
+                  <Link
+                    href="/exams"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#111827] hover:text-[#DA2527]"
+                  >
+                    <span>Mở ngân hàng đề</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                <DistributionBarChart
+                  ariaLabel="Tình trạng kho học liệu"
+                  items={[
+                    {
+                      key: 'exams',
+                      label: 'Đề thi đã xuất bản',
+                      value: data.executive.contentHealth.publishedExams,
+                      maxTarget: data.executive.contentHealth.targetExamsProposal,
+                      meta: `${Math.round((data.executive.contentHealth.publishedExams / data.executive.contentHealth.targetExamsProposal) * 100)}% lộ trình`,
+                      color: '#DA2527',
+                    },
+                    {
+                      key: 'lessons',
+                      label: 'Bài học tự học đang phát hành',
+                      value: data.executive.contentHealth.publishedLessons,
+                      maxTarget: Math.max(data.executive.contentHealth.publishedLessons, 32),
+                      meta: 'Diktat · Sprechen · Schreiben · Hören · Lesen',
+                      color: '#111827',
+                    },
+                    {
+                      key: 'audio',
+                      label: 'Tài nguyên Audio R2 đã xác minh',
+                      value: data.executive.contentHealth.verifiedAudioAssets,
+                      maxTarget: data.executive.contentHealth.targetAudioProposal,
+                      meta: `${data.executive.contentHealth.audioMissingSizeCount} tệp thiếu dung lượng`,
+                      color: '#0284C7',
+                    },
+                    {
+                      key: 'drafts',
+                      label: 'Bản nháp đề thi chờ duyệt',
+                      value: data.executive.contentHealth.pendingDrafts,
+                      maxTarget: Math.max(data.executive.contentHealth.pendingDrafts, 5),
+                      meta: `${data.executive.contentHealth.stalePendingOver48h} quá 48h`,
+                      color: '#D97706',
+                    },
+                  ]}
+                />
+              </div>
+            )}
+
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-5">
+              <div className="mb-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">Công việc cần xử lý</h2>
+                  <p className="mt-0.5 text-xs text-[#6B7280]">
+                    Danh mục hành động thực tế theo quyền phụ trách.
+                  </p>
+                </div>
+                <StatusBadge
+                  label={`${data.executive.actionItems.length} đầu việc`}
+                  tone="neutral"
+                />
+              </div>
+
+              <ul className="divide-y divide-[#E5E7EB]/80">
+                {data.executive.actionItems.map((item) => (
+                  <li key={item.id} className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-0">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${ACTION_DOT_CLASSES[item.tone]}`}
+                          aria-hidden="true"
+                        />
+                        <p className="text-xs font-semibold text-[#111827]">{item.title}</p>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-[#111827] tabular-nums">
+                          {item.count.toLocaleString('vi-VN')}
+                        </span>
+                      </div>
+                      <p className="pl-4 text-[11px] leading-relaxed text-[#6B7280]">
+                        {item.detail}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 pt-0.5">
+                      {item.actionType === 'drawer_missing_results' ? (
+                        <button
+                          type="button"
+                          onClick={() => setMissingDrawerOpen(true)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] transition-colors hover:border-[#DA2527] hover:text-[#DA2527]"
+                        >
+                          <span>{item.actionLabel}</span>
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        item.actionHref && (
+                          <Link
+                            href={item.actionHref}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] transition-colors hover:border-[#DA2527] hover:text-[#DA2527]"
+                          >
+                            <span>{item.actionLabel}</span>
+                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                          </Link>
+                        )
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
+          {/* E. Tier 4 — Data Readiness + System Status Horizontal Band */}
+          <section
+            aria-label="Mức độ sẵn sàng dữ liệu và trạng thái hệ thống"
+            className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12"
+          >
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 lg:col-span-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
+                    Mức độ sẵn sàng dữ liệu ({readiness.total} chỉ số)
+                  </h2>
+                  <span className="rounded bg-[#FAFAFA] px-1.5 py-0.5 text-[10px] font-medium text-[#6B7280] ring-1 ring-[#E5E7EB]">
+                    Snapshot kiểm toán · 05038cd
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
+                  {readiness.available + readiness.partial}/{readiness.total} có dữ liệu Phase 1–2
+                </span>
+              </div>
+
+              <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                {readinessSegments.map((seg) => (
+                  <div
+                    key={seg.key}
+                    className={seg.barClass}
+                    style={{ width: `${seg.pct}%` }}
+                    title={`${seg.count} chỉ số ${seg.label} (${seg.pct}%)`}
+                  />
+                ))}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#374151] tabular-nums">
+                {readinessSegments.map((seg) => (
+                  <span key={seg.key} className="inline-flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full ${seg.dotClass}`} aria-hidden="true" />
+                    <strong className="font-semibold text-[#111827]">{seg.count}</strong>
+                    <span>{seg.label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white lg:col-span-6">
+              <div className="border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Trạng thái hệ thống
+              </div>
+              <div className="grid grid-cols-2 divide-x divide-y divide-[#E5E7EB] sm:grid-cols-4 sm:divide-y-0">
+                <div className="p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">Database</p>
+                  <div className="mt-1.5">
+                    <StatusBadge
+                      dot
+                      tone={data.operations.database.status === 'connected' ? 'success' : 'danger'}
+                      label={
+                        data.operations.database.status === 'connected' ? 'Connected' : 'Error'
+                      }
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#6B7280] tabular-nums">
+                    {data.operations.database.latencyMs !== null
+                      ? `${data.operations.database.latencyMs} ms`
+                      : 'N/A'}
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">Storage (R2)</p>
+                  <div className="mt-1.5">
+                    <StatusBadge
+                      dot
+                      tone={
+                        data.operations.r2Storage.status === 'configured' ? 'success' : 'warning'
+                      }
+                      label={
+                        data.operations.r2Storage.status === 'configured'
+                          ? 'Configured'
+                          : 'Not Configured'
+                      }
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#6B7280]">
+                    {data.operations.runtime.piiKeyConfigured ? 'PII AES: Ready' : 'Thiếu khóa PII'}
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">Website học viên</p>
+                  <div className="mt-1.5">
+                    <StatusBadge
+                      dot
+                      tone={data.operations.studentWeb.status === 'configured' ? 'info' : 'neutral'}
+                      label={
+                        data.operations.studentWeb.status === 'configured'
+                          ? 'Configured'
+                          : 'Unknown'
+                      }
+                    />
+                  </div>
+                  <p className="mt-1 truncate text-[11px] text-[#6B7280]">
+                    {data.operations.studentWeb.url
+                      ? data.operations.studentWeb.url.replace(/^https?:\/\//i, '')
+                      : 'Chưa khai báo URL'}
+                  </p>
+                </div>
+
+                <div className="p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">One Center CRM</p>
+                  <div className="mt-1.5">
+                    <StatusBadge
+                      dot
+                      tone={
+                        data.operations.oneCenterCrm.status === 'configured'
+                          ? 'success'
+                          : 'neutral'
+                      }
+                      label={
+                        data.operations.oneCenterCrm.status === 'configured'
+                          ? 'Configured'
+                          : 'Not Configured'
+                      }
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#6B7280]">
+                    {data.operations.oneCenterCrm.status === 'configured'
+                      ? 'Sẵn sàng đồng bộ'
+                      : 'Thuộc phạm vi R2'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <MissingResultsDrawer
+        open={missingDrawerOpen}
+        items={data.executive.missingResultAttempts}
+        totalCount={data.executive.openSubmittedMissingResultCount}
+        onClose={() => setMissingDrawerOpen(false)}
+      />
     </div>
   );
 }

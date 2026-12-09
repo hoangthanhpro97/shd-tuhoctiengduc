@@ -18,3 +18,22 @@ export { InitialsAvatar, getNameInitials } from './InitialsAvatar';
 export { LoadingSkeleton, TableLoadingSkeleton, type LoadingSkeletonProps } from './LoadingSkeleton';
 export { MetricStrip, type MetricStripItem } from './MetricStrip';
 export { StatusBadge, type StatusBadgeProps, type StatusTone } from './StatusBadge';
+export {
+  CohortFunnelChart,
+  DistributionBarChart,
+  DONUT_PALETTE,
+  DonutChart,
+  resolveTrendChartState,
+  Sparkline,
+  TrendComparisonChart,
+  type ChartDisplayState,
+  type CohortFunnelChartProps,
+  type DistributionBarChartProps,
+  type DistributionBarItem,
+  type DonutChartProps,
+  type DonutSlice,
+  type FunnelChartStep,
+  type SparklineProps,
+  type TrendComparisonChartProps,
+  type TrendPoint,
+} from './charts';
