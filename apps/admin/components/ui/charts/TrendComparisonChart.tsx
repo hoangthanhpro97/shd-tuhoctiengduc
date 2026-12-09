@@ -4,6 +4,15 @@ import { useState } from 'react';
 import { EmptyState } from '../EmptyState';
 import { ErrorBanner } from '../ErrorBanner';
 import { LoadingSkeleton } from '../LoadingSkeleton';
+import {
+  computeChartTicks,
+  formatChartValue,
+  formatChartValueWithUnit,
+  type ChartDisplayState,
+  type ChartValueFormat,
+} from './chart-utils';
+
+export type { ChartDisplayState, ChartValueFormat };
 
 export interface TrendPoint {
   key: string;
@@ -13,12 +22,11 @@ export interface TrendPoint {
   previousValue?: number | null;
 }
 
-export type ChartDisplayState = 'ready' | 'loading' | 'empty' | 'error' | 'insufficient_data';
-
 export interface TrendComparisonChartProps {
   points: readonly TrendPoint[];
   metricLabel: string;
   unitLabel?: string;
+  valueFormat?: ChartValueFormat;
   ariaLabel: string;
   loading?: boolean;
   error?: string | null;
@@ -29,23 +37,6 @@ export interface TrendComparisonChartProps {
   previousLegendLabel?: string;
   insufficientDataMessage?: string;
   className?: string;
-}
-
-function computeIntegerTicks(maxValue: number): number[] {
-  const safeMax = Math.max(1, Math.ceil(maxValue));
-  if (safeMax <= 4) {
-    return Array.from({ length: safeMax + 1 }, (_, i) => i);
-  }
-  const step = Math.max(1, Math.ceil(safeMax / 4));
-  const ticks: number[] = [];
-  for (let val = 0; val < safeMax; val += step) {
-    ticks.push(val);
-  }
-  const topTick = ticks[ticks.length - 1] === safeMax ? safeMax : ticks[ticks.length - 1]! + step;
-  if (ticks[ticks.length - 1] !== topTick) {
-    ticks.push(topTick);
-  }
-  return ticks;
 }
 
 export function resolveTrendChartState(
@@ -69,6 +60,7 @@ export function TrendComparisonChart({
   points,
   metricLabel,
   unitLabel = 'lượt',
+  valueFormat = 'integer',
   ariaLabel,
   loading = false,
   error = null,
@@ -105,7 +97,7 @@ export function TrendComparisonChart({
             <p className="text-xs font-semibold text-[#111827]">
               {singlePoint.fullLabel}:{' '}
               <span className="tabular-nums text-[#DA2527]">
-                {singlePoint.value.toLocaleString('vi-VN')} {unitLabel}
+                {formatChartValueWithUnit(singlePoint.value, valueFormat, unitLabel)}
               </span>
             </p>
             <p className="mt-1 text-xs text-[#6B7280]">{insufficientDataMessage}</p>
@@ -120,7 +112,7 @@ export function TrendComparisonChart({
 
   const width = 640;
   const height = 220;
-  const padLeft = 36;
+  const padLeft = valueFormat === 'integer' ? 36 : 46;
   const padRight = 16;
   const padTop = 16;
   const padBottom = 32;
@@ -134,7 +126,7 @@ export function TrendComparisonChart({
     ...points.map((p) => Math.max(p.value, hasPrevious ? (p.previousValue ?? 0) : 0)),
     1,
   );
-  const ticks = computeIntegerTicks(rawMax);
+  const ticks = computeChartTicks(rawMax, valueFormat);
   const yMax = ticks[ticks.length - 1] ?? 1;
 
   const mapX = (index: number) =>
@@ -191,9 +183,15 @@ export function TrendComparisonChart({
         <div className="min-h-[20px] text-[11px] font-medium text-[#374151] tabular-nums" aria-live="polite">
           {activeItem ? (
             <span>
-              {activeItem.point.fullLabel}: <strong className="text-[#111827]">{activeItem.point.value} {unitLabel}</strong>
+              {activeItem.point.fullLabel}:{' '}
+              <strong className="text-[#111827]">
+                {formatChartValueWithUnit(activeItem.point.value, valueFormat, unitLabel)}
+              </strong>
               {hasPrevious && typeof activeItem.point.previousValue === 'number' && (
-                <span className="text-[#6B7280]"> · Kỳ trước: {activeItem.point.previousValue}</span>
+                <span className="text-[#6B7280]">
+                  {' '}
+                  · Kỳ trước: {formatChartValueWithUnit(activeItem.point.previousValue, valueFormat, unitLabel)}
+                </span>
               )}
             </span>
           ) : (
@@ -231,7 +229,7 @@ export function TrendComparisonChart({
                   fontSize="10"
                   fontWeight="500"
                 >
-                  {tick}
+                  {formatChartValue(tick, valueFormat)}
                 </text>
               </g>
             );
@@ -312,9 +310,17 @@ export function TrendComparisonChart({
                   className="cursor-pointer outline-none"
                   tabIndex={0}
                   role="button"
-                  aria-label={`${pt.point.fullLabel}: ${pt.point.value} ${unitLabel}${
+                  aria-label={`${pt.point.fullLabel}: ${formatChartValueWithUnit(
+                    pt.point.value,
+                    valueFormat,
+                    unitLabel,
+                  )}${
                     hasPrevious && typeof pt.point.previousValue === 'number'
-                      ? `, kỳ trước ${pt.point.previousValue} ${unitLabel}`
+                      ? `, kỳ trước ${formatChartValueWithUnit(
+                          pt.point.previousValue,
+                          valueFormat,
+                          unitLabel,
+                        )}`
                       : ''
                   }`}
                   onMouseEnter={() => setActiveIndex(idx)}

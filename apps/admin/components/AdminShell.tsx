@@ -43,7 +43,7 @@ import {
   type AdminRole,
   type AdminUser,
 } from '../lib/roles';
-import { ErrorBanner } from './ui';
+import { ErrorBanner, InitialsAvatar } from './ui';
 
 const NAV_ICON_MAP: Record<AdminNavIconKey, LucideIcon> = {
   dashboard: BarChart3,
@@ -62,13 +62,6 @@ const NAV_ICON_MAP: Record<AdminNavIconKey, LucideIcon> = {
   compliance: ShieldCheck,
   system: Server,
 };
-
-function getUserInitials(name: string): string {
-  const parts = name.trim().split(/\s+/u).filter(Boolean);
-  if (parts.length === 0) return 'SH';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-}
 
 function isNavItemActive(pathname: string, item: AdminNavModuleDefinition): boolean {
   if (item.href === '/') {
@@ -113,7 +106,6 @@ export function AdminShell({
   );
 
   const breadcrumbs = useMemo(() => getBreadcrumbs(pathname), [pathname]);
-  const userInitials = useMemo(() => getUserInitials(user.name), [user.name]);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -235,9 +227,7 @@ export function AdminShell({
 
       <div className="mt-6 border-t border-[#E5E7EB] pt-3">
         <div className="flex items-center gap-2.5 px-1.5 py-1">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200/80 text-xs font-semibold text-[#111827]">
-            {userInitials}
-          </span>
+          <InitialsAvatar name={user.name} size="sm" className="shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-[#111827]">{user.name}</p>
             <p className="truncate text-[11px] font-medium text-[#6B7280]">{canonicalMeta.label}</p>

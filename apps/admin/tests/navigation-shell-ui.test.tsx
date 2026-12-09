@@ -289,6 +289,8 @@ describe('@shd/admin navigation registry, RBAC & Shared UI (WP02)', () => {
     expect(adminHtml).toContain('href="/gift-codes"');
     expect(adminHtml).toContain('href="/settings"');
     expect(adminHtml).toContain('href="/staff"');
+    expect(adminHtml).toContain('>NT<');
+    expect(adminHtml).not.toContain('N(');
     expect(adminHtml).toContain('Kiểm duyệt đề');
     expect(adminHtml).toContain('Nhân sự &amp; Quyền');
     expect(adminHtml).toContain('w-[268px]');

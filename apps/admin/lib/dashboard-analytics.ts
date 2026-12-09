@@ -295,3 +295,68 @@ export function buildDailyTrendSeries(input: {
   }
   return points;
 }
+
+export type ScoreHistogramBucketKey = '0-20' | '21-40' | '41-60' | '61-80' | '81-100';
+
+export interface ScoreHistogramBucketSpec {
+  key: ScoreHistogramBucketKey;
+  label: string;
+  min: number;
+  max: number;
+  isPassingRange: boolean;
+}
+
+export interface ScoreHistogramBucketValue extends ScoreHistogramBucketSpec {
+  count: number;
+  pct: number | null;
+}
+
+export const SCORE_HISTOGRAM_BUCKET_SPECS: readonly ScoreHistogramBucketSpec[] = [
+  { key: '0-20', label: '0–20%', min: 0, max: 20, isPassingRange: false },
+  { key: '21-40', label: '>20–40%', min: 20, max: 40, isPassingRange: false },
+  { key: '41-60', label: '>40–60%', min: 40, max: 60, isPassingRange: false },
+  { key: '61-80', label: '>60–80%', min: 60, max: 80, isPassingRange: true },
+  { key: '81-100', label: '>80–100%', min: 80, max: 100, isPassingRange: true },
+];
+
+/**
+ * Classifies a normalized 0..100 score using continuous non-overlapping half-open intervals:
+ * `[0, 20]`, `(20, 40]`, `(40, 60]`, `(60, 80]`, `(80, 100]`.
+ */
+export function classifyScoreHistogramBucket(scorePct: number): ScoreHistogramBucketKey | null {
+  if (!Number.isFinite(scorePct)) return null;
+  const clamped = Math.min(100, Math.max(0, scorePct));
+  if (clamped <= 20) return '0-20';
+  if (clamped <= 40) return '21-40';
+  if (clamped <= 60) return '41-60';
+  if (clamped <= 80) return '61-80';
+  return '81-100';
+}
+
+/**
+ * Aggregates raw numeric scores (integers or decimals) cleanly into the 5 continuous buckets.
+ */
+export function buildScoreHistogramBuckets(scores: readonly number[]): ScoreHistogramBucketValue[] {
+  const counts: Record<ScoreHistogramBucketKey, number> = {
+    '0-20': 0,
+    '21-40': 0,
+    '41-60': 0,
+    '61-80': 0,
+    '81-100': 0,
+  };
+  let validTotal = 0;
+  for (const score of scores) {
+    const key = classifyScoreHistogramBucket(score);
+    if (!key) continue;
+    counts[key] += 1;
+    validTotal += 1;
+  }
+  return SCORE_HISTOGRAM_BUCKET_SPECS.map((spec) => {
+    const count = counts[spec.key];
+    return {
+      ...spec,
+      count,
+      pct: validTotal > 0 ? Math.round((count / validTotal) * 100) : null,
+    };
+  });
+}

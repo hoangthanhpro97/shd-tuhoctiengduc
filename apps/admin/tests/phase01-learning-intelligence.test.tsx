@@ -480,7 +480,7 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
       'operations',
     ]);
 
-    // Data Readiness audit provenance snapshot rendered in UI across roles
+    // Data Readiness audit provenance snapshot rendered in UI for admin/auditor, hidden for DPO/teacher/advisor
     const adminUiHtml = renderToStaticMarkup(
       <DashboardClient
         data={adminPayload}
@@ -488,6 +488,7 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
       />,
     );
     expect(adminUiHtml).toContain('Snapshot kiểm toán · 05038cd');
+    expect(adminUiHtml).toContain('40 khả dụng đầy đủ · 14 có dữ liệu một phần');
 
     const dpoUiHtml = renderToStaticMarkup(
       <DashboardClient
@@ -495,7 +496,9 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
         user={{ email: 'dpo@shd.edu.vn', name: 'DPO', role: 'dpo' }}
       />,
     );
-    expect(dpoUiHtml).toContain('Phễu chuyển đổi người học');
-    expect(dpoUiHtml).toContain('Snapshot kiểm toán · 05038cd');
+    expect(dpoUiHtml).toContain('Trung tâm giám sát tuân thủ');
+    expect(dpoUiHtml).toContain('Tình trạng 6 chỉ số Consent');
+    expect(dpoUiHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
+    expect(dpoUiHtml).not.toContain('Trạng thái hệ thống');
   });
 });

@@ -4,11 +4,13 @@ import {
   computePeriodComparison,
   DATA_READINESS_BREAKDOWN,
   formatVnDateKey,
+  SCORE_HISTOGRAM_BUCKET_SPECS,
   type DashboardDateRange,
   type DashboardExamStandard,
   type LearningTrendPoint,
   type PeriodComparisonDelta,
   type RawDailySeriesRow,
+  type ScoreHistogramBucketKey,
 } from '../dashboard-analytics';
 import { hasAnyPermission, hasPermission, type AdminPermission } from '../permissions';
 import type { AnyAdminRole } from '../roles';
@@ -200,8 +202,98 @@ export interface ExecutiveActionItem {
   detail: string;
   count: number;
   actionType: 'drawer_missing_results' | 'link';
-  actionHref?: '/exams/reviews' | '/media' | '/leads' | '/students';
+  actionHref?: '/exams' | '/exams/reviews' | '/lessons' | '/media' | '/leads' | '/students';
   actionLabel: string;
+}
+
+export interface TeacherSkillScoreItem {
+  skillCode: string;
+  skillName: string;
+  sectionCount: number;
+  avgScorePct: number | null;
+  isSmallSample: boolean;
+}
+
+export interface TeacherScoreBucket {
+  key: '0-20' | '21-40' | '41-60' | '61-80' | '81-100';
+  label: string;
+  min: number;
+  max: number;
+  count: number;
+  pct: number | null;
+  isPassingRange: boolean;
+}
+
+export interface TeacherContentUnitSlice {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface TeacherWorkspaceData {
+  skillPerformance: TeacherSkillScoreItem[];
+  scoreHistogram: TeacherScoreBucket[];
+  publishedContentSlices: TeacherContentUnitSlice[];
+  pendingDraftsTotal: number;
+  draftsNeedingEditCount: number;
+  draftsAwaitingReviewCount: number;
+  stalePendingOver48h: number;
+  actionItems: ExecutiveActionItem[];
+}
+
+export interface AdvisorTierItem {
+  key: 'hot' | 'warm' | 'nurture' | 'unclassified';
+  label: string;
+  count: number;
+}
+
+export interface AdvisorLifecycleGroupItem {
+  key:
+    | 'seed_under18'
+    | 'ausbildung_ready'
+    | 'university_18b'
+    | 'skilled_worker_18b'
+    | 'general_referral'
+    | 'unclassified';
+  label: string;
+  count: number;
+}
+
+export interface AdvisorGoalItem {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface AdvisorWorkspaceData {
+  newLeadsInRange: number;
+  newLeadsComparison: PeriodComparisonDelta;
+  hotLeadsCount: number;
+  eligibleForCrmCount: number;
+  under18PendingGuardianCount: number;
+  activeLearnersCount: number;
+  anonymizedLearnersCount: number;
+  incompleteProfilesCount: number;
+  leadTiers: AdvisorTierItem[];
+  lifecycleGroups: AdvisorLifecycleGroupItem[];
+  learningGoals: AdvisorGoalItem[];
+  actionItems: ExecutiveActionItem[];
+}
+
+export interface DpoWorkspaceData {
+  totalLeads: number;
+  phoneVerifiedCount: number;
+  activeEducationConsentCount: number;
+  activeCareerConsentCount: number;
+  guardianVerifiedOrAdultCount: number;
+  eligibleForCrmCount: number;
+  under18PendingGuardianCount: number;
+  marketingOptOutCount: number;
+  dataRequestsTotal: number;
+  dataRequestsPending: number;
+  activeLearnersCount: number;
+  anonymizedLearnersCount: number;
+  actionItems: ExecutiveActionItem[];
 }
 
 export interface ExecutiveContentHealth {
@@ -259,6 +351,9 @@ export interface DashboardKpiData {
   conversion: ConversionKpiBlock | null;
   operations: OperationsKpiBlock;
   executive: ExecutiveKpiBlock;
+  teacherWorkspace: TeacherWorkspaceData | null;
+  advisorWorkspace: AdvisorWorkspaceData | null;
+  dpoWorkspace: DpoWorkspaceData | null;
   alerts: DashboardAlertItem[];
   demoContext: DemoIsolationContext | null;
   generatedAt: string;
@@ -362,6 +457,13 @@ export async function getDashboardKpiData(options?: {
   const crmConfigured = isRealOneCenterCrmConfigured();
 
   const canViewLeads = hasPermission(actorRole, 'leads:read');
+  const canViewCompliance = hasAnyPermission(actorRole, ['compliance:manage', 'audit:read']);
+  const canViewTeacherWorkspace = hasAnyPermission(actorRole, [
+    'exams:read',
+    'exams:approve',
+    'exams:publish',
+    'lessons:read',
+  ]);
   const canViewAcademicOps = hasAnyPermission(actorRole, [
     'exams:read',
     'exams:approve',
@@ -403,6 +505,14 @@ export async function getDashboardKpiData(options?: {
     prevAttemptSummaryRes,
     prevDailyTrendRes,
     prevEligibleLeadsRes,
+    teacherSkillRes,
+    teacherHistogramRes,
+    teacherLessonsBreakdownRes,
+    advisorPipelineRes,
+    prevAdvisorLeadsRes,
+    staffLearnerProfileSummaryRes,
+    staffGoalDistributionRes,
+    dpoRequestsSummaryRes,
   ] = await Promise.all([
     // 1. Attempt Metrics (total + split Full Test vs Skill-only)
     pool.query<{
@@ -860,6 +970,184 @@ export async function getDashboardKpiData(options?: {
           [prevCutoff, cutoff, filters.standard],
         )
       : Promise.resolve({ rows: [] }),
+    // 16. Teacher skill performance (result_section_scores under shd_staff_api)
+    canViewTeacherWorkspace
+      ? pool.query<{
+          skill_code: string;
+          skill_name: string;
+          section_count: number;
+          avg_pct: string | null;
+        }>(
+          `SELECT
+             sk.code AS skill_code,
+             sk.name AS skill_name,
+             COUNT(rss.id)::int AS section_count,
+             ROUND(AVG(CASE WHEN rss.max_score > 0 THEN (rss.score / rss.max_score) * 100 ELSE NULL END), 1)::text AS avg_pct
+           FROM result_section_scores rss
+           JOIN results r ON r.id = rss.result_id
+           JOIN exam_attempts ea ON ea.id = r.attempt_id
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           JOIN sections sec ON sec.id = rss.section_id
+           JOIN skills sk ON sk.id = sec.skill_id
+           WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
+             AND ${standardFilterSql2}
+           GROUP BY sk.id, sk.code, sk.name
+           ORDER BY AVG(CASE WHEN rss.max_score > 0 THEN (rss.score / rss.max_score) * 100 ELSE NULL END) ASC NULLS LAST, sk.name ASC`,
+          [cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 17. Teacher 5-bucket score histogram (results under shd_staff_api)
+    canViewTeacherWorkspace
+      ? pool.query<{
+          b0_20: number;
+          b21_40: number;
+          b41_60: number;
+          b61_80: number;
+          b81_100: number;
+        }>(
+          `SELECT
+             COUNT(*) FILTER (WHERE r.percentage <= 20)::int AS b0_20,
+             COUNT(*) FILTER (WHERE r.percentage > 20 AND r.percentage <= 40)::int AS b21_40,
+             COUNT(*) FILTER (WHERE r.percentage > 40 AND r.percentage <= 60)::int AS b41_60,
+             COUNT(*) FILTER (WHERE r.percentage > 60 AND r.percentage <= 80)::int AS b61_80,
+             COUNT(*) FILTER (WHERE r.percentage > 80)::int AS b81_100
+           FROM results r
+           JOIN exam_attempts ea ON ea.id = r.attempt_id
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)
+             AND ${standardFilterSql2}`,
+          [cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 18. Teacher published lessons breakdown by lesson_type
+    canViewTeacherWorkspace
+      ? pool.query<{
+          lesson_type: string;
+          cnt: number;
+        }>(
+          `SELECT
+             lesson_type,
+             COUNT(*)::int AS cnt
+           FROM learning_lessons
+           WHERE status = 'published'
+           GROUP BY lesson_type
+           ORDER BY cnt DESC, lesson_type ASC`,
+        )
+      : Promise.resolve({ rows: [] }),
+    // 19. Advisor lead tier & 5 lifecycle group counts (only when leads:read)
+    canViewLeads
+      ? pool.query<{
+          new_leads_in_range: number;
+          tier_hot: number;
+          tier_warm: number;
+          tier_nurture: number;
+          tier_unclassified: number;
+          grp_seed_under18: number;
+          grp_ausbildung_ready: number;
+          grp_university_18b: number;
+          grp_skilled_worker_18b: number;
+          grp_general_referral: number;
+          grp_unclassified: number;
+        }>(
+          `SELECT
+             COUNT(DISTINCT ld.id)::int AS new_leads_in_range,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'hot')::int AS tier_hot,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'warm')::int AS tier_warm,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'nurture')::int AS tier_nurture,
+             COUNT(DISTINCT ld.id) FILTER (
+               WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) IS NULL
+                  OR COALESCE(ld.lifecycle_tier, ld.lead_temperature) NOT IN ('hot', 'warm', 'nurture')
+             )::int AS tier_unclassified,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'seed_under18')::int AS grp_seed_under18,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'ausbildung_ready')::int AS grp_ausbildung_ready,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'university_18b')::int AS grp_university_18b,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'skilled_worker_18b')::int AS grp_skilled_worker_18b,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'general_referral')::int AS grp_general_referral,
+             COUNT(DISTINCT ld.id) FILTER (WHERE COALESCE(ld.lifecycle_group, 'unclassified') = 'unclassified')::int AS grp_unclassified
+           FROM leads ld
+           LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
+           LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+           LEFT JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, ld.created_at) >= $1)
+             AND (
+               $2::text = 'all'
+               OR (es.id IS NOT NULL AND ${standardFilterSql2})
+             )`,
+          [cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 20. Previous period new leads count for advisor comparison
+    canViewLeads && cutoff && prevCutoff
+      ? pool.query<{ prev_new_leads: number }>(
+          `SELECT
+             COUNT(DISTINCT ld.id)::int AS prev_new_leads
+           FROM leads ld
+           LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
+           LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+           LEFT JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE COALESCE(ea.started_at, ld.created_at) >= $1
+             AND COALESCE(ea.started_at, ld.created_at) < $2
+             AND (
+               $3::text = 'all'
+               OR (es.id IS NOT NULL AND ${standardFilterSql3})
+             )`,
+          [prevCutoff, cutoff, filters.standard],
+        )
+      : Promise.resolve({ rows: [] }),
+    // 21. Staff learner completeness & anonymization summary via Security Barrier View v_staff_learners
+    canViewLeads || canViewCompliance
+      ? pool.query<{
+          active_learners: number;
+          anonymized_learners: number;
+          incomplete_learners: number;
+        }>(
+          `SELECT
+             COUNT(*) FILTER (WHERE lr.anonymized_at IS NULL)::int AS active_learners,
+             COUNT(*) FILTER (WHERE lr.anonymized_at IS NOT NULL)::int AS anonymized_learners,
+             COUNT(*) FILTER (
+               WHERE lr.anonymized_at IS NULL
+                 AND (lr.learning_goal_code IS NULL OR lr.target_level_code IS NULL OR lr.phone_verified_at IS NULL)
+             )::int AS incomplete_learners
+           FROM v_staff_learners lr`,
+        )
+      : Promise.resolve({ rows: [] }),
+    // 22. Advisor learner goal distribution via v_staff_learners + learning_goals
+    canViewLeads
+      ? pool.query<{
+          goal_key: string;
+          goal_label: string;
+          cnt: number;
+        }>(
+          `SELECT
+             COALESCE(lr.learning_goal_code, 'unassigned') AS goal_key,
+             COALESCE(lg.name, 'Chưa cập nhật mục tiêu') AS goal_label,
+             COUNT(*)::int AS cnt
+           FROM v_staff_learners lr
+           LEFT JOIN learning_goals lg ON lg.code = lr.learning_goal_code
+           WHERE lr.anonymized_at IS NULL
+           GROUP BY 1, 2
+           ORDER BY cnt DESC, goal_label ASC`,
+        )
+      : Promise.resolve({ rows: [] }),
+    // 23. DPO compliance requests & opt-out summary (only when compliance:read)
+    canViewCompliance
+      ? pool.query<{
+          total_requests: number;
+          pending_requests: number;
+          marketing_opt_outs: number;
+        }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM data_requests) AS total_requests,
+             (SELECT COUNT(*)::int FROM data_requests WHERE status = 'pending') AS pending_requests,
+             (SELECT COUNT(*)::int FROM leads WHERE marketing_opt_out_at IS NOT NULL) AS marketing_opt_outs`,
+        )
+      : Promise.resolve({ rows: [] }),
   ]);
 
   const dbLatencyMs = Math.max(1, Date.now() - queryStartMs);
@@ -1246,7 +1534,7 @@ export async function getDashboardKpiData(options?: {
       title: 'Audio cần bổ sung metadata',
       detail:
         contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
-          ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học chưa gắn liên kết asset.`
+          ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học âm thanh chưa gắn liên kết tài nguyên (trên tổng ${contentHealth.publishedLessons} bài xuất bản).`
           : 'Tất cả tài nguyên audio và bài học đã đầy đủ metadata.',
       count: contentHealth.audioMissingSizeCount,
       actionType: 'link',
@@ -1429,6 +1717,285 @@ export async function getDashboardKpiData(options?: {
 
   const nowIso = now.toISOString();
 
+  // Build role-scoped workspaces strictly guarded by RBAC (zero cross-role data leakage)
+  let teacherWorkspace: TeacherWorkspaceData | null = null;
+  if (canViewTeacherWorkspace) {
+    const skillPerformance: TeacherSkillScoreItem[] = teacherSkillRes.rows.map((row) => ({
+      skillCode: row.skill_code,
+      skillName: row.skill_name,
+      sectionCount: row.section_count,
+      avgScorePct: row.avg_pct !== null ? Number(row.avg_pct) : null,
+      isSmallSample: row.section_count < 5,
+    }));
+
+    const histRow = teacherHistogramRes.rows[0];
+    const countsByKey: Record<ScoreHistogramBucketKey, number> = {
+      '0-20': histRow?.b0_20 ?? 0,
+      '21-40': histRow?.b21_40 ?? 0,
+      '41-60': histRow?.b41_60 ?? 0,
+      '61-80': histRow?.b61_80 ?? 0,
+      '81-100': histRow?.b81_100 ?? 0,
+    };
+    const totalHistogramCount = Object.values(countsByKey).reduce((sum, c) => sum + c, 0);
+    const scoreHistogram: TeacherScoreBucket[] = SCORE_HISTOGRAM_BUCKET_SPECS.map((spec) => {
+      const count = countsByKey[spec.key];
+      return {
+        ...spec,
+        count,
+        pct: totalHistogramCount > 0 ? Math.round((count / totalHistogramCount) * 100) : null,
+      };
+    });
+
+    const lessonTypeLabels: Record<string, string> = {
+      diktat: 'Diktat',
+      sprechen: 'Sprechen',
+      schreiben: 'Schreiben',
+      hoeren: 'Hören',
+      lesen: 'Lesen',
+    };
+    const publishedContentSlices: TeacherContentUnitSlice[] = [
+      { key: 'exams', label: 'Đề thi xuất bản', count: publishedExamsCount },
+      ...teacherLessonsBreakdownRes.rows.map((row) => ({
+        key: `lesson-${row.lesson_type}`,
+        label: lessonTypeLabels[row.lesson_type] ?? row.lesson_type,
+        count: row.cnt,
+      })),
+    ];
+
+    const draftsNeedingEditCount = (draftPipeline?.draft ?? 0) + (draftPipeline?.rejected ?? 0);
+    const draftsAwaitingReviewCount = (draftPipeline?.aiChecked ?? 0) + (draftPipeline?.approved ?? 0);
+
+    const teacherActionItems: ExecutiveActionItem[] = [
+      {
+        id: 'teacher-drafts-need-edit',
+        tone: draftsNeedingEditCount > 0 ? 'warning' : 'success',
+        title: 'Bản nháp đề thi cần chỉnh sửa',
+        detail:
+          draftsNeedingEditCount > 0
+            ? `${draftPipeline?.draft ?? 0} bản nháp mới · ${draftPipeline?.rejected ?? 0} bản cần sửa lại.`
+            : 'Không có bản nháp cần biên tập lại.',
+        count: draftsNeedingEditCount,
+        actionType: 'link',
+        actionHref: '/exams',
+        actionLabel: 'Mở ngân hàng đề',
+      },
+      {
+        id: 'teacher-drafts-review-queue',
+        tone: draftsAwaitingReviewCount > 0 ? 'warning' : 'info',
+        title: 'Đề thi chờ kiểm duyệt / xuất bản',
+        detail:
+          draftsAwaitingReviewCount > 0
+            ? `${draftPipeline?.aiChecked ?? 0} chờ GV duyệt · ${draftPipeline?.approved ?? 0} chờ xuất bản${
+                contentHealth.stalePendingOver48h > 0
+                  ? ` (${contentHealth.stalePendingOver48h} quá 48h)`
+                  : ''
+              }.`
+            : 'Hàng đợi kiểm duyệt đề thi đang sạch.',
+        count: draftsAwaitingReviewCount,
+        actionType: 'link',
+        actionHref: '/exams/reviews',
+        actionLabel: 'Kiểm duyệt đề',
+      },
+      {
+        id: 'teacher-missing-results',
+        tone: openSubmittedMissingResultCount > 0 ? 'danger' : 'success',
+        title: 'Bài thi đã nộp thiếu kết quả',
+        detail:
+          openSubmittedMissingResultCount > 0
+            ? `${openSubmittedMissingResultCount} lượt đã nộp chưa có bản ghi điểm (chế độ chỉ đọc, không PII).`
+            : 'Tất cả lượt nộp bài đều đã có kết quả chấm.',
+        count: openSubmittedMissingResultCount,
+        actionType: 'drawer_missing_results',
+        actionLabel: 'Mở danh sách đối soát',
+      },
+      {
+        id: 'teacher-lessons-media-review',
+        tone:
+          contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
+            ? 'info'
+            : 'success',
+        title: 'Học liệu & Audio cần rà soát',
+        detail:
+          contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
+            ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học âm thanh chưa gắn liên kết tài nguyên (trên tổng ${contentHealth.publishedLessons} bài xuất bản).`
+            : 'Toàn bộ học liệu và tệp audio đều đã gắn đủ thông tin.',
+        count: contentHealth.lessonsMissingAudioFkCount + contentHealth.audioMissingSizeCount,
+        actionType: 'link',
+        actionHref: '/lessons',
+        actionLabel: 'Kiểm tra học liệu',
+      },
+    ];
+
+    teacherWorkspace = {
+      skillPerformance,
+      scoreHistogram,
+      publishedContentSlices,
+      pendingDraftsTotal: pendingDraftsCount,
+      draftsNeedingEditCount,
+      draftsAwaitingReviewCount,
+      stalePendingOver48h: contentHealth.stalePendingOver48h,
+      actionItems: teacherActionItems,
+    };
+  }
+
+  let advisorWorkspace: AdvisorWorkspaceData | null = null;
+  if (canViewLeads && conversion) {
+    const advRow = advisorPipelineRes.rows[0];
+    const learnerSummary = staffLearnerProfileSummaryRes.rows[0];
+    const newLeadsInRange = advRow?.new_leads_in_range ?? conversion.totalLeads;
+    const prevNewLeads = hasPreviousBounds
+      ? (prevAdvisorLeadsRes.rows[0]?.prev_new_leads ?? 0)
+      : null;
+    const incompleteProfilesCount = learnerSummary?.incomplete_learners ?? 0;
+
+    const leadTiers: AdvisorTierItem[] = [
+      { key: 'hot', label: 'Hot Lead (Ưu tiên ngay)', count: advRow?.tier_hot ?? 0 },
+      { key: 'warm', label: 'Warm Lead (Đang quan tâm)', count: advRow?.tier_warm ?? 0 },
+      { key: 'nurture', label: 'Nurture (Ươm mầm dài hạn)', count: advRow?.tier_nurture ?? 0 },
+      { key: 'unclassified', label: 'Chưa phân tầng', count: advRow?.tier_unclassified ?? 0 },
+    ];
+
+    const lifecycleGroups: AdvisorLifecycleGroupItem[] = [
+      { key: 'seed_under18', label: 'Ươm mầm THCS / THPT (<18)', count: advRow?.grp_seed_under18 ?? 0 },
+      { key: 'ausbildung_ready', label: 'Sẵn sàng Ausbildung (18–24)', count: advRow?.grp_ausbildung_ready ?? 0 },
+      { key: 'university_18b', label: 'Sinh viên ĐH (§18b)', count: advRow?.grp_university_18b ?? 0 },
+      { key: 'skilled_worker_18b', label: 'Lao động tay nghề (§18b)', count: advRow?.grp_skilled_worker_18b ?? 0 },
+      { key: 'general_referral', label: 'Nguồn giới thiệu chung', count: advRow?.grp_general_referral ?? 0 },
+      { key: 'unclassified', label: 'Chưa phân nhóm vòng đời', count: advRow?.grp_unclassified ?? 0 },
+    ];
+
+    const learningGoals: AdvisorGoalItem[] = staffGoalDistributionRes.rows.map((row) => ({
+      key: row.goal_key,
+      label: row.goal_label,
+      count: row.cnt,
+    }));
+
+    const advisorActionItems: ExecutiveActionItem[] = [
+      {
+        id: 'advisor-eligible-leads',
+        tone: conversion.eligibleForCrmCount > 0 ? 'success' : 'info',
+        title: 'Lead đủ điều kiện tư vấn',
+        detail:
+          conversion.eligibleForCrmCount > 0
+            ? `${conversion.eligibleForCrmCount} Lead đủ ĐK SĐT + đồng ý tư vấn + phụ huynh <18.`
+            : `0/${conversion.totalLeads} Lead đủ toàn bộ ĐK (đang thiếu đồng ý tư vấn hoặc xác nhận <18).`,
+        count: conversion.eligibleForCrmCount,
+        actionType: 'link',
+        actionHref: '/leads',
+        actionLabel: 'Mở danh sách Lead',
+      },
+      {
+        id: 'advisor-under18-guardian',
+        tone: under18PendingGuardian > 0 ? 'warning' : 'success',
+        title: 'Lead <18 chờ xác minh phụ huynh',
+        detail:
+          under18PendingGuardian > 0
+            ? `${under18PendingGuardian} hồ sơ dưới 18 tuổi đang tạm giữ chờ phụ huynh duyệt trước khi liên hệ.`
+            : 'Không có hồ sơ <18 chờ xác nhận phụ huynh.',
+        count: under18PendingGuardian,
+        actionType: 'link',
+        actionHref: '/leads',
+        actionLabel: 'Kiểm tra hồ sơ <18',
+      },
+      {
+        id: 'advisor-incomplete-profiles',
+        tone: incompleteProfilesCount > 0 ? 'warning' : 'success',
+        title: 'Hồ sơ học viên cần bổ sung',
+        detail:
+          incompleteProfilesCount > 0
+            ? `${incompleteProfilesCount} hồ sơ đang hoạt động thiếu mục tiêu học, trình độ đích hoặc SĐT xác thực.`
+            : 'Tất cả hồ sơ đang hoạt động đều đủ thông tin tư vấn.',
+        count: incompleteProfilesCount,
+        actionType: 'link',
+        actionHref: '/students',
+        actionLabel: 'Mở danh bạ học viên',
+      },
+    ];
+
+    advisorWorkspace = {
+      newLeadsInRange,
+      newLeadsComparison: computePeriodComparison({
+        current: newLeadsInRange,
+        previous: prevNewLeads,
+        range: filters.range,
+        unit: 'count',
+      }),
+      hotLeadsCount: conversion.hotProgramLeads,
+      eligibleForCrmCount: conversion.eligibleForCrmCount,
+      under18PendingGuardianCount: under18PendingGuardian,
+      activeLearnersCount: learnerSummary?.active_learners ?? 0,
+      anonymizedLearnersCount: learnerSummary?.anonymized_learners ?? 0,
+      incompleteProfilesCount,
+      leadTiers,
+      lifecycleGroups,
+      learningGoals,
+      actionItems: advisorActionItems,
+    };
+  }
+
+  let dpoWorkspace: DpoWorkspaceData | null = null;
+  if (canViewCompliance) {
+    const dpoRow = dpoRequestsSummaryRes.rows[0];
+    const learnerSummary = staffLearnerProfileSummaryRes.rows[0];
+    const dataRequestsTotal = dpoRow?.total_requests ?? 0;
+    const dataRequestsPending = dpoRow?.pending_requests ?? 0;
+    const marketingOptOutCount = dpoRow?.marketing_opt_outs ?? 0;
+    const totalLeadsCount = conversion?.totalLeads ?? 0;
+
+    dpoWorkspace = {
+      totalLeads: totalLeadsCount,
+      phoneVerifiedCount: conversion?.phoneVerifiedCount ?? 0,
+      activeEducationConsentCount: conversion?.educationConsentCount ?? 0,
+      activeCareerConsentCount: conversion?.careerMarketingConsentCount ?? 0,
+      guardianVerifiedOrAdultCount: conversion?.guardianVerifiedOrAdultCount ?? 0,
+      eligibleForCrmCount: conversion?.eligibleForCrmCount ?? 0,
+      under18PendingGuardianCount: under18PendingGuardian,
+      marketingOptOutCount,
+      dataRequestsTotal,
+      dataRequestsPending,
+      activeLearnersCount: learnerSummary?.active_learners ?? 0,
+      anonymizedLearnersCount: learnerSummary?.anonymized_learners ?? 0,
+      actionItems: [
+        {
+          id: 'dpo-under18-guardian',
+          tone: under18PendingGuardian > 0 ? 'warning' : 'success',
+          title: 'Xác minh đồng ý phụ huynh (<18)',
+          detail:
+            under18PendingGuardian > 0
+              ? `${under18PendingGuardian} hồ sơ <18 chưa có xác minh phụ huynh hợp lệ.`
+              : 'Không có hồ sơ <18 tồn đọng chờ xác minh phụ huynh.',
+          count: under18PendingGuardian,
+          actionType: 'link',
+          actionHref: '/leads',
+          actionLabel: 'Rà soát hồ sơ <18',
+        },
+        {
+          id: 'dpo-data-requests',
+          tone: dataRequestsPending > 0 ? 'danger' : 'info',
+          title: 'Yêu cầu quyền dữ liệu (Data Requests)',
+          detail:
+            dataRequestsPending > 0
+              ? `${dataRequestsPending} yêu cầu xuất/xóa/ẩn danh dữ liệu đang chờ DPO xử lý.`
+              : `Tổng ${dataRequestsTotal} yêu cầu quyền dữ liệu · 0 tồn đọng.`,
+          count: dataRequestsPending,
+          actionType: 'link',
+          actionHref: '/students',
+          actionLabel: 'Mở danh bạ học viên',
+        },
+        {
+          id: 'dpo-opt-outs',
+          tone: marketingOptOutCount > 0 ? 'warning' : 'info',
+          title: 'Thu hồi Consent & Opt-out tiếp thị',
+          detail: `${marketingOptOutCount} Lead đã bật chặn liên hệ tiếp thị · ${conversion?.careerMarketingConsentCount ?? 0}/${totalLeadsCount} Lead có đồng ý tư vấn hợp lệ.`,
+          count: marketingOptOutCount,
+          actionType: 'link',
+          actionHref: '/leads',
+          actionLabel: 'Kiểm tra trạng thái Consent',
+        },
+      ],
+    };
+  }
+
   return {
     filters,
     academic: {
@@ -1470,6 +2037,9 @@ export async function getDashboardKpiData(options?: {
       },
     },
     executive,
+    teacherWorkspace,
+    advisorWorkspace,
+    dpoWorkspace,
     alerts,
     demoContext,
     generatedAt: nowIso,

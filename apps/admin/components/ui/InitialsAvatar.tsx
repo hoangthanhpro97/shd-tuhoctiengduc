@@ -1,6 +1,12 @@
 export function getNameInitials(name: string): string {
-  const cleaned = name.replace(/\*+/gu, '').trim();
-  const parts = cleaned.split(/\s+/u).filter(Boolean);
+  const cleaned = name
+    .replace(/\([^)]*\)/gu, ' ')
+    .replace(/\*+/gu, '')
+    .trim();
+  const parts = cleaned
+    .split(/\s+/u)
+    .map((p) => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+    .filter(Boolean);
   if (parts.length === 0) return 'SH';
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();

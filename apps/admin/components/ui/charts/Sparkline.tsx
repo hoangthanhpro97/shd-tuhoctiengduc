@@ -1,8 +1,11 @@
 'use client';
 
+import { formatChartValue, type ChartValueFormat } from './chart-utils';
+
 export interface SparklineProps {
   values: readonly number[];
   label: string;
+  valueFormat?: ChartValueFormat;
   strokeColor?: string;
   height?: number;
   width?: number;
@@ -15,6 +18,7 @@ export interface SparklineProps {
 export function Sparkline({
   values,
   label,
+  valueFormat = 'integer',
   strokeColor = '#DA2527',
   height = 24,
   width = 84,
@@ -46,9 +50,11 @@ export function Sparkline({
     );
   }
 
-  const maxVal = Math.max(...values, 1);
+  const maxVal =
+    valueFormat === 'percent' ? Math.min(100, Math.max(...values, 1)) : Math.max(...values, 1);
   const minVal = Math.min(...values, 0);
   const span = Math.max(1, maxVal - minVal);
+  const latestFormatted = formatChartValue(values[values.length - 1] ?? 0, valueFormat);
   const padX = 4;
   const padY = 4;
   const innerW = width - padX * 2;
@@ -80,6 +86,7 @@ export function Sparkline({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <title>{`${label}: ${latestFormatted}`}</title>
       <circle cx={last.x} cy={last.y} r={2} fill={strokeColor} />
     </svg>
   );

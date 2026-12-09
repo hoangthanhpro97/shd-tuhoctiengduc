@@ -42,8 +42,8 @@ export function ExecutiveKpiCard({
   return (
     <article className="relative flex flex-col justify-between rounded-lg border border-[#E5E7EB] bg-white p-4">
       <div>
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-xs font-medium text-[#6B7280]">{title}</p>
+        <div className="flex min-h-[2.25rem] items-start justify-between gap-2">
+          <p className="line-clamp-2 text-xs font-medium leading-[1.125rem] text-[#6B7280]">{title}</p>
 
           <button
             type="button"

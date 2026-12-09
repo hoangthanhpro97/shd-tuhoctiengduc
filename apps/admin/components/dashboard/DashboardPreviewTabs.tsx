@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { DashboardTabKey } from '../../lib/dashboard-analytics';
 import type { DashboardKpiData, WrongQuestionItem } from '../../lib/server/kpi-service';
 import { DataTable, StatusBadge, type DataTableColumn } from '../ui';
-import { DistributionBarChart } from '../ui/charts';
+import { DistributionBarChart, ScoreHistogramChart } from '../ui/charts';
 
 export interface DashboardTabPanelProps {
   tab: Exclude<DashboardTabKey, 'overview'>;
@@ -227,25 +227,44 @@ export function DashboardSecondaryTabPanel({
         </div>
 
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-4">
-            <h3 className="text-sm font-semibold text-[#111827]">
-              Lượt thi &amp; Đề xuất bản theo chuẩn
-            </h3>
-            <p className="mt-0.5 text-xs text-[#6B7280]">
-              Tổng hợp theo chuẩn khảo thí và trình độ CEFR.
-            </p>
-            <div className="mt-4">
-              <DistributionBarChart
-                ariaLabel="Phân bố lượt thi theo chuẩn khảo thí"
-                items={data.academic.distribution.map((item) => ({
-                  key: `${item.standardCode}-${item.levelCode}`,
-                  label: item.label,
-                  value: item.attempts,
-                  meta: `${item.publishedExams} đề`,
-                  color: '#111827',
-                }))}
-              />
+          <div className="space-y-5 lg:col-span-4">
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+              <h3 className="text-sm font-semibold text-[#111827]">
+                Lượt thi &amp; Đề xuất bản theo chuẩn
+              </h3>
+              <p className="mt-0.5 text-xs text-[#6B7280]">
+                Tổng hợp theo chuẩn khảo thí và trình độ CEFR.
+              </p>
+              <div className="mt-4">
+                <DistributionBarChart
+                  ariaLabel="Phân bố lượt thi theo chuẩn khảo thí"
+                  items={data.academic.distribution.map((item) => ({
+                    key: `${item.standardCode}-${item.levelCode}`,
+                    label: item.label,
+                    value: item.attempts,
+                    meta: `${item.publishedExams} đề`,
+                    color: '#111827',
+                  }))}
+                />
+              </div>
             </div>
+
+            {data.teacherWorkspace && (
+              <div className="rounded-lg border border-[#E5E7EB] bg-white p-5">
+                <h3 className="text-sm font-semibold text-[#111827]">
+                  Phân bố điểm thang 100
+                </h3>
+                <p className="mt-0.5 text-xs text-[#6B7280]">
+                  5 dải điểm thực tế của bài thi đã chấm.
+                </p>
+                <div className="mt-3">
+                  <ScoreHistogramChart
+                    buckets={data.teacherWorkspace.scoreHistogram}
+                    ariaLabel="Phân bố điểm thang 100 trên tab Học thuật"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 lg:col-span-8">

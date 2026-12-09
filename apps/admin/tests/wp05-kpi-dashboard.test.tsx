@@ -316,8 +316,8 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     const adminHtml = renderToStaticMarkup(
       <DashboardClient data={adminData} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
     );
-    expect(adminHtml).toContain('Tổng quan hoạt động');
-    expect(adminHtml).toContain('Learning Intelligence · SHD Tự Học Tiếng Đức');
+    expect(adminHtml).toContain('Trung tâm điều hành');
+    expect(adminHtml).toContain('Learning Intelligence · Toàn nền tảng SHD Tự Học Tiếng Đức');
     // Tier 1 — 6 Executive KPI Cards
     expect(adminHtml).toContain('Người bắt đầu thi');
     expect(adminHtml).toContain('Lượt thi');

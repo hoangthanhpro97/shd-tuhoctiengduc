@@ -3,6 +3,7 @@
 import { EmptyState } from '../EmptyState';
 import { ErrorBanner } from '../ErrorBanner';
 import { LoadingSkeleton } from '../LoadingSkeleton';
+import { formatChartValue, type ChartValueFormat } from './chart-utils';
 
 export interface DistributionBarItem {
   key: string;
@@ -16,6 +17,7 @@ export interface DistributionBarItem {
 export interface DistributionBarChartProps {
   items: readonly DistributionBarItem[];
   ariaLabel: string;
+  valueFormat?: ChartValueFormat;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -26,6 +28,7 @@ export interface DistributionBarChartProps {
 export function DistributionBarChart({
   items,
   ariaLabel,
+  valueFormat = 'integer',
   loading = false,
   error = null,
   onRetry,
@@ -42,22 +45,26 @@ export function DistributionBarChart({
     return <EmptyState title={emptyTitle} className={className} />;
   }
 
-  const maxFallback = Math.max(1, ...items.map((item) => item.maxTarget ?? item.value));
+  const maxFallback =
+    valueFormat === 'percent'
+      ? 100
+      : Math.max(1, ...items.map((item) => item.maxTarget ?? item.value));
 
   return (
     <div className={`space-y-3 ${className}`.trim()} role="region" aria-label={ariaLabel}>
       {items.map((item) => {
         const denom = Math.max(1, item.maxTarget ?? maxFallback);
-        const pct = Math.min(100, Math.round((item.value / denom) * 100));
+        const rawPct = (item.value / denom) * 100;
+        const pct = item.value > 0 ? Math.min(100, Math.max(1.5, Number(rawPct.toFixed(1)))) : 0;
         const fill = item.color ?? '#111827';
         return (
           <div key={item.key} className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate font-medium text-[#111827]">{item.label}</span>
               <span className="shrink-0 font-semibold text-[#111827] tabular-nums">
-                {item.value.toLocaleString('vi-VN')}
+                {formatChartValue(item.value, valueFormat)}
                 {item.maxTarget ? (
-                  <span className="font-normal text-[#6B7280]"> / {item.maxTarget.toLocaleString('vi-VN')}</span>
+                  <span className="font-normal text-[#6B7280]"> / {formatChartValue(item.maxTarget, valueFormat)}</span>
                 ) : null}
                 {item.meta ? (
                   <span className="ml-1.5 font-medium text-[#6B7280]">· {item.meta}</span>
