@@ -162,6 +162,7 @@ export async function checkDrift() {
   const env = loadEnvMap(rootDir);
   const strictSec06 = process.argv.includes('--strict-sec06');
   const require0044 = process.argv.includes('--require-0044');
+  const require0045 = process.argv.includes('--require-0045');
   const isTestTarget = process.argv.includes('--test');
   const connectionString = isTestTarget
     ? (
@@ -314,6 +315,41 @@ export async function checkDrift() {
       console.log('✓ Bất biến P2-DB-VIEWS (0044): 6 security_barrier views thuộc shd_analytics_owner (0 quyền ghi), CẤM SELECT trực tiếp khỏi shd_staff_api/shd_readonly/PUBLIC và bảo toàn quyền nghiệp vụ shd_app/shd_worker.');
     } else {
       console.log('ℹ️  Migration 0044 chưa áp dụng trên DB này; chạy với --require-0044 trên TEST_DATABASE_URL sau khi migrate 0044.');
+    }
+
+    const mig0045Res = await client
+      .query(`SELECT 1 FROM "__shd_migrations" WHERE "name" = '0045_p2_db_hotfixes.sql' LIMIT 1`)
+      .catch(() => ({ rowCount: 0 }));
+    const verify0045 = require0045 || (mig0045Res.rowCount ?? 0) > 0;
+    if (verify0045) {
+      const schemaPrivRes = await client.query(
+        `SELECT
+           has_schema_privilege('shd_analytics_owner', 'public', 'USAGE') AS has_usage,
+           has_schema_privilege('shd_analytics_owner', 'public', 'CREATE') AS has_create`,
+      );
+      const priv = schemaPrivRes.rows[0];
+      if (!priv?.has_usage || priv?.has_create) {
+        throw new Error(
+          `Vi phạm Least Privilege 0045 trên shd_analytics_owner: USAGE=${String(priv?.has_usage)}, CREATE=${String(priv?.has_create)} (yêu cầu USAGE=true, CREATE=false)!`,
+        );
+      }
+      const hotfixFnRes = await client.query(
+        `SELECT p.proname AS fn_name, p.prosecdef
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public'
+           AND p.proname = ANY($1::text[])`,
+        [['check_learner_career_consent_eligibility', 'record_consent', 'start_audio_play']],
+      );
+      const fnNames = new Set(hotfixFnRes.rows.filter((r) => r.prosecdef).map((r) => r.fn_name));
+      for (const reqFn of ['check_learner_career_consent_eligibility', 'record_consent', 'start_audio_play']) {
+        if (!fnNames.has(reqFn)) {
+          throw new Error(`Thiếu SECURITY DEFINER function [${reqFn}] của Migration 0045!`);
+        }
+      }
+      console.log('✓ Bất biến P2-DB-HOTFIX (0045): shd_analytics_owner chỉ giữ USAGE (CREATE revoked), check_learner_career_consent_eligibility & atomic start_audio_play sẵn sàng.');
+    } else {
+      console.log('ℹ️  Migration 0045 chưa áp dụng trên DB này; chạy với --require-0045 trên TEST_DATABASE_URL sau khi migrate 0045.');
     }
 
     // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)

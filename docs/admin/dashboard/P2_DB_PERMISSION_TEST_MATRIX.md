@@ -34,8 +34,8 @@ Kết quả rà soát toàn bộ `packages/db/drizzle/0000`–`0043`, `pg_proc`,
 | Quyền ghi (`INSERT/UPDATE/DELETE/TRUNCATE`) trên bảng | Có toàn quyền ghi trên **13 bảng PII/Lead/Auth/CRM** | **ZERO** trên mọi `BASE TABLE` (đã xác minh live `role_table_grants`) |
 | Quyền `SELECT` trên bảng PII (`learners`, `guardians`) | Có full `SELECT` | **ZERO** (`42501`) |
 | Quyền `SELECT` trên bảng nguồn P2 | Full-table `SELECT` | **Column-level `SELECT` tối thiểu** trên đúng 9 bảng (loại bỏ hash/IP/details/raw JSONB/password/email/name) |
-| Quyền schema `public` | `USAGE, CREATE` | `USAGE, CREATE` *(cần thiết trong PostgreSQL để `shd_migrator` gọi `ALTER VIEW ... OWNER TO shd_analytics_owner`; bản thân role là `NOLOGIN` và không có `SUPERUSER`/`BYPASSRLS`)* |
-| Kết luận lựa chọn | Giữ cho `v_masked_*` & `v_staff_learners` cũ (`0005`–`0043`) | **ĐƯỢC CHỌN sở hữu 6 Analytics Views mới trong `0044`** |
+| Quyền schema `public` | `USAGE, CREATE` | `USAGE` *(sau `0045`: `CREATE` chỉ tạm giữ ở `0044` để `shd_migrator` gọi `ALTER VIEW ... OWNER TO`, sau đó Migration `0045` thu hồi triệt để `CREATE` khỏi `shd_analytics_owner`; role là `NOLOGIN`, không `SUPERUSER`/`BYPASSRLS`)* |
+| Kết luận lựa chọn | Giữ cho `v_masked_*` & `v_staff_learners` cũ (`0005`–`0043`) | **ĐƯỢC CHỌN sở hữu 6 Analytics Views mới trong `0044` (`USAGE`-only từ `0045`)** |
 
 ---
 
@@ -54,6 +54,12 @@ Kết quả rà soát toàn bộ `packages/db/drizzle/0000`–`0043`, `pg_proc`,
 | **`14 PROTECTED_TABLES` ghi** (`INV-34`) | **`42501` DENIED** | **`42501` DENIED** | **`42501` DENIED** | `0` quyền `INSERT/UPDATE/DELETE` trực tiếp | `INV-34 PASS` (`check-drift.mjs`) |
 | **`6 Security Barrier Views mới`** (`0044`) | **`SELECT` PASS (6/6)** | **`SELECT` PASS (6/6)** | **`42501` DENIED (6/6)** | **`42501` DENIED (6/6)** cho cả `shd_app` & `shd_worker` | Live `verify-p2-db-views.mjs --with-rollback-reapply` PASS |
 | `SET ROLE shd_migrator` (leo thang) | **`42501` DENIED** | **`42501` DENIED** | **`42501` DENIED** | Non-member | Negative escalation checks PASS |
+
+> [!NOTE]
+> **Bổ sung sau `P2-DB-HOTFIX` (Migration `0045` trên Docker `shd_test`):**
+> - Thêm RPC `SECURITY DEFINER` `check_learner_career_consent_eligibility(varchar, uuid, uuid)` (`OWNER TO shd_auth_admin`, chỉ cấp `EXECUTE` cho `shd_app`, `0` PII) thay thế truy vấn trực tiếp `learners`/`guardians` trong `lead-gate-service.ts`.
+> - Cấp bổ sung duy nhất `SELECT (total_attempts_count) ON leads` cho role nội bộ `NOLOGIN` `shd_attempt_mgr` để sửa lỗi `42501` khi `start_attempt()` tăng bộ đếm lượt thi cho visitor quay lại.
+> - Thu hồi `CREATE ON SCHEMA public` khỏi `shd_analytics_owner` (`USAGE` only). Chi tiết 10 kịch bản & test concurrency xem [P2_DB_HOTFIX_TEST_EVIDENCE.md](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/docs/admin/dashboard/P2_DB_HOTFIX_TEST_EVIDENCE.md).
 
 ---
 

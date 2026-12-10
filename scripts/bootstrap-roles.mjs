@@ -115,35 +115,40 @@ async function bootstrap() {
     await client.query(`GRANT CONNECT ON DATABASE shd_test TO shd_migrator, shd_app, shd_worker, shd_staff_api, shd_readonly;`);
     console.log('✓ Đã thiết lập DB ownership và quyền CONNECT.');
 
-    // Connect to shd_tuhoctiengduc to setup schema permissions
-    const appDbClient = new pg.Client({
-      host: env.POSTGRES_HOST || '127.0.0.1',
-      port: Number(env.POSTGRES_PORT) || 5432,
-      user: env.POSTGRES_USER || 'postgres',
-      password: env.POSTGRES_PASSWORD,
-      database: 'shd_tuhoctiengduc',
-    });
-    await appDbClient.connect();
-    await appDbClient.query(`
-      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner;
-      GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly;
-    `);
-    await appDbClient.end();
+    for (const dbName of ['shd_tuhoctiengduc', 'shd_test']) {
+      const targetClient = new pg.Client({
+        host: env.POSTGRES_HOST || '127.0.0.1',
+        port: Number(env.POSTGRES_PORT) || 5432,
+        user: env.POSTGRES_USER || 'postgres',
+        password: env.POSTGRES_PASSWORD,
+        database: dbName,
+      });
+      await targetClient.connect();
+      try {
+        const mig0045Applied = await targetClient
+          .query(`SELECT 1 FROM "__shd_migrations" WHERE "name" = '0045_p2_db_hotfixes.sql' LIMIT 1`)
+          .then((res) => (res.rowCount ?? 0) > 0)
+          .catch(() => false);
 
-    // Connect to shd_test to setup schema permissions
-    const testDbClient = new pg.Client({
-      host: env.POSTGRES_HOST || '127.0.0.1',
-      port: Number(env.POSTGRES_PORT) || 5432,
-      user: env.POSTGRES_USER || 'postgres',
-      password: env.POSTGRES_PASSWORD,
-      database: 'shd_test',
-    });
-    await testDbClient.connect();
-    await testDbClient.query(`
-      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner;
-      GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly;
-    `);
-    await testDbClient.end();
+        await targetClient.query(`
+          REVOKE ALL ON SCHEMA public FROM shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner, shd_app, shd_worker, shd_staff_api, shd_readonly;
+          ALTER SCHEMA public OWNER TO shd_migrator_owner;
+          GRANT shd_migrator_owner TO CURRENT_USER;
+        `);
+        await targetClient.query('BEGIN');
+        await targetClient.query('SET LOCAL ROLE shd_migrator_owner');
+        await targetClient.query(`
+          GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader;
+          GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly, shd_analytics_owner;
+        `);
+        if (!mig0045Applied) {
+          await targetClient.query(`GRANT CREATE ON SCHEMA public TO shd_analytics_owner;`);
+        }
+        await targetClient.query('COMMIT');
+      } finally {
+        await targetClient.end();
+      }
+    }
 
     console.log('✅ Hoàn tất bootstrap roles & database permissions thành công.');
   } catch (err) {

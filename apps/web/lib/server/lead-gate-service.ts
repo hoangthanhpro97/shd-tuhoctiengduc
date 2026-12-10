@@ -113,21 +113,21 @@ export async function recordConsent(
   await getAppPool().query(`SELECT record_consent($1, $2, $3, 'granted', 'web', NULL)`, [tokenHash, learnerId, educationTextId]);
 
   if (consent.data.consentShdCareer && careerTextId) {
-    const guardianCheck = await getAppPool().query<{ is_under_18: boolean; approved: boolean }>(
-      `SELECT l.is_under_18,
-              EXISTS (
-                SELECT 1
-                FROM guardians g
-                WHERE g.learner_id = l.id AND g.verification_status = 'approved'
-              ) AS approved
-       FROM learners l
-       WHERE l.id = $1`,
-      [learnerId],
+    const eligibilityRes = await getAppPool().query<{
+      eligibility: {
+        eligible: boolean;
+        approvedGuardianId: string | null;
+      } | null;
+    }>(
+      `SELECT check_learner_career_consent_eligibility($1, $2, $3) AS eligibility`,
+      [tokenHash, learnerId, attemptId],
     );
-    const guardianState = guardianCheck.rows[0];
-    const canGrantCareerConsent = guardianState ? !guardianState.is_under_18 || guardianState.approved : false;
-    if (canGrantCareerConsent) {
-      await getAppPool().query(`SELECT record_consent($1, $2, $3, 'granted', 'web', NULL)`, [tokenHash, learnerId, careerTextId]);
+    const eligibility = eligibilityRes.rows[0]?.eligibility;
+    if (eligibility?.eligible) {
+      await getAppPool().query(
+        `SELECT record_consent($1, $2, $3, 'granted', 'web', $4)`,
+        [tokenHash, learnerId, careerTextId, eligibility.approvedGuardianId ?? null],
+      );
     }
   }
 }

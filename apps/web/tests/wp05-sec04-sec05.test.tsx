@@ -135,8 +135,21 @@ describe('@shd/web WP05 SEC-05 (No RAM Fallback) & SEC-04 (Consent + Under-18)',
           ],
         };
       }
-      if (sql.includes('FROM learners l')) {
-        return { rows: [{ is_under_18: true, approved: false }] };
+      if (sql.includes('check_learner_career_consent_eligibility')) {
+        return {
+          rows: [
+            {
+              eligibility: {
+                eligible: false,
+                isUnder18: true,
+                guardianApproved: false,
+                approvedGuardianId: null,
+                consentRevoked: false,
+                marketingOptedOut: false,
+              },
+            },
+          ],
+        };
       }
       return { rows: [] };
     });

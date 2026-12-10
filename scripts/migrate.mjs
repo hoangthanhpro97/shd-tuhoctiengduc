@@ -119,10 +119,20 @@ async function ensureManagedDatabaseRoles() {
         await client.query(`GRANT "${role}" TO "${currentUser}" WITH INHERIT TRUE`);
       }
     }
+    const mig0045Applied = await client
+      .query(`SELECT 1 FROM "__shd_migrations" WHERE "name" = '0045_p2_db_hotfixes.sql' LIMIT 1`)
+      .then((res) => (res.rowCount ?? 0) > 0)
+      .catch(() => false);
+
     await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO "${currentUser}"`);
     await client.query(
-      `GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner, shd_migrator`,
+      `GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_migrator`,
     );
+    if (!mig0045Applied) {
+      await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO shd_analytics_owner`);
+    } else {
+      await client.query(`GRANT USAGE ON SCHEMA public TO shd_analytics_owner`);
+    }
     await client.query(`GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly`);
   }
 

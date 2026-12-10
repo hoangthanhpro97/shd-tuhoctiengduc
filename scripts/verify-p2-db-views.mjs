@@ -328,30 +328,60 @@ async function main() {
         path.join(repoRoot, 'packages/db/drizzle/0044_p2_db_security_views.sql'),
         'utf8',
       );
+      const has0045Res = await adminClient.query(
+        `SELECT checksum FROM "__shd_migrations" WHERE "name" = '0045_p2_db_hotfixes.sql'`,
+      );
+      const has0045 = (has0045Res.rowCount ?? 0) > 0;
+      const down0045Sql = has0045
+        ? fs.readFileSync(path.join(repoRoot, 'packages/db/drizzle/rollback/0045_p2_db_hotfixes.down.sql'), 'utf8')
+        : null;
+      const up0045Sql = has0045
+        ? fs.readFileSync(path.join(repoRoot, 'packages/db/drizzle/0045_p2_db_hotfixes.sql'), 'utf8')
+        : null;
 
       await adminClient.query('BEGIN');
-      await adminClient.query(downSql);
-      const afterDownRes = await adminClient.query(
-        `SELECT COUNT(*)::int AS cnt FROM information_schema.views WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
-        [P2_VIEWS],
-      );
-      if (afterDownRes.rows[0].cnt !== 0) {
-        throw new Error(`Rollback failed: ${afterDownRes.rows[0].cnt} P2 views still remain.`);
-      }
-      console.log('✓ Rollback verified: 0/6 P2 views remain.');
+      try {
+        if (down0045Sql) {
+          await adminClient.query(down0045Sql);
+        }
+        await adminClient.query(downSql);
+        const afterDownRes = await adminClient.query(
+          `SELECT COUNT(*)::int AS cnt FROM information_schema.views WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+          [P2_VIEWS],
+        );
+        if (afterDownRes.rows[0].cnt !== 0) {
+          throw new Error(`Rollback failed: ${afterDownRes.rows[0].cnt} P2 views still remain.`);
+        }
+        console.log('✓ Rollback verified: 0/6 P2 views remain.');
 
-      for (const stmt of upSql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
-        await adminClient.query(stmt);
+        for (const stmt of upSql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
+          await adminClient.query(stmt);
+        }
+        const afterUpRes = await adminClient.query(
+          `SELECT COUNT(*)::int AS cnt FROM information_schema.views WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+          [P2_VIEWS],
+        );
+        if (afterUpRes.rows[0].cnt !== 6) {
+          throw new Error(`Re-apply failed: expected 6 P2 views, found ${afterUpRes.rows[0].cnt}`);
+        }
+        console.log('✓ Re-apply verified: 6/6 P2 views restored cleanly.');
+
+        if (up0045Sql) {
+          for (const stmt of up0045Sql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
+            await adminClient.query(stmt);
+          }
+          const checksum0045 = crypto.createHash('sha256').update(up0045Sql, 'utf8').digest('hex');
+          await adminClient.query(
+            `INSERT INTO "__shd_migrations" ("name", "checksum", "execution_ms") VALUES ('0045_p2_db_hotfixes.sql', $1, 0) ON CONFLICT ("name") DO UPDATE SET "checksum" = EXCLUDED."checksum"`,
+            [checksum0045],
+          );
+          console.log('✓ Re-applied 0045_p2_db_hotfixes.sql cleanly after 0044 round-trip.');
+        }
+        await adminClient.query('COMMIT');
+      } catch (err) {
+        await adminClient.query('ROLLBACK').catch(() => undefined);
+        throw err;
       }
-      const afterUpRes = await adminClient.query(
-        `SELECT COUNT(*)::int AS cnt FROM information_schema.views WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
-        [P2_VIEWS],
-      );
-      if (afterUpRes.rows[0].cnt !== 6) {
-        throw new Error(`Re-apply failed: expected 6 P2 views, found ${afterUpRes.rows[0].cnt}`);
-      }
-      await adminClient.query('COMMIT');
-      console.log('✓ Re-apply verified: 6/6 P2 views restored cleanly.');
       await runPermissionChecks(adminClient, roleAdminClient, parsedTestUrl, testUrlSsl);
     }
 

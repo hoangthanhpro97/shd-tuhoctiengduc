@@ -417,46 +417,75 @@ async function main() {
     const unlockJson = await unlockRes.json();
     assert(unlockJson.unlocked === true, 'Attempt solution was not unlocked');
 
-    // Probe pre-existing 0043 @shd/web cutover blocker when consentShdCareer=true (lead-gate-service.ts:117 queries raw learners/guardians under shd_app)
-    const lg2Res = await fetch(`http://localhost:3101/api/v1/attempts/${attemptId}/lead-gate`, {
+    // Complete Attempt #2 end-to-end with consentShdCareer=true under shd_app LOGIN (proves Hotfix 01 HTTP 200)
+    const start2Res = await fetch('http://localhost:3101/api/v1/attempts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: visitorCookie },
+      body: JSON.stringify({ slug: 'b2-osd-mock-01', mode: 'exam', sectionFilter: 'all' }),
+    });
+    assert(start2Res.status === 201, `POST /api/v1/attempts (Career Consent flow) failed: ${start2Res.status}`);
+    const attempt2Id = (await start2Res.json()).attemptId;
+    await fetch(`http://localhost:3101/api/v1/attempts/${attempt2Id}/answers`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: visitorCookie },
+      body: JSON.stringify({ questionId: 'OSD_B2_L_Q01', selectedOption: 'B', revision: 0, timeSpentSeconds: 10 }),
+    });
+    const submit2Res = await fetch(`http://localhost:3101/api/v1/attempts/${attempt2Id}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: visitorCookie },
+      body: JSON.stringify({ userAnswers: [], timeSpentPerItem: { OSD_B2_L_Q01: 10 } }),
+    });
+    assert(submit2Res.status === 200, `POST /submit (Career Consent flow) failed: ${submit2Res.status}`);
+
+    const lg2Res = await fetch(`http://localhost:3101/api/v1/attempts/${attempt2Id}/lead-gate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: visitorCookie },
       body: JSON.stringify({
-        fullName: 'Nguyen Van Kiem Thu',
-        phoneNumber: '0910000001',
-        birthYear: 2002,
-        ageGroup: 'university',
+        fullName: 'Nguyen Thi Career Consent',
+        phoneNumber: '0910000002',
+        birthYear: 1999,
+        ageGroup: 'worker',
         learningTarget: 'ausbildung',
         consentShdEducation: true,
         consentShdCareer: true,
       }),
     });
-    if (lg2Res.status === 201) {
-      const lg2Json = await lg2Res.json();
-      let otp2 = null;
-      for (let attempt = 0; attempt < 20 && !otp2; attempt++) {
-        const otpLine = webStdoutLines.find((l) => l.includes(lg2Json.challengeId) && l.includes('mock OTP issued'));
-        if (otpLine) {
-          const match = /(\d{6})\s*$/u.exec(otpLine);
-          if (match) otp2 = match[1];
-        }
-        if (!otp2) await new Promise((r) => setTimeout(r, 100));
+    assert(lg2Res.status === 201, `POST /lead-gate (Career Consent flow) failed: ${lg2Res.status}`);
+    const lg2Json = await lg2Res.json();
+    assert(lg2Json.marketingOptInRecorded === true, 'Expected marketingOptInRecorded=true for adult lead-gate');
+
+    let otp2 = null;
+    for (let attempt = 0; attempt < 20 && !otp2; attempt++) {
+      const otpLine = webStdoutLines.find((l) => l.includes(lg2Json.challengeId) && l.includes('mock OTP issued'));
+      if (otpLine) {
+        const match = /(\d{6})\s*$/u.exec(otpLine);
+        if (match) otp2 = match[1];
       }
-      if (otp2) {
-        const careerProbeRes = await fetch(`http://localhost:3101/api/v1/attempts/${attemptId}/otp/verify`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: visitorCookie },
-          body: JSON.stringify({
-            challengeId: lg2Json.challengeId,
-            code: otp2,
-            consentShdEducation: true,
-            consentShdCareer: true,
-          }),
-        });
-        console.log(`⚠️ Caught pre-existing 0043 @shd/web cutover blocker: POST /otp/verify (consentShdCareer=true) returned HTTP ${careerProbeRes.status} (lead-gate-service.ts:117 queries learners/guardians directly after 0043 REVOKE from shd_app).`);
-      }
+      if (!otp2) await new Promise((r) => setTimeout(r, 100));
     }
-    console.log('✓ @shd/web full runtime flow PASS (visitor, attempt, answers, audio play, learning_events INSERT, submit/grade, lead-gate, OTP verify, unlock) with 0 42501 errors!');
+    assert(otp2, 'Could not find mock OTP code for Career Consent attempt 2');
+
+    const careerOtpRes = await fetch(`http://localhost:3101/api/v1/attempts/${attempt2Id}/otp/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: visitorCookie },
+      body: JSON.stringify({
+        challengeId: lg2Json.challengeId,
+        code: otp2,
+        consentShdEducation: true,
+        consentShdCareer: true,
+      }),
+    });
+    assert(
+      careerOtpRes.status === 200,
+      `POST /otp/verify (consentShdCareer=true) expected 200 after Hotfix 01, got ${careerOtpRes.status}: ${await careerOtpRes.text()}`,
+    );
+    const unlock2Res = await fetch(`http://localhost:3101/api/v1/attempts/${attempt2Id}/unlock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: visitorCookie },
+      body: JSON.stringify({ challengeId: lg2Json.challengeId }),
+    });
+    assert(unlock2Res.status === 200, `POST /unlock (Career Consent flow) failed: ${unlock2Res.status}`);
+    console.log('✓ @shd/web full runtime flow + Career Consent (consentShdCareer=true HTTP 200) PASS with 0 errors 42501!');
 
     // --- PART B: @shd/admin API + Concurrent Pool + All Modules under shd_staff_runtime_test ---
     console.log('\n=== PART B: @shd/admin 5-Role Auth, Concurrency, Modules & SQL->API Parity ===');

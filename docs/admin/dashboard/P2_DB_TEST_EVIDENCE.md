@@ -40,3 +40,6 @@
   + `verify-p2-runtime-flows.mjs`: chạy `next start` thật cho `@shd/web` (`:3101`) & `@shd/admin` (`:3102`) + Playwright headless Chromium trên `shd_test` bằng tài khoản `LOGIN` quyền tối thiểu.
 - **Live Neon DB (`DATABASE_URL` đang vận hành):**
   + Chỉ chạy 2 lệnh kiểm tra read-only `verify-seed.mjs` & `check-drift.mjs` để xác minh nguyên trạng `0043` (`31/1678/1678`, `11/11` views), `0%` ghi/migrate/thay đổi dữ liệu.
+
+> [!NOTE]
+> **Cập nhật sau vòng `P2-DB-HOTFIX` (Migration `0045` trên Docker `shd_test`):** Blocker `0043` tại mục `12` (`lead-gate-service.ts` `consentShdCareer = true`) và lỗi `start_audio_play()` (`NULL + 1`) cùng quyền `CREATE ON SCHEMA public` của `shd_analytics_owner` đã được khắc phục và kiểm chứng PASS trên `shd_test` (chờ Product Owner duyệt trước khi commit `0045` và cutover). Xem [P2_DB_HOTFIX_REPORT.md](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/docs/admin/dashboard/P2_DB_HOTFIX_REPORT.md) và [P2_DB_HOTFIX_TEST_EVIDENCE.md](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/docs/admin/dashboard/P2_DB_HOTFIX_TEST_EVIDENCE.md).
