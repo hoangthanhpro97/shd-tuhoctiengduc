@@ -4,7 +4,11 @@ import {
   computePeriodComparison,
   DATA_READINESS_BREAKDOWN,
   formatVnDateKey,
+  normalizeAcademicScopeFilter,
+  normalizeAcademicSkillFilter,
   SCORE_HISTOGRAM_BUCKET_SPECS,
+  type DashboardAcademicScopeFilter,
+  type DashboardAcademicSkillFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
   type LearningTrendPoint,
@@ -12,6 +16,12 @@ import {
   type RawDailySeriesRow,
   type ScoreHistogramBucketKey,
 } from '../dashboard-analytics';
+import {
+  fetchAcademicAnalyticsData,
+  fetchLearnerAnalyticsData,
+  type AcademicAnalyticsData,
+  type LearnerAnalyticsData,
+} from './dashboard-deep-analytics';
 import { hasAnyPermission, hasPermission, type AdminPermission } from '../permissions';
 import type { AnyAdminRole } from '../roles';
 import { getAdminPool } from './db';
@@ -28,6 +38,14 @@ import {
 } from './lead-reconciliation';
 
 export type {
+  AcademicAnalyticsData,
+  AcademicSkillDetailItem,
+  AcademicTeilWeaknessItem,
+  LearnerAnalyticsData,
+} from './dashboard-deep-analytics';
+export type {
+  DashboardAcademicScopeFilter,
+  DashboardAcademicSkillFilter,
   DashboardDateRange,
   DashboardExamStandard,
   DashboardTabKey,
@@ -354,6 +372,8 @@ export interface DashboardKpiData {
   teacherWorkspace: TeacherWorkspaceData | null;
   advisorWorkspace: AdvisorWorkspaceData | null;
   dpoWorkspace: DpoWorkspaceData | null;
+  learnerAnalytics?: LearnerAnalyticsData | null;
+  academicAnalytics?: AcademicAnalyticsData | null;
   alerts: DashboardAlertItem[];
   demoContext: DemoIsolationContext | null;
   generatedAt: string;
@@ -442,6 +462,8 @@ function toPctOrNull(numerator: number, denominator: number): number | null {
 export async function getDashboardKpiData(options?: {
   range?: string | null;
   standard?: string | null;
+  skill?: string | null;
+  examScope?: string | null;
   actorRole?: AnyAdminRole;
   executor?: AdminQueryExecutor;
 }): Promise<DashboardKpiData> {
@@ -451,6 +473,12 @@ export async function getDashboardKpiData(options?: {
     range: options?.range,
     standard: options?.standard,
   });
+  const academicSkillFilter: DashboardAcademicSkillFilter = normalizeAcademicSkillFilter(
+    options?.skill,
+  );
+  const academicScopeFilter: DashboardAcademicScopeFilter = normalizeAcademicScopeFilter(
+    options?.examScope,
+  );
   const actorRole: AnyAdminRole = options?.actorRole ?? 'admin';
   const now = new Date();
   const { cutoff, prevCutoff } = resolveRangeBounds(filters.range, now);
@@ -458,6 +486,7 @@ export async function getDashboardKpiData(options?: {
 
   const canViewLeads = hasPermission(actorRole, 'leads:read');
   const canViewCompliance = hasAnyPermission(actorRole, ['compliance:manage', 'audit:read']);
+  const canViewLearnersTab = canViewLeads || canViewCompliance;
   const canViewTeacherWorkspace = hasAnyPermission(actorRole, [
     'exams:read',
     'exams:approve',
@@ -1996,6 +2025,33 @@ export async function getDashboardKpiData(options?: {
     };
   }
 
+  const [learnerAnalytics, academicAnalytics] = await Promise.all([
+    canViewLearnersTab
+      ? fetchLearnerAnalyticsData({
+          executor: pool,
+          range: filters.range,
+          cutoff,
+          prevCutoff,
+          now,
+          uniqueExamStartersInPeriod: uniqueStarters,
+          uniqueExamStartersComparison: executive.uniqueStartersComparison,
+          includeOtpRate: canViewLearnersTab,
+        })
+      : Promise.resolve(null),
+    canViewTeacherWorkspace
+      ? fetchAcademicAnalyticsData({
+          executor: pool,
+          range: filters.range,
+          standard: filters.standard,
+          skill: academicSkillFilter,
+          examScope: academicScopeFilter,
+          cutoff,
+          prevCutoff,
+          buildStandardFilterSql,
+        })
+      : Promise.resolve(null),
+  ]);
+
   return {
     filters,
     academic: {
@@ -2040,6 +2096,8 @@ export async function getDashboardKpiData(options?: {
     teacherWorkspace,
     advisorWorkspace,
     dpoWorkspace,
+    learnerAnalytics,
+    academicAnalytics,
     alerts,
     demoContext,
     generatedAt: nowIso,

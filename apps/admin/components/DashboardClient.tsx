@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   getVisibleDashboardTabs,
+  type DashboardAcademicScopeFilter,
+  type DashboardAcademicSkillFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
   type DashboardTabKey,
@@ -96,6 +98,12 @@ export function DashboardClient({
   const [data, setData] = useState<DashboardKpiData>(initialData);
   const [range, setRange] = useState<DashboardDateRange>(initialData.filters.range);
   const [standard, setStandard] = useState<DashboardExamStandard>(initialData.filters.standard);
+  const [skill, setSkill] = useState<DashboardAcademicSkillFilter>(
+    initialData.academicAnalytics?.filters.skill ?? 'all',
+  );
+  const [examScope, setExamScope] = useState<DashboardAcademicScopeFilter>(
+    initialData.academicAnalytics?.filters.examScope ?? 'all',
+  );
   const [activeTab, setActiveTab] = useState<DashboardTabKey>(initialTab);
   const [missingDrawerOpen, setMissingDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -103,19 +111,31 @@ export function DashboardClient({
 
   const canonicalRole = normalizeAdminRole(user.role);
   const isTeacher = canonicalRole === 'teacher';
+  const isReadOnlyAuditor = canonicalRole === 'auditor';
+  const canViewAcademicTab =
+    canonicalRole === 'admin' || canonicalRole === 'teacher' || canonicalRole === 'auditor';
   const centerMeta = ROLE_CENTER_META[canonicalRole];
   const visibleTabs = useMemo(() => getVisibleDashboardTabs(user.role), [user.role]);
 
   async function fetchFilteredDashboard(
     nextRange: DashboardDateRange,
     nextStandard: DashboardExamStandard,
+    nextSkill: DashboardAcademicSkillFilter = skill,
+    nextExamScope: DashboardAcademicScopeFilter = examScope,
   ) {
     setRange(nextRange);
     setStandard(nextStandard);
+    setSkill(nextSkill);
+    setExamScope(nextExamScope);
     setLoading(true);
     setErrorMsg(null);
     try {
-      const qs = new URLSearchParams({ range: nextRange, standard: nextStandard });
+      const qs = new URLSearchParams({
+        range: nextRange,
+        standard: nextStandard,
+        skill: nextSkill,
+        examScope: nextExamScope,
+      });
       const res = await fetch(`/api/v1/dashboard?${qs.toString()}`, { cache: 'no-store' });
       const payload = (await res.json().catch(() => null)) as
         | (DashboardKpiData & { detail?: string })
@@ -342,7 +362,15 @@ export function DashboardClient({
         <DashboardSecondaryTabPanel
           tab={activeTab}
           data={data}
+          range={range}
+          skill={skill}
+          examScope={examScope}
           isTeacher={isTeacher}
+          isReadOnlyAuditor={isReadOnlyAuditor}
+          canViewAcademicTab={canViewAcademicTab}
+          onAcademicFilterChange={(nextSkill, nextScope) =>
+            void fetchFilteredDashboard(range, standard, nextSkill, nextScope)
+          }
           onOpenMissingResults={() => setMissingDrawerOpen(true)}
         />
       ) : (

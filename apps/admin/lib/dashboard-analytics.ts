@@ -3,6 +3,8 @@ import { normalizeAdminRole, type AnyAdminRole } from './roles';
 
 export type DashboardDateRange = '7d' | '30d' | '90d' | 'all';
 export type DashboardExamStandard = string;
+export type DashboardAcademicSkillFilter = 'all' | 'hoeren' | 'lesen' | 'schreiben' | 'sprechen';
+export type DashboardAcademicScopeFilter = 'all' | 'full_test' | 'skill_only';
 export type DashboardTabKey =
   | 'overview'
   | 'learners'
@@ -11,6 +13,23 @@ export type DashboardTabKey =
   | 'content'
   | 'growth'
   | 'operations';
+
+export function normalizeAcademicSkillFilter(
+  raw?: string | null,
+): DashboardAcademicSkillFilter {
+  const val = raw?.trim().toLowerCase() ?? 'all';
+  if (val === 'hoeren' || val === 'hören') return 'hoeren';
+  if (val === 'lesen' || val === 'schreiben' || val === 'sprechen') return val;
+  return 'all';
+}
+
+export function normalizeAcademicScopeFilter(
+  raw?: string | null,
+): DashboardAcademicScopeFilter {
+  const val = raw?.trim().toLowerCase() ?? 'all';
+  if (val === 'full_test' || val === 'skill_only') return val;
+  return 'all';
+}
 
 export interface DashboardTabDefinition {
   key: DashboardTabKey;
@@ -187,6 +206,38 @@ export interface LearningTrendPoint {
   previousUniqueStarters: number | null;
 }
 
+export interface RawLearnerDailyRow {
+  day_vn: string;
+  visitors: number;
+  new_learners: number;
+}
+
+export interface LearnerTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  visitors: number;
+  newLearners: number;
+  previousVisitors: number | null;
+  previousNewLearners: number | null;
+}
+
+export interface RawAcademicDailyRow {
+  day_vn: string;
+  avg_score_pct: string | number | null;
+  pass_rate_pct: string | number | null;
+  graded_count: number;
+}
+
+export interface AcademicScoreTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  avgScorePct: number | null;
+  passRatePct: number | null;
+  gradedCount: number;
+}
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export function formatVnDateKey(utcDate: Date): string {
@@ -214,6 +265,95 @@ function formatDayLabels(dateKey: string): { short: string; full: string } {
   };
 }
 
+interface DualMetricTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  primary: number;
+  secondary: number;
+  previousPrimary: number | null;
+  previousSecondary: number | null;
+}
+
+function buildPairedDailySeries<TRow extends { day_vn: string }>(input: {
+  range: DashboardDateRange;
+  currentRows: readonly TRow[];
+  previousRows?: readonly TRow[];
+  getPrimary: (row: TRow | undefined) => number;
+  getSecondary: (row: TRow | undefined) => number;
+  now?: Date;
+}): DualMetricTrendPoint[] {
+  const { range, currentRows, previousRows = [], getPrimary, getSecondary, now = new Date() } = input;
+  const currentMap = new Map(currentRows.map((r) => [r.day_vn, r]));
+  const prevMap = new Map(previousRows.map((r) => [r.day_vn, r]));
+
+  if (range === 'all') {
+    if (currentRows.length === 0) return [];
+    const sortedKeys = [...currentMap.keys()].sort();
+    const minKey = sortedKeys[0]!;
+    const maxKey = sortedKeys[sortedKeys.length - 1]!;
+    if (minKey === maxKey) {
+      const row = currentMap.get(minKey);
+      const labels = formatDayLabels(minKey);
+      return [
+        {
+          dateKey: minKey,
+          label: labels.short,
+          fullLabel: labels.full,
+          primary: getPrimary(row),
+          secondary: getSecondary(row),
+          previousPrimary: null,
+          previousSecondary: null,
+        },
+      ];
+    }
+
+    const points: DualMetricTrendPoint[] = [];
+    let cursor = minKey;
+    let guard = 0;
+    while (cursor <= maxKey && guard < 180) {
+      const row = currentMap.get(cursor);
+      const labels = formatDayLabels(cursor);
+      points.push({
+        dateKey: cursor,
+        label: labels.short,
+        fullLabel: labels.full,
+        primary: getPrimary(row),
+        secondary: getSecondary(row),
+        previousPrimary: null,
+        previousSecondary: null,
+      });
+      cursor = addDaysToVnDateKey(cursor, 1);
+      guard += 1;
+    }
+    return points;
+  }
+
+  const windowDays = range === '7d' ? 7 : range === '30d' ? 30 : 90;
+  const todayKey = formatVnDateKey(now);
+  const startKey = addDaysToVnDateKey(todayKey, -(windowDays - 1));
+  const hasPreviousSignal = previousRows.some((r) => getPrimary(r) > 0 || getSecondary(r) > 0);
+
+  const points: DualMetricTrendPoint[] = [];
+  for (let i = 0; i < windowDays; i += 1) {
+    const dateKey = addDaysToVnDateKey(startKey, i);
+    const prevKey = addDaysToVnDateKey(startKey, i - windowDays);
+    const row = currentMap.get(dateKey);
+    const prevRow = prevMap.get(prevKey);
+    const labels = formatDayLabels(dateKey);
+    points.push({
+      dateKey,
+      label: labels.short,
+      fullLabel: labels.full,
+      primary: getPrimary(row),
+      secondary: getSecondary(row),
+      previousPrimary: hasPreviousSignal ? getPrimary(prevRow) : null,
+      previousSecondary: hasPreviousSignal ? getSecondary(prevRow) : null,
+    });
+  }
+  return points;
+}
+
 /**
  * Builds deterministic daily trend points in `Asia/Ho_Chi_Minh`.
  * - For bounded windows (`7d`/`30d`/`90d`), fills the full window and attaches equal-length previous period counts only if previous period actually had data.
@@ -225,75 +365,65 @@ export function buildDailyTrendSeries(input: {
   previousRows?: readonly RawDailySeriesRow[];
   now?: Date;
 }): LearningTrendPoint[] {
-  const { range, currentRows, previousRows = [], now = new Date() } = input;
-  const currentMap = new Map(currentRows.map((r) => [r.day_vn, r]));
-  const prevMap = new Map(previousRows.map((r) => [r.day_vn, r]));
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.attempts ?? 0,
+    getSecondary: (r) => r?.unique_starters ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    attempts: p.primary,
+    uniqueStarters: p.secondary,
+    previousAttempts: p.previousPrimary,
+    previousUniqueStarters: p.previousSecondary,
+  }));
+}
 
-  if (range === 'all') {
-    if (currentRows.length === 0) return [];
-    const sortedKeys = [...currentMap.keys()].sort();
-    const minKey = sortedKeys[0]!;
-    const maxKey = sortedKeys[sortedKeys.length - 1]!;
-    if (minKey === maxKey) {
-      const row = currentMap.get(minKey)!;
-      const labels = formatDayLabels(minKey);
-      return [
-        {
-          dateKey: minKey,
-          label: labels.short,
-          fullLabel: labels.full,
-          attempts: row.attempts,
-          uniqueStarters: row.unique_starters,
-          previousAttempts: null,
-          previousUniqueStarters: null,
-        },
-      ];
-    }
+/**
+ * Builds daily visitor & new-learner trend points in `Asia/Ho_Chi_Minh`.
+ */
+export function buildLearnerDailyTrendSeries(input: {
+  range: DashboardDateRange;
+  currentRows: readonly RawLearnerDailyRow[];
+  previousRows?: readonly RawLearnerDailyRow[];
+  now?: Date;
+}): LearnerTrendPoint[] {
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.visitors ?? 0,
+    getSecondary: (r) => r?.new_learners ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    visitors: p.primary,
+    newLearners: p.secondary,
+    previousVisitors: p.previousPrimary,
+    previousNewLearners: p.previousSecondary,
+  }));
+}
 
-    const points: LearningTrendPoint[] = [];
-    let cursor = minKey;
-    let guard = 0;
-    while (cursor <= maxKey && guard < 180) {
-      const row = currentMap.get(cursor);
-      const labels = formatDayLabels(cursor);
-      points.push({
-        dateKey: cursor,
+/**
+ * Maps graded exam days into academic trend points without inventing 0% values for non-graded days.
+ */
+export function buildAcademicScoreTrendPoints(
+  rows: readonly RawAcademicDailyRow[],
+): AcademicScoreTrendPoint[] {
+  return [...rows]
+    .filter((row) => Boolean(row.day_vn) && row.graded_count > 0)
+    .sort((a, b) => String(a.day_vn).localeCompare(String(b.day_vn)))
+    .map((row) => {
+      const labels = formatDayLabels(row.day_vn);
+      return {
+        dateKey: row.day_vn,
         label: labels.short,
         fullLabel: labels.full,
-        attempts: row?.attempts ?? 0,
-        uniqueStarters: row?.unique_starters ?? 0,
-        previousAttempts: null,
-        previousUniqueStarters: null,
-      });
-      cursor = addDaysToVnDateKey(cursor, 1);
-      guard += 1;
-    }
-    return points;
-  }
-
-  const windowDays = range === '7d' ? 7 : range === '30d' ? 30 : 90;
-  const todayKey = formatVnDateKey(now);
-  const startKey = addDaysToVnDateKey(todayKey, -(windowDays - 1));
-  const hasPreviousSignal = previousRows.some((r) => r.attempts > 0 || r.unique_starters > 0);
-
-  const points: LearningTrendPoint[] = [];
-  for (let i = 0; i < windowDays; i += 1) {
-    const dateKey = addDaysToVnDateKey(startKey, i);
-    const prevKey = addDaysToVnDateKey(startKey, i - windowDays);
-    const row = currentMap.get(dateKey);
-    const prevRow = prevMap.get(prevKey);
-    const labels = formatDayLabels(dateKey);
-    points.push({
-      dateKey,
-      label: labels.short,
-      fullLabel: labels.full,
-      attempts: row?.attempts ?? 0,
-      uniqueStarters: row?.unique_starters ?? 0,
-      previousAttempts: hasPreviousSignal ? (prevRow?.attempts ?? 0) : null,
-      previousUniqueStarters: hasPreviousSignal ? (prevRow?.unique_starters ?? 0) : null,
+        avgScorePct: row.avg_score_pct !== null ? Number(row.avg_score_pct) : null,
+        passRatePct: row.pass_rate_pct !== null ? Number(row.pass_rate_pct) : null,
+        gradedCount: row.graded_count,
+      };
     });
-  }
-  return points;
 }
 
 export type ScoreHistogramBucketKey = '0-20' | '21-40' | '41-60' | '61-80' | '81-100';

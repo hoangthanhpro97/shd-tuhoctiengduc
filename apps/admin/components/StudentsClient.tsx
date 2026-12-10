@@ -73,16 +73,25 @@ function formatDateTime(value: string | null): string {
 export function StudentsClient({
   initialData,
   userRole: _userRole,
+  initialFilters,
 }: {
   initialData: ListStudentsResult;
   userRole: AnyAdminRole;
+  initialFilters?: {
+    q?: string;
+    goal?: string;
+    level?: string;
+    hasAttempts?: 'all' | 'with_attempts' | 'no_attempts';
+  };
 }) {
   const [data, setData] = useState<ListStudentsResult>(initialData);
   const [page, setPage] = useState(initialData.page);
-  const [search, setSearch] = useState('');
-  const [goalFilter, setGoalFilter] = useState('all');
-  const [levelFilter, setLevelFilter] = useState('all');
-  const [attemptsFilter, setAttemptsFilter] = useState<'all' | 'with_attempts' | 'no_attempts'>('all');
+  const [search, setSearch] = useState(initialFilters?.q ?? '');
+  const [goalFilter, setGoalFilter] = useState(initialFilters?.goal ?? 'all');
+  const [levelFilter, setLevelFilter] = useState(initialFilters?.level ?? 'all');
+  const [attemptsFilter, setAttemptsFilter] = useState<'all' | 'with_attempts' | 'no_attempts'>(
+    initialFilters?.hasAttempts ?? 'all',
+  );
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);

@@ -12,7 +12,13 @@ export const revalidate = 0;
 export default async function AdminDashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ range?: string; standard?: string; tab?: string }>;
+  searchParams?: Promise<{
+    range?: string;
+    standard?: string;
+    skill?: string;
+    examScope?: string;
+    tab?: string;
+  }>;
 }) {
   const { user, forbidden } = await requireAdminPageAccess('dashboard');
   const shellConfig = getAdminShellConfig();
@@ -30,6 +36,8 @@ export default async function AdminDashboardPage({
     getDashboardKpiData({
       range: resolvedParams.range ?? null,
       standard: resolvedParams.standard ?? null,
+      skill: resolvedParams.skill ?? null,
+      examScope: resolvedParams.examScope ?? null,
       actorRole: user.role,
     }),
   ]);
