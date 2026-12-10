@@ -23,6 +23,8 @@ if (fs.existsSync(ENV_PATH)) {
 }
 
 const isTestDb = process.argv.includes('--test');
+const untilArg = process.argv.find((arg) => arg.startsWith('--until='));
+const untilPrefix = untilArg ? untilArg.slice('--until='.length).trim() : null;
 const dbUrl = isTestDb
   ? (
       process.env.TEST_DATABASE_URL ||
@@ -82,6 +84,7 @@ const SHD_NOLOGIN_ROLES = [
   'shd_exam_admin',
   'shd_privacy_admin',
   'shd_grader',
+  'shd_analytics_owner',
 ];
 
 const SHD_RUNTIME_ROLES = [
@@ -118,7 +121,7 @@ async function ensureManagedDatabaseRoles() {
     }
     await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO "${currentUser}"`);
     await client.query(
-      `GRANT USAGE, CREATE ON SCHEMA public TO ${SHD_NOLOGIN_ROLES.join(', ')}, shd_migrator`,
+      `GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner, shd_migrator`,
     );
     await client.query(`GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly`);
   }
@@ -153,9 +156,9 @@ async function runMigrations() {
     await client.query(`ALTER TABLE "__shd_migrations" ADD COLUMN IF NOT EXISTS "execution_ms" integer;`);
     await client.query('SELECT pg_advisory_lock(hashtext($1))', ['shd-tuhoctiengduc-migrations']);
 
-    // 2. Đọc tất cả file .sql
+    // 2. Đọc tất cả file .sql (hỗ trợ --until=0043 cho kiểm thử baseline)
     const files = fs.readdirSync(drizzleDir)
-      .filter((f) => f.endsWith('.sql'))
+      .filter((f) => f.endsWith('.sql') && (!untilPrefix || f.slice(0, 4) <= untilPrefix))
       .sort();
 
     let appliedCount = 0;

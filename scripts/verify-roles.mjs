@@ -32,6 +32,7 @@ const nologinRoles = [
   'shd_exam_admin',
   'shd_privacy_admin',
   'shd_grader',
+  'shd_analytics_owner',
 ];
 
 const loginRoles = [
@@ -42,7 +43,10 @@ const loginRoles = [
   { name: 'shd_readonly', pass: env.SHD_READONLY_PASSWORD },
 ];
 
-console.log('--- Kiểm tra 7 NOLOGIN roles và 5 LOGIN roles PostgreSQL ---');
+const isTestTarget = process.argv.includes('--test');
+const targetDb = isTestTarget ? 'shd_test' : 'shd_tuhoctiengduc';
+
+console.log(`--- Kiểm tra 8 NOLOGIN roles và 5 LOGIN roles PostgreSQL trên [${targetDb}] ---`);
 
 async function verify() {
   const superClient = new pg.Client({
@@ -50,7 +54,7 @@ async function verify() {
     port: Number(env.POSTGRES_PORT) || 5432,
     user: env.POSTGRES_USER || 'postgres',
     password: env.POSTGRES_PASSWORD,
-    database: 'shd_tuhoctiengduc',
+    database: targetDb,
   });
 
   try {
@@ -84,18 +88,19 @@ async function verify() {
         throw new Error(`❌ shd_migrator chưa là member của [${role}]!`);
       }
     }
-    console.log(`✓ shd_migrator là member đầy đủ của 7 NOLOGIN roles.`);
+    console.log(`✓ shd_migrator là member đầy đủ của 8 NOLOGIN roles.`);
 
     // 3. Check database owner
     const dbOwnerRes = await superClient.query(
       `SELECT r.rolname FROM pg_database d
        JOIN pg_roles r ON d.datdba = r.oid
-       WHERE d.datname = 'shd_tuhoctiengduc'`
+       WHERE d.datname = $1`,
+      [targetDb],
     );
     if (dbOwnerRes.rows[0]?.rolname !== 'shd_migrator_owner') {
-      console.warn(`⚠️ Database shd_tuhoctiengduc owner là [${dbOwnerRes.rows[0]?.rolname}], mong đợi [shd_migrator_owner].`);
+      console.warn(`⚠️ Database ${targetDb} owner là [${dbOwnerRes.rows[0]?.rolname}], mong đợi [shd_migrator_owner].`);
     } else {
-      console.log(`✓ Database shd_tuhoctiengduc được sở hữu bởi [shd_migrator_owner].`);
+      console.log(`✓ Database ${targetDb} được sở hữu bởi [shd_migrator_owner].`);
     }
 
     await superClient.end();
@@ -107,20 +112,20 @@ async function verify() {
         port: Number(env.POSTGRES_PORT) || 5432,
         user: r.name,
         password: r.pass,
-        database: 'shd_tuhoctiengduc',
+        database: targetDb,
       });
       try {
         await conn.connect();
         const testRes = await conn.query('SELECT 1 as connected;');
         if (testRes.rows[0]?.connected === 1) {
-          console.log(`✓ Role LOGIN [${r.name}] kết nối thành công và xác thực SELECT 1.`);
+          console.log(`✓ Role LOGIN [${r.name}] kết nối thành công tới [${targetDb}] và xác thực SELECT 1.`);
         }
       } finally {
         await conn.end();
       }
     }
 
-    console.log('✅ Xác thực toàn bộ 12 Roles (7 NOLOGIN + 5 LOGIN) THÀNH CÔNG!');
+    console.log(`✅ Xác thực toàn bộ 13 Roles (8 NOLOGIN + 5 LOGIN) trên [${targetDb}] THÀNH CÔNG!`);
   } catch (err) {
     console.error('❌ Kiểm tra roles thất bại:', err.message);
     process.exit(1);

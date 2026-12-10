@@ -58,7 +58,7 @@ export const EXPECTED_SCHEMA_TABLES = [
   'learning_lessons',
 ];
 
-export const EXPECTED_VIEWS = [
+export const BASELINE_VIEWS = [
   'v_public_explanations',
   'v_attempt_item_scores',
   'v_masked_learners',
@@ -70,6 +70,26 @@ export const EXPECTED_VIEWS = [
   'v_contactable_leads',
   'v_worker_contactable_leads',
   'v_readonly_contactable_leads',
+];
+
+export const P2_ANALYTICS_VIEWS = [
+  'v_staff_visitor_analytics',
+  'v_staff_learning_event_analytics',
+  'v_staff_audio_usage_summary',
+  'v_staff_entitlement_summary',
+  'v_staff_audit_summary',
+  'v_staff_crm_event_summary',
+];
+
+export const EXPECTED_VIEWS = [...BASELINE_VIEWS, ...P2_ANALYTICS_VIEWS];
+
+export const P2_SENSITIVE_SOURCE_TABLES = [
+  'visitors',
+  'learning_events',
+  'attempt_audio_plays',
+  'attempt_entitlements',
+  'audit_logs',
+  'crm_inbound_events',
 ];
 
 export const EXPECTED_FUNCTIONS = [
@@ -141,12 +161,22 @@ export async function checkDrift() {
   const rootDir = process.cwd();
   const env = loadEnvMap(rootDir);
   const strictSec06 = process.argv.includes('--strict-sec06');
-  const connectionString =
-    env.MIGRATOR_DATABASE_URL ||
-    env.DATABASE_URL ||
-    (env.SHD_MIGRATOR_PASSWORD
-      ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`
-      : '');
+  const require0044 = process.argv.includes('--require-0044');
+  const isTestTarget = process.argv.includes('--test');
+  const connectionString = isTestTarget
+    ? (
+        env.TEST_DATABASE_URL ||
+        (env.SHD_MIGRATOR_PASSWORD
+          ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_test`
+          : '')
+      )
+    : (
+        env.MIGRATOR_DATABASE_URL ||
+        env.DATABASE_URL ||
+        (env.SHD_MIGRATOR_PASSWORD
+          ? `postgresql://shd_migrator:${env.SHD_MIGRATOR_PASSWORD}@127.0.0.1:5432/shd_tuhoctiengduc`
+          : '')
+      );
 
   if (!connectionString) {
     console.error('❌ MIGRATOR_DATABASE_URL or DATABASE_URL is required (run pnpm setup:env or configure .env).');
@@ -192,7 +222,11 @@ export async function checkDrift() {
       );
     }
 
-    // 2. Kiểm tra 10 Views
+    // 2. Kiểm tra 11 Baseline Views & 6 P2 Analytics Views (nếu 0044 đã áp dụng hoặc --require-0044)
+    const mig0044Res = await client.query(
+      `SELECT 1 FROM "__shd_migrations" WHERE "name" = '0044_p2_db_security_views.sql' LIMIT 1`,
+    ).catch(() => ({ rowCount: 0 }));
+    const verify0044 = require0044 || (mig0044Res.rowCount ?? 0) > 0;
     const viewsRes = await client.query(`
       SELECT table_name
       FROM information_schema.views
@@ -200,10 +234,86 @@ export async function checkDrift() {
       ORDER BY table_name;
     `);
     const actualViews = viewsRes.rows.map((r) => r.table_name);
-    const missingViews = EXPECTED_VIEWS.filter((v) => !actualViews.includes(v));
-    console.log(`✓ Đếm số views bảo mật: ${actualViews.length}/${EXPECTED_VIEWS.length} views.`);
+    const targetViews = verify0044 ? EXPECTED_VIEWS : BASELINE_VIEWS;
+    const missingViews = targetViews.filter((v) => !actualViews.includes(v));
+    console.log(
+      `✓ Đếm số views bảo mật: ${actualViews.length}/${targetViews.length} views (${verify0044 ? 'bao gồm 6 P2 Analytics Views' : 'mốc baseline trước 0044'}).`,
+    );
     if (missingViews.length > 0) {
       throw new Error(`Thiếu security views (${missingViews.join(', ')})`);
+    }
+
+    if (verify0044) {
+      // Xác minh 6 P2 views bật security_barrier=true, owner shd_analytics_owner ít quyền nhất và ZERO direct SELECT trên 6 bảng nhạy cảm
+      const p2ViewMetaRes = await client.query(
+        `SELECT c.relname AS view_name, r.rolname AS owner, COALESCE(c.reloptions, ARRAY[]::text[]) AS reloptions
+         FROM pg_class c
+         JOIN pg_roles r ON r.oid = c.relowner
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relkind = 'v'
+           AND c.relname = ANY($1::text[])`,
+        [P2_ANALYTICS_VIEWS],
+      );
+      for (const row of p2ViewMetaRes.rows) {
+        if (row.owner !== 'shd_analytics_owner') {
+          throw new Error(`View [${row.view_name}] đang thuộc [${row.owner}] thay vì [shd_analytics_owner]!`);
+        }
+        if (!Array.isArray(row.reloptions) || !row.reloptions.includes('security_barrier=true')) {
+          throw new Error(`View [${row.view_name}] chưa bật security_barrier=true!`);
+        }
+      }
+
+      const analyticsOwnerWrites = await client.query(
+        `SELECT g.table_name, g.privilege_type
+         FROM information_schema.role_table_grants g
+         JOIN information_schema.tables t
+           ON t.table_schema = g.table_schema AND t.table_name = g.table_name
+         WHERE g.table_schema = 'public'
+           AND t.table_type = 'BASE TABLE'
+           AND g.grantee = 'shd_analytics_owner'
+           AND g.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')`,
+      );
+      if ((analyticsOwnerWrites.rowCount ?? 0) > 0) {
+        throw new Error(`shd_analytics_owner có quyền ghi thừa trên bảng: ${analyticsOwnerWrites.rows.map((r) => `${r.table_name}.${r.privilege_type}`).join(', ')}`);
+      }
+
+      const p2RawSelectRes = await client.query(
+        `SELECT grantee, table_name, privilege_type
+         FROM information_schema.role_table_grants
+         WHERE table_schema = 'public'
+           AND grantee IN ('shd_staff_api', 'shd_readonly', 'PUBLIC')
+           AND privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+           AND table_name = ANY($1::text[])`,
+        [P2_SENSITIVE_SOURCE_TABLES],
+      );
+      if ((p2RawSelectRes.rowCount ?? 0) > 0) {
+        throw new Error(
+          `Vi phạm P2-DB-VIEWS Least Privilege: [${p2RawSelectRes.rows.map((r) => `${r.grantee}:${r.privilege_type}->${r.table_name}`).join(', ')}] còn quyền trực tiếp!`,
+        );
+      }
+
+      // Xác minh quyền nghiệp vụ hợp lệ được bảo toàn cho shd_app & shd_worker
+      const appLearningInsertRes = await client.query(
+        `SELECT 1 FROM information_schema.role_table_grants
+         WHERE table_schema = 'public' AND grantee = 'shd_app' AND table_name = 'learning_events' AND privilege_type = 'INSERT'`,
+      );
+      if ((appLearningInsertRes.rowCount ?? 0) === 0) {
+        throw new Error('Vi phạm bảo toàn quyền nghiệp vụ: shd_app mất quyền INSERT ON learning_events!');
+      }
+      const workerCrmRes = await client.query(
+        `SELECT privilege_type FROM information_schema.role_table_grants
+         WHERE table_schema = 'public' AND grantee = 'shd_worker' AND table_name = 'crm_inbound_events'`,
+      );
+      const workerPrivs = new Set(workerCrmRes.rows.map((r) => r.privilege_type));
+      for (const reqPriv of ['SELECT', 'INSERT', 'UPDATE']) {
+        if (!workerPrivs.has(reqPriv)) {
+          throw new Error(`Vi phạm bảo toàn quyền nghiệp vụ: shd_worker mất quyền ${reqPriv} ON crm_inbound_events!`);
+        }
+      }
+
+      console.log('✓ Bất biến P2-DB-VIEWS (0044): 6 security_barrier views thuộc shd_analytics_owner (0 quyền ghi), CẤM SELECT trực tiếp khỏi shd_staff_api/shd_readonly/PUBLIC và bảo toàn quyền nghiệp vụ shd_app/shd_worker.');
+    } else {
+      console.log('ℹ️  Migration 0044 chưa áp dụng trên DB này; chạy với --require-0044 trên TEST_DATABASE_URL sau khi migrate 0044.');
     }
 
     // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)

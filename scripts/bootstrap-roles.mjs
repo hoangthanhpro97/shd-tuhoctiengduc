@@ -48,7 +48,7 @@ async function bootstrap() {
       }
     }
 
-    // 2. Create 7 NOLOGIN roles idempotently
+    // 2. Create 8 NOLOGIN roles idempotently
     const nologinRoles = [
       'shd_migrator_owner',
       'shd_ledger_admin',
@@ -57,6 +57,7 @@ async function bootstrap() {
       'shd_exam_admin',
       'shd_privacy_admin',
       'shd_grader',
+      'shd_analytics_owner',
     ];
 
     for (const r of nologinRoles) {
@@ -101,9 +102,9 @@ async function bootstrap() {
       console.log(`✓ Role LOGIN [${name}] sẵn sàng.`);
     }
 
-    // 4. Grant membership of admin roles to shd_migrator
+    // 4. Grant membership of admin & view-owner roles to shd_migrator
     await client.query(`
-      GRANT shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader TO shd_migrator;
+      GRANT shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner TO shd_migrator;
     `);
     console.log('✓ Đã cấp quyền membership các NOLOGIN admin roles cho shd_migrator.');
 
@@ -111,7 +112,7 @@ async function bootstrap() {
     await client.query(`ALTER DATABASE shd_tuhoctiengduc OWNER TO shd_migrator_owner;`);
     await client.query(`ALTER DATABASE shd_test OWNER TO shd_migrator_owner;`);
     await client.query(`GRANT CONNECT ON DATABASE shd_tuhoctiengduc TO shd_migrator, shd_app, shd_worker, shd_staff_api, shd_readonly;`);
-    await client.query(`GRANT CONNECT ON DATABASE shd_test TO shd_migrator;`);
+    await client.query(`GRANT CONNECT ON DATABASE shd_test TO shd_migrator, shd_app, shd_worker, shd_staff_api, shd_readonly;`);
     console.log('✓ Đã thiết lập DB ownership và quyền CONNECT.');
 
     // Connect to shd_tuhoctiengduc to setup schema permissions
@@ -124,7 +125,7 @@ async function bootstrap() {
     });
     await appDbClient.connect();
     await appDbClient.query(`
-      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader;
+      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner;
       GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly;
     `);
     await appDbClient.end();
@@ -139,7 +140,7 @@ async function bootstrap() {
     });
     await testDbClient.connect();
     await testDbClient.query(`
-      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader;
+      GRANT USAGE, CREATE ON SCHEMA public TO shd_migrator_owner, shd_ledger_admin, shd_attempt_mgr, shd_auth_admin, shd_exam_admin, shd_privacy_admin, shd_grader, shd_analytics_owner;
       GRANT USAGE ON SCHEMA public TO shd_app, shd_worker, shd_staff_api, shd_readonly;
     `);
     await testDbClient.end();

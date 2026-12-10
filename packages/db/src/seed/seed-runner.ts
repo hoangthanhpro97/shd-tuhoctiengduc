@@ -186,8 +186,21 @@ async function seedFixture(client: pg.PoolClient, fixture: ReturnType<typeof loa
   }
 }
 
+const baseline8Only = process.argv.includes('--baseline-8') || process.env.SHD_SEED_BASELINE_8 === '1';
+const BASELINE_8_FILES = new Set([
+  'b1-osd-mock-01.json',
+  'osd-b1-test-02.json',
+  'osd-b1-test-03.json',
+  'osd-b1-test-04.json',
+  'b2-osd-mock-01.json',
+  'osd-b2-test-02.json',
+  'osd-b2-test-03.json',
+  'osd-b2-test-04.json',
+]);
+
 export async function runSeed(): Promise<void> {
-  const fixtures = loadSeedFixtures(repositoryRoot);
+  const allFixtures = loadSeedFixtures(repositoryRoot);
+  const fixtures = baseline8Only ? allFixtures.filter((f) => BASELINE_8_FILES.has(f.fileName)) : allFixtures;
   const pool = createDatabasePool(connectionString());
   const client = await pool.connect();
   try {
@@ -195,7 +208,7 @@ export async function runSeed(): Promise<void> {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['shd-tuhoctiengduc-seed']);
     for (const fixture of fixtures) await seedFixture(client, fixture);
     await client.query('COMMIT');
-    console.log(`Seeded ${fixtures.length} canonical exam fixtures.`);
+    console.log(`Seeded ${fixtures.length} ${baseline8Only ? 'baseline-8 integration' : 'canonical'} exam fixtures.`);
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

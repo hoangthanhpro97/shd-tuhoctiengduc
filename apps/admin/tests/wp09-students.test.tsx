@@ -226,7 +226,7 @@ const mockQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     return { rows, rowCount: rows.length };
   }
 
-  if (normalized.includes('FROM learning_events le')) {
+  if (normalized.includes('FROM v_staff_learning_event_analytics le')) {
     const rows = mockEventsByLearner.get(String(params[0] ?? '')) ?? [];
     return { rows, rowCount: rows.length };
   }

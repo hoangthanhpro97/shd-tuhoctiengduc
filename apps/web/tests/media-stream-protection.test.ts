@@ -1,20 +1,31 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { GET, HEAD } from '../app/api/v1/media/stream/route';
 import { resolveProtectedStreamUrl } from '../components/exam-room/core/audioUtils';
 
-const testFixtureDir = path.resolve(__dirname, '../public/audio/test-fixtures');
-const testFixtureFile = path.join(testFixtureDir, 'stream-test.mp3');
+type RouteHandler = (request: Request) => Promise<Response>;
+
 const testFixturePath = '/audio/test-fixtures/stream-test.mp3';
 const originalAudioStorageBaseUrl = process.env.AUDIO_STORAGE_BASE_URL;
 
+let tempWorkspaceDir = '';
+let GET: RouteHandler;
+let HEAD: RouteHandler;
+
 describe('Media Stream Protection API & Utils', () => {
-  beforeAll(() => {
-    if (!fs.existsSync(testFixtureDir)) {
-      fs.mkdirSync(testFixtureDir, { recursive: true });
-    }
-    fs.writeFileSync(testFixtureFile, Buffer.alloc(2048, 0x41));
+  beforeAll(async () => {
+    tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shd-media-stream-test-'));
+    const tempAudioFixtureDir = path.join(tempWorkspaceDir, 'public', 'audio', 'test-fixtures');
+    fs.mkdirSync(tempAudioFixtureDir, { recursive: true });
+    fs.writeFileSync(path.join(tempAudioFixtureDir, 'stream-test.mp3'), Buffer.alloc(2048, 0x41));
+
+    // Isolate route.ts candidateAudioDirs inside os.tmpdir() so parallel workspace scanners never race on apps/web/public/audio
+    vi.resetModules();
+    vi.spyOn(process, 'cwd').mockReturnValue(tempWorkspaceDir);
+    const routeModule = await import('../app/api/v1/media/stream/route');
+    GET = routeModule.GET;
+    HEAD = routeModule.HEAD;
   });
 
   afterEach(() => {
@@ -26,17 +37,10 @@ describe('Media Stream Protection API & Utils', () => {
     }
   });
 
-  afterAll(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    try {
-      if (fs.existsSync(testFixtureFile)) fs.unlinkSync(testFixtureFile);
-      if (fs.existsSync(testFixtureDir)) fs.rmdirSync(testFixtureDir);
-      const audioDir = path.resolve(__dirname, '../public/audio');
-      if (fs.existsSync(audioDir) && fs.readdirSync(audioDir).length === 0) {
-        fs.rmdirSync(audioDir);
-      }
-    } catch {
-      // ignore
+  afterAll(() => {
+    vi.restoreAllMocks();
+    if (tempWorkspaceDir) {
+      fs.rmSync(tempWorkspaceDir, { recursive: true, force: true });
     }
   });
 

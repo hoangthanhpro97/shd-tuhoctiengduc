@@ -783,11 +783,20 @@ export async function getStudentDetail(
         `SELECT
            le.id,
            le.event_name,
-           le.event_payload,
+           jsonb_strip_nulls(
+             jsonb_build_object(
+               'module', le.module_key,
+               'lessonType', le.lesson_type,
+               'skill', le.skill_code,
+               'slug', le.exam_slug,
+               'examSlug', le.exam_slug,
+               'durationSec', le.duration_sec
+             )
+           ) AS event_payload,
            le.created_at,
            e.title AS exam_title,
            ev.version_number
-         FROM learning_events le
+         FROM v_staff_learning_event_analytics le
          LEFT JOIN exam_attempts ea ON ea.id = le.attempt_id
          LEFT JOIN exam_versions ev ON ev.id = ea.version_id
          LEFT JOIN exams e ON e.id = ev.exam_id
