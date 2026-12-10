@@ -80,14 +80,9 @@ export function getVisibleDashboardTabs(role: AnyAdminRole): readonly DashboardT
       (t) => t.key !== 'growth' && t.key !== 'learners' && t.key !== 'operations',
     );
   }
-  if (canonical === 'advisor') {
+  if (canonical === 'advisor' || canonical === 'dpo') {
     return ALL_DASHBOARD_TABS.filter(
       (t) => t.key === 'overview' || t.key === 'growth' || t.key === 'learners',
-    );
-  }
-  if (canonical === 'dpo') {
-    return ALL_DASHBOARD_TABS.filter(
-      (t) => t.key === 'overview' || t.key === 'growth' || t.key === 'learners' || t.key === 'operations',
     );
   }
   return ALL_DASHBOARD_TABS;
@@ -236,6 +231,38 @@ export interface AcademicScoreTrendPoint {
   avgScorePct: number | null;
   passRatePct: number | null;
   gradedCount: number;
+}
+
+export interface RawGrowthDailyRow {
+  day_vn: string;
+  new_leads: number;
+  eligible_leads: number;
+}
+
+export interface GrowthTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  newLeads: number;
+  eligibleLeads: number;
+  previousNewLeads: number | null;
+  previousEligibleLeads: number | null;
+}
+
+export interface RawAuditDailyRow {
+  day_vn: string;
+  admin_events: number;
+  pii_and_limit_events: number;
+}
+
+export interface AuditDailyTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  adminEvents: number;
+  piiAndLimitEvents: number;
+  previousAdminEvents: number | null;
+  previousPiiAndLimitEvents: number | null;
 }
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -401,6 +428,54 @@ export function buildLearnerDailyTrendSeries(input: {
     newLearners: p.secondary,
     previousVisitors: p.previousPrimary,
     previousNewLearners: p.previousSecondary,
+  }));
+}
+
+/**
+ * Builds daily new leads & eligible-for-CRM trend points in `Asia/Ho_Chi_Minh`.
+ */
+export function buildGrowthDailyTrendSeries(input: {
+  range: DashboardDateRange;
+  currentRows: readonly RawGrowthDailyRow[];
+  previousRows?: readonly RawGrowthDailyRow[];
+  now?: Date;
+}): GrowthTrendPoint[] {
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.new_leads ?? 0,
+    getSecondary: (r) => r?.eligible_leads ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    newLeads: p.primary,
+    eligibleLeads: p.secondary,
+    previousNewLeads: p.previousPrimary,
+    previousEligibleLeads: p.previousSecondary,
+  }));
+}
+
+/**
+ * Builds daily admin audit & PII/rate-limit activity trend points in `Asia/Ho_Chi_Minh`.
+ */
+export function buildAuditDailyTrendSeries(input: {
+  range: DashboardDateRange;
+  currentRows: readonly RawAuditDailyRow[];
+  previousRows?: readonly RawAuditDailyRow[];
+  now?: Date;
+}): AuditDailyTrendPoint[] {
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.admin_events ?? 0,
+    getSecondary: (r) => r?.pii_and_limit_events ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    adminEvents: p.primary,
+    piiAndLimitEvents: p.secondary,
+    previousAdminEvents: p.previousPrimary,
+    previousPiiAndLimitEvents: p.previousSecondary,
   }));
 }
 

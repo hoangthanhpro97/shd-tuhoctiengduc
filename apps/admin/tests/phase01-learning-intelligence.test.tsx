@@ -477,7 +477,6 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
       'overview',
       'learners',
       'growth',
-      'operations',
     ]);
 
     // Data Readiness audit provenance snapshot rendered in UI for admin/auditor, hidden for DPO/teacher/advisor

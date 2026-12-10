@@ -1,21 +1,35 @@
 import 'server-only';
 import {
   buildAcademicScoreTrendPoints,
+  buildAuditDailyTrendSeries,
+  buildGrowthDailyTrendSeries,
   buildLearnerDailyTrendSeries,
   computePeriodComparison,
+  DATA_READINESS_BREAKDOWN,
   SCORE_HISTOGRAM_BUCKET_SPECS,
   type AcademicScoreTrendPoint,
+  type AuditDailyTrendPoint,
   type DashboardAcademicScopeFilter,
   type DashboardAcademicSkillFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
+  type GrowthTrendPoint,
   type LearnerTrendPoint,
   type PeriodComparisonDelta,
   type RawAcademicDailyRow,
+  type RawAuditDailyRow,
+  type RawGrowthDailyRow,
   type RawLearnerDailyRow,
   type ScoreHistogramBucketValue,
 } from '../dashboard-analytics';
-import type { AdminQueryExecutor } from './lead-reconciliation';
+import { normalizeAdminRole, type AnyAdminRole } from '../roles';
+import type { AdminRuntimeStage } from './env';
+import {
+  buildCrmEligibleSql,
+  buildLatestConsentSubquery,
+  CRM_NOT_CONFIGURED_REASON,
+  type AdminQueryExecutor,
+} from './lead-reconciliation';
 
 export interface LearnerDistributionSlice {
   key: string;
@@ -134,6 +148,276 @@ export interface AcademicAnalyticsData {
   skillPerformance: AcademicSkillDetailItem[];
   teilWeaknesses: AcademicTeilWeaknessItem[];
   filteredTopWrongQuestions: AcademicWrongQuestionRow[];
+}
+
+export interface ContentStatusSlice {
+  key: 'published' | 'pending_review' | 'draft' | 'archived';
+  label: string;
+  examsCount: number;
+  lessonsCount: number;
+  totalCount: number;
+  color: string;
+}
+
+export interface ContentCoverageItem {
+  key: string;
+  label: string;
+  category: 'exam' | 'lesson';
+  count: number;
+  detailNote: string;
+  color: string;
+}
+
+export interface ContentTopExamRow {
+  examId: string;
+  slug: string;
+  title: string;
+  standardName: string;
+  levelCode: string;
+  attemptsCount: number;
+  completedAttempts: number;
+  completionRatePct: number | null;
+  incompleteRatePct: number | null;
+  isSmallSample: boolean;
+}
+
+export interface ContentZeroUsageExamRow {
+  examId: string;
+  slug: string;
+  title: string;
+  standardName: string;
+  levelCode: string;
+}
+
+export interface ContentStaleDraftRow {
+  id: string;
+  examCode: string;
+  title: string;
+  cefrLevel: string;
+  providerFormat: string;
+  workflowStatus: string;
+  updatedAtIso: string;
+}
+
+export interface ContentAttentionItem {
+  id: string;
+  category: 'stale_draft' | 'zero_usage_exam' | 'missing_audio_fk' | 'asset_metadata' | 'orphan_audio';
+  severity: 'warning' | 'info';
+  title: string;
+  detail: string;
+  count: number;
+  href: '/exams' | '/exams/reviews' | '/lessons' | '/media';
+  actionLabel: string;
+}
+
+export interface ContentIntelligenceData {
+  publishedExamsCount: number;
+  totalExamsCount: number;
+  targetExamsProposal: number;
+  publishedLessonsCount: number;
+  draftLessonsCount: number;
+  archivedLessonsCount: number;
+  totalLessonsCount: number;
+  publishedQuestionsCount: number;
+  verifiedAudioAssetsCount: number;
+  totalAudioAssetsCount: number;
+  targetAudioProposal: number;
+  audioMissingSizeCount: number;
+  audioWithSizeCount: number;
+  verifiedAudioMb: number | null;
+  orphanAudioAssetsCount: number;
+  lessonsMissingAudioFkCount: number;
+  pendingDraftsCount: number;
+  awaitingReviewDraftsCount: number;
+  draftEditingCount: number;
+  stalePendingOver48hCount: number;
+  completedDraftsCount: number;
+  turnaroundHoursAvg: number | null;
+  audioUsageViewAvailable: boolean;
+  examAudioPlayRecords: number | null;
+  examAudioTotalPlays: number | null;
+  statusBreakdown: ContentStatusSlice[];
+  coverageItems: ContentCoverageItem[];
+  topUsedExams: ContentTopExamRow[];
+  zeroUsageExams: ContentZeroUsageExamRow[];
+  highDropOffExams: ContentTopExamRow[];
+  staleDrafts: ContentStaleDraftRow[];
+  attentionItems: ContentAttentionItem[];
+  pendingPhase3Metrics: PendingPhase3Metric[];
+}
+
+export interface GrowthFunnelStepInput {
+  key: 'started' | 'submitted' | 'lead' | 'eligible_crm' | 'confirmed_crm';
+  label: string;
+  count: number | null;
+  displayValue: string;
+  cohortConversionPct: number | null;
+  stepConversionPct: number | null;
+  note?: string;
+}
+
+export interface GrowthLifecycleBreakdownItem {
+  key:
+    | 'seed_under18'
+    | 'ausbildung_ready'
+    | 'university_18b'
+    | 'skilled_worker_18b'
+    | 'general_referral'
+    | 'unclassified';
+  label: string;
+  count: number;
+  pct: number | null;
+}
+
+export interface GrowthTierBreakdownItem {
+  key: 'hot' | 'warm' | 'nurture' | 'unclassified';
+  label: string;
+  count: number;
+  pct: number | null;
+}
+
+export interface GrowthTimelineItem {
+  key: string;
+  label: string;
+  count: number;
+  pct: number | null;
+}
+
+export interface GrowthSignalItem {
+  signalType: string;
+  label: string;
+  count: number;
+  latestCapturedAtIso: string | null;
+}
+
+export interface GrowthBlockedMetric {
+  key: string;
+  label: string;
+  valueLabel: 'N/A';
+  statusLabel: string;
+  detail: string;
+}
+
+export interface GrowthAnalyticsData {
+  totalLeads: number;
+  newLeadsInPeriod: number;
+  newLeadsComparison: PeriodComparisonDelta;
+  phoneVerifiedCount: number;
+  phoneVerifiedRatePct: number | null;
+  phoneVerifiedComparison: PeriodComparisonDelta;
+  educationConsentCount: number;
+  careerMarketingConsentCount: number;
+  guardianVerifiedOrAdultCount: number;
+  eligibleForCrmCount: number;
+  eligibleLeadsComparison: PeriodComparisonDelta;
+  under18PendingGuardianCount: number;
+  marketingOptOutCount: number;
+  careerConsentRevokedCount: number;
+  revocationOrOptOutCount: number;
+  revocationOrOptOutRatePct: number | null;
+  crmConfigured: boolean;
+  crmConfirmedCount: number | null;
+  crmSyncRatePct: number | null;
+  crmStatusLabel: string;
+  funnel: GrowthFunnelStepInput[];
+  dailyTrend: GrowthTrendPoint[];
+  hasPreviousTrendData: boolean;
+  lifecycleGroups: GrowthLifecycleBreakdownItem[];
+  leadTiers: GrowthTierBreakdownItem[];
+  examTimelines: GrowthTimelineItem[];
+  leadSignals: GrowthSignalItem[];
+  totalLeadSignalsCount: number;
+  blockedR2Metrics: GrowthBlockedMetric[];
+}
+
+export interface OperationsAuditGroupItem {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface OperationsStaffRoleCount {
+  role: string;
+  label: string;
+  count: number;
+}
+
+export interface OperationsBlockedMonitorItem {
+  key: string;
+  label: string;
+  statusLabel: 'Chưa cấu hình';
+  detail: string;
+}
+
+export interface SystemOperationsData {
+  services: {
+    database: { status: 'connected' | 'degraded'; latencyMs: number | null };
+    r2Storage: {
+      status: 'configured' | 'not_configured';
+      totalAssetsCount: number;
+      verifiedAssetsCount: number;
+      pendingAssetsCount: number;
+      failedAssetsCount: number;
+      missingSizeCount: number;
+      withSizeCount: number;
+      verifiedStorageMb: number | null;
+      metadataStatus: 'complete' | 'partial' | 'empty';
+      piiKeyConfigured: boolean;
+    };
+    studentWeb: { status: 'configured' | 'unknown'; url: string | null; note: string };
+    oneCenterCrm: {
+      status: 'configured' | 'not_configured';
+      note: string;
+      outboxPending: number;
+      outboxProcessing: number;
+      outboxDelivered: number;
+      outboxFailed: number;
+      outboxDeadLetter: number;
+      inboundViewAvailable: boolean;
+      inboundTotalEvents: number | null;
+      inboundProcessedEvents: number | null;
+      inboundUnprocessedEvents: number | null;
+    };
+  };
+  environment: {
+    runtimeStage: AdminRuntimeStage;
+    isDemoMode: boolean;
+    piiKeyConfigured: boolean;
+    isolatedDemoLeadsCount: number | null;
+    asOfIso: string;
+  };
+  securityAudit: {
+    coreAuditViewAvailable: boolean;
+    totalAdminAuditEvents: number;
+    totalCoreAuditEvents: number | null;
+    phoneRevealCount: number;
+    phoneRevealRateLimitedCount: number;
+    staffRoleAndSessionEventsCount: number;
+    failedOrDeniedLoginCount: number | null;
+    actionGroups: OperationsAuditGroupItem[];
+    dailyTrend: AuditDailyTrendPoint[];
+    hasPreviousTrendData: boolean;
+  };
+  entitlementsAndGiftCodes: {
+    entitlementViewAvailable: boolean;
+    totalEntitlements: number | null;
+    unlockedEntitlements: number | null;
+    totalGiftCodes: number;
+    activeGiftCodes: number;
+    totalGiftCodeUsed: number;
+    totalGiftCodeMaxUses: number;
+    giftCodeUtilizationPct: number | null;
+    scopeNote: string;
+  };
+  staffAndPrivacy: {
+    activeStaffCount: number;
+    activeSessionsCount: number;
+    staffByRole: OperationsStaffRoleCount[];
+    dataRequestsTotal: number;
+    dataRequestsPending: number;
+  };
+  dataReadiness: typeof DATA_READINESS_BREAKDOWN;
+  unconfiguredMonitors: OperationsBlockedMonitorItem[];
 }
 
 function toPctOrNull(numerator: number, denominator: number): number | null {
@@ -1022,5 +1306,1254 @@ export async function fetchAcademicAnalyticsData(input: {
     skillPerformance,
     teilWeaknesses,
     filteredTopWrongQuestions,
+  };
+}
+
+const LESSON_TYPE_LABEL_MAP: Record<string, string> = {
+  diktat: 'Diktat (Chính tả nghe)',
+  shadowing: 'Shadowing (Nhại âm)',
+  hoeren: 'Hören (Luyện nghe)',
+  lesen: 'Lesen (Luyện đọc)',
+  schreiben: 'Schreiben (Luyện viết)',
+  sprechen: 'Sprechen (Luyện nói)',
+};
+
+export async function fetchContentIntelligenceData(input: {
+  executor: AdminQueryExecutor;
+  standard: DashboardExamStandard;
+  cutoff: Date | null;
+  buildStandardFilterSql: (paramIndex: number, standardAlias?: string, examAlias?: string) => string;
+  draftPipeline: {
+    draft: number;
+    aiChecked: number;
+    approved: number;
+    rejected: number;
+    published: number;
+    stalePendingOver48h: number;
+  } | null;
+}): Promise<ContentIntelligenceData> {
+  const { executor, standard, cutoff, buildStandardFilterSql, draftPipeline } = input;
+  const standardFilter1 = buildStandardFilterSql(1, 'es', 'e');
+  const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
+
+  const [
+    examInvRes,
+    lessonInvRes,
+    turnaroundRes,
+    staleDraftsRes,
+    assetStatsRes,
+    examCoverageRes,
+    lessonCoverageRes,
+    examUsageRes,
+  ] = await Promise.all([
+    executor.query<{
+      total_exams: number;
+      published_exams: number;
+      published_questions_count: number;
+    }>(
+      `SELECT
+         COUNT(DISTINCT c_e.id)::int AS total_exams,
+         COUNT(DISTINCT c_e.id) FILTER (WHERE ev_pub.id IS NOT NULL)::int AS published_exams,
+         COUNT(DISTINCT c_q.id)::int AS published_questions_count
+       FROM exams c_e
+       JOIN exam_standards es ON es.id = c_e.standard_id
+       LEFT JOIN exam_versions ev_pub ON ev_pub.exam_id = c_e.id AND ev_pub.status = 'published'
+       LEFT JOIN questions c_q ON c_q.version_id = ev_pub.id
+       WHERE c_e.is_active = true
+         AND ${buildStandardFilterSql(1, 'es', 'c_e')}`,
+      [standard],
+    ),
+    executor.query<{
+      total_lessons: number;
+      published_lessons: number;
+      draft_lessons: number;
+      archived_lessons: number;
+      audio_lessons_missing_fk: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_lessons,
+         COUNT(*) FILTER (WHERE status = 'published')::int AS published_lessons,
+         COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_lessons,
+         COUNT(*) FILTER (WHERE status = 'archived')::int AS archived_lessons,
+         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'sprechen') AND audio_asset_id IS NULL)::int AS audio_lessons_missing_fk
+       FROM learning_lessons`,
+    ),
+    executor.query<{
+      completed_drafts_count: number;
+      avg_turnaround_hours: string | null;
+    }>(
+      `SELECT
+         COUNT(*) FILTER (WHERE published_at IS NOT NULL)::int AS completed_drafts_count,
+         ROUND(AVG(EXTRACT(EPOCH FROM (published_at - created_at)) / 3600.0) FILTER (WHERE published_at IS NOT NULL)::numeric, 1)::text AS avg_turnaround_hours
+       FROM admin_exam_drafts`,
+    ),
+    executor.query<{
+      id: string;
+      exam_code: string;
+      title: string;
+      cefr_level: string;
+      provider_format: string;
+      workflow_status: string;
+      updated_at: string;
+    }>(
+      `SELECT
+         id::text AS id,
+         exam_code,
+         title,
+         cefr_level,
+         provider_format,
+         workflow_status,
+         updated_at::text AS updated_at
+       FROM admin_exam_drafts
+       WHERE workflow_status IN ('draft', 'ai_checked', 'teacher_approved', 'approved')
+         AND updated_at < NOW() - INTERVAL '48 hours'
+       ORDER BY updated_at ASC
+       LIMIT 10`,
+    ),
+    executor.query<{
+      total_audio_assets: number;
+      verified_audio_assets: number;
+      pending_audio_assets: number;
+      failed_or_missing_audio_assets: number;
+      audio_missing_size_count: number;
+      audio_with_size_count: number;
+      verified_audio_bytes: string;
+      orphan_audio_assets_count: number;
+    }>(
+      `SELECT
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%')::int AS total_audio_assets,
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%' AND a.upload_status = 'verified')::int AS verified_audio_assets,
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%' AND a.upload_status = 'pending')::int AS pending_audio_assets,
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%' AND a.upload_status IN ('missing', 'failed'))::int AS failed_or_missing_audio_assets,
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%' AND COALESCE(a.file_size_bytes, 0) <= 0)::int AS audio_missing_size_count,
+         COUNT(*) FILTER (WHERE a.asset_type LIKE 'audio%' AND COALESCE(a.file_size_bytes, 0) > 0)::int AS audio_with_size_count,
+         COALESCE(SUM(CASE WHEN a.asset_type LIKE 'audio%' AND a.upload_status = 'verified' AND COALESCE(a.file_size_bytes, 0) > 0 THEN a.file_size_bytes ELSE 0 END), 0)::bigint::text AS verified_audio_bytes,
+         COUNT(*) FILTER (
+           WHERE a.asset_type LIKE 'audio%'
+             AND NOT EXISTS (SELECT 1 FROM stimuli st WHERE st.asset_id = a.id)
+             AND NOT EXISTS (SELECT 1 FROM learning_lessons ll WHERE ll.audio_asset_id = a.id)
+         )::int AS orphan_audio_assets_count
+       FROM assets a`,
+    ),
+    executor.query<{
+      standard_code: string;
+      standard_name: string;
+      level_code: string;
+      published_exams: number;
+    }>(
+      `SELECT
+         es.code AS standard_code,
+         es.name AS standard_name,
+         lv.code AS level_code,
+         COUNT(DISTINCT e.id) FILTER (WHERE ev_pub.id IS NOT NULL)::int AS published_exams
+       FROM exams e
+       JOIN exam_standards es ON es.id = e.standard_id
+       JOIN levels lv ON lv.id = e.level_id
+       LEFT JOIN exam_versions ev_pub ON ev_pub.exam_id = e.id AND ev_pub.status = 'published'
+       WHERE e.is_active = true
+         AND ${standardFilter1}
+       GROUP BY es.code, es.name, lv.code, lv.rank_order
+       ORDER BY published_exams DESC, es.name ASC, lv.rank_order ASC`,
+      [standard],
+    ),
+    executor.query<{
+      lesson_type: string;
+      total_cnt: number;
+      published_cnt: number;
+      missing_audio_fk_cnt: number;
+    }>(
+      `SELECT
+         lesson_type,
+         COUNT(*)::int AS total_cnt,
+         COUNT(*) FILTER (WHERE status = 'published')::int AS published_cnt,
+         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'sprechen') AND audio_asset_id IS NULL)::int AS missing_audio_fk_cnt
+       FROM learning_lessons
+       GROUP BY lesson_type
+       ORDER BY published_cnt DESC, total_cnt DESC, lesson_type ASC`,
+    ),
+    executor.query<{
+      exam_id: string;
+      slug: string;
+      title: string;
+      standard_name: string;
+      level_code: string;
+      attempts_count: number;
+      completed_attempts: number;
+      incomplete_attempts: number;
+    }>(
+      `SELECT
+         e.id::text AS exam_id,
+         e.slug,
+         e.title,
+         es.name AS standard_name,
+         lv.code AS level_code,
+         COUNT(DISTINCT ea.id)::int AS attempts_count,
+         COUNT(DISTINCT ea.id) FILTER (WHERE ea.status IN ('submitted', 'graded'))::int AS completed_attempts,
+         COUNT(DISTINCT ea.id) FILTER (
+           WHERE ea.status IN ('abandoned', 'expired')
+              OR (ea.status = 'in_progress' AND ea.expires_at < NOW())
+         )::int AS incomplete_attempts
+       FROM exams e
+       JOIN exam_standards es ON es.id = e.standard_id
+       JOIN levels lv ON lv.id = e.level_id
+       JOIN exam_versions ev_pub ON ev_pub.exam_id = e.id AND ev_pub.status = 'published'
+       LEFT JOIN exam_attempts ea
+         ON ea.version_id = ev_pub.id
+         AND ($1::timestamptz IS NULL OR ea.started_at >= $1)
+       WHERE e.is_active = true
+         AND ${standardFilter2}
+       GROUP BY e.id, e.slug, e.title, es.name, lv.code, lv.rank_order
+       ORDER BY attempts_count DESC, completed_attempts DESC, e.title ASC`,
+      [cutoff, standard],
+    ),
+  ]);
+
+  let audioUsageViewAvailable = true;
+  let examAudioPlayRecords: number | null = 0;
+  let examAudioTotalPlays: number | null = 0;
+  try {
+    const audioRes = await executor.query<{
+      total_play_records: number;
+      total_play_count: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_play_records,
+         COALESCE(SUM(c_aap.play_count), 0)::int AS total_play_count
+       FROM v_staff_audio_usage_summary c_aap`,
+    );
+    const aRow = audioRes.rows[0];
+    examAudioPlayRecords = Number(aRow?.total_play_records ?? 0);
+    examAudioTotalPlays = Number(aRow?.total_play_count ?? 0);
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    audioUsageViewAvailable = false;
+    examAudioPlayRecords = null;
+    examAudioTotalPlays = null;
+  }
+
+  const exInv = examInvRes.rows[0];
+  const lsInv = lessonInvRes.rows[0];
+  const trRow = turnaroundRes.rows[0];
+  const assetRow = assetStatsRes.rows[0];
+
+  const publishedExamsCount = Number(exInv?.published_exams ?? 0);
+  const totalExamsCount = Number(exInv?.total_exams ?? 0);
+  const publishedQuestionsCount = Number(exInv?.published_questions_count ?? 0);
+  const publishedLessonsCount = Number(lsInv?.published_lessons ?? 0);
+  const draftLessonsCount = Number(lsInv?.draft_lessons ?? 0);
+  const archivedLessonsCount = Number(lsInv?.archived_lessons ?? 0);
+  const totalLessonsCount = Number(lsInv?.total_lessons ?? 0);
+  const lessonsMissingAudioFkCount = Number(lsInv?.audio_lessons_missing_fk ?? 0);
+
+  const verifiedAudioAssetsCount = Number(assetRow?.verified_audio_assets ?? 0);
+  const totalAudioAssetsCount = Number(assetRow?.total_audio_assets ?? 0);
+  const audioMissingSizeCount = Number(assetRow?.audio_missing_size_count ?? 0);
+  const audioWithSizeCount = Number(assetRow?.audio_with_size_count ?? 0);
+  const verifiedAudioBytes = Number(assetRow?.verified_audio_bytes ?? 0);
+  const verifiedAudioMb =
+    audioWithSizeCount > 0 && verifiedAudioBytes > 0
+      ? Math.round((verifiedAudioBytes / (1024 * 1024)) * 100) / 100
+      : null;
+  const orphanAudioAssetsCount = Number(assetRow?.orphan_audio_assets_count ?? 0);
+
+  const awaitingReviewDraftsCount =
+    (draftPipeline?.aiChecked ?? 0) + (draftPipeline?.approved ?? 0);
+  const draftEditingCount = (draftPipeline?.draft ?? 0) + (draftPipeline?.rejected ?? 0);
+  const pendingDraftsCount = awaitingReviewDraftsCount + draftEditingCount;
+  const stalePendingOver48hCount = draftPipeline?.stalePendingOver48h ?? 0;
+
+  const statusBreakdown: ContentStatusSlice[] = [
+    {
+      key: 'published',
+      label: 'Đã xuất bản',
+      examsCount: publishedExamsCount,
+      lessonsCount: publishedLessonsCount,
+      totalCount: publishedExamsCount + publishedLessonsCount,
+      color: '#059669',
+    },
+    {
+      key: 'pending_review',
+      label: 'Chờ kiểm duyệt',
+      examsCount: awaitingReviewDraftsCount,
+      lessonsCount: 0,
+      totalCount: awaitingReviewDraftsCount,
+      color: '#D97706',
+    },
+    {
+      key: 'draft',
+      label: 'Bản nháp',
+      examsCount: draftEditingCount,
+      lessonsCount: draftLessonsCount,
+      totalCount: draftEditingCount + draftLessonsCount,
+      color: '#64748B',
+    },
+  ];
+  if (archivedLessonsCount > 0) {
+    statusBreakdown.push({
+      key: 'archived',
+      label: 'Lưu trữ',
+      examsCount: 0,
+      lessonsCount: archivedLessonsCount,
+      totalCount: archivedLessonsCount,
+      color: '#94A3B8',
+    });
+  }
+
+  const coverageItems: ContentCoverageItem[] = [
+    ...examCoverageRes.rows
+      .filter((r) => Boolean(r?.standard_name) && Number(r?.published_exams ?? 0) > 0)
+      .map((r) => ({
+        key: `exam-${r.standard_code}-${r.level_code}`,
+        label: `Đề thi · ${r.standard_name} ${r.level_code}`,
+        category: 'exam' as const,
+        count: Number(r.published_exams ?? 0),
+        detailNote: 'Đề đang phát hành',
+        color: '#DA2527',
+      })),
+    ...lessonCoverageRes.rows
+      .filter((r) => Boolean(r?.lesson_type))
+      .map((r) => ({
+        key: `lesson-${r.lesson_type}`,
+        label: `Bài học · ${LESSON_TYPE_LABEL_MAP[r.lesson_type] ?? r.lesson_type}`,
+        category: 'lesson' as const,
+        count: Number(r.published_cnt ?? 0),
+        detailNote:
+          Number(r.missing_audio_fk_cnt ?? 0) > 0
+            ? `${r.published_cnt} phát hành · ${r.missing_audio_fk_cnt} thiếu audio FK`
+            : `${r.published_cnt}/${r.total_cnt} phát hành`,
+        color: '#0284C7',
+      })),
+  ];
+
+  const mappedUsage: ContentTopExamRow[] = examUsageRes.rows
+    .filter((r) => Boolean(r?.slug) && Boolean(r?.title))
+    .map((r) => {
+      const attemptsCount = Number(r.attempts_count ?? 0);
+      const completedAttempts = Number(r.completed_attempts ?? 0);
+      const incompleteAttempts = Number(r.incomplete_attempts ?? 0);
+      return {
+        examId: r.exam_id,
+        slug: r.slug,
+        title: r.title,
+        standardName: r.standard_name,
+        levelCode: r.level_code,
+        attemptsCount,
+        completedAttempts,
+        completionRatePct: toPctOrNull(completedAttempts, attemptsCount),
+        incompleteRatePct: toPctOrNull(incompleteAttempts, attemptsCount),
+        isSmallSample: attemptsCount > 0 && attemptsCount < 5,
+      };
+    });
+
+  const topUsedExams = mappedUsage.filter((e) => e.attemptsCount > 0).slice(0, 8);
+  const zeroUsageExams: ContentZeroUsageExamRow[] = mappedUsage
+    .filter((e) => e.attemptsCount === 0)
+    .map((e) => ({
+      examId: e.examId,
+      slug: e.slug,
+      title: e.title,
+      standardName: e.standardName,
+      levelCode: e.levelCode,
+    }));
+  const highDropOffExams = mappedUsage.filter(
+    (e) => e.attemptsCount >= 5 && e.incompleteRatePct !== null && e.incompleteRatePct > 40,
+  );
+
+  const staleDrafts: ContentStaleDraftRow[] = staleDraftsRes.rows
+    .filter(
+      (r) =>
+        Boolean(r?.id) &&
+        Boolean(r?.title) &&
+        Boolean(r?.updated_at) &&
+        !Number.isNaN(new Date(r.updated_at).getTime()),
+    )
+    .map((r) => ({
+      id: r.id,
+      examCode: r.exam_code,
+      title: r.title,
+      cefrLevel: r.cefr_level,
+      providerFormat: r.provider_format,
+      workflowStatus: r.workflow_status,
+      updatedAtIso: new Date(r.updated_at).toISOString(),
+    }));
+
+  const attentionItems: ContentAttentionItem[] = [];
+  if (stalePendingOver48hCount > 0) {
+    attentionItems.push({
+      id: 'content-stale-drafts',
+      category: 'stale_draft',
+      severity: 'warning',
+      title: 'Bản nháp đề thi tồn đọng quá 48 giờ',
+      detail: `${stalePendingOver48hCount} bản nháp chờ biên tập hoặc kiểm duyệt quá hạn 48 giờ cần xử lý.`,
+      count: stalePendingOver48hCount,
+      href: '/exams/reviews',
+      actionLabel: 'Mở hàng đợi duyệt',
+    });
+  }
+  if (zeroUsageExams.length > 0) {
+    attentionItems.push({
+      id: 'content-zero-usage-exams',
+      category: 'zero_usage_exam',
+      severity: 'info',
+      title: 'Bộ đề đã xuất bản nhưng chưa có lượt làm',
+      detail: `${zeroUsageExams.length}/${publishedExamsCount} bộ đề chưa phát sinh lượt làm bài nào trong khung thời gian lọc.`,
+      count: zeroUsageExams.length,
+      href: '/exams',
+      actionLabel: 'Kiểm tra Ngân hàng đề',
+    });
+  }
+  if (lessonsMissingAudioFkCount > 0) {
+    attentionItems.push({
+      id: 'content-lessons-missing-audio',
+      category: 'missing_audio_fk',
+      severity: 'info',
+      title: 'Bài học âm thanh chưa gắn liên kết tài nguyên',
+      detail: `${lessonsMissingAudioFkCount} bài học nghe/nói/chính tả chưa gắn khóa liên kết trực tiếp tới kho Audio (đường dẫn nằm trong nội dung).`,
+      count: lessonsMissingAudioFkCount,
+      href: '/lessons',
+      actionLabel: 'Mở quản lý Bài học',
+    });
+  }
+  if (audioMissingSizeCount > 0 || orphanAudioAssetsCount > 0) {
+    attentionItems.push({
+      id: 'content-assets-metadata',
+      category: audioMissingSizeCount > 0 ? 'asset_metadata' : 'orphan_audio',
+      severity: 'info',
+      title: 'Tài nguyên Audio cần bổ sung metadata & kiểm tra sử dụng',
+      detail: `${audioMissingSizeCount} tệp thiếu dung lượng byte · ${orphanAudioAssetsCount} tệp Audio chưa gắn vào câu hỏi hoặc bài học.`,
+      count: Math.max(audioMissingSizeCount, orphanAudioAssetsCount),
+      href: '/media',
+      actionLabel: 'Mở kho tài nguyên',
+    });
+  }
+
+  const completedDraftsCount = Number(trRow?.completed_drafts_count ?? 0);
+  const turnaroundHoursAvg =
+    completedDraftsCount > 0 && trRow?.avg_turnaround_hours !== null && trRow?.avg_turnaround_hours !== undefined
+      ? Number(trRow.avg_turnaround_hours)
+      : null;
+
+  return {
+    publishedExamsCount,
+    totalExamsCount,
+    targetExamsProposal: 47,
+    publishedLessonsCount,
+    draftLessonsCount,
+    archivedLessonsCount,
+    totalLessonsCount,
+    publishedQuestionsCount,
+    verifiedAudioAssetsCount,
+    totalAudioAssetsCount,
+    targetAudioProposal: 300,
+    audioMissingSizeCount,
+    audioWithSizeCount,
+    verifiedAudioMb,
+    orphanAudioAssetsCount,
+    lessonsMissingAudioFkCount,
+    pendingDraftsCount,
+    awaitingReviewDraftsCount,
+    draftEditingCount,
+    stalePendingOver48hCount,
+    completedDraftsCount,
+    turnaroundHoursAvg,
+    audioUsageViewAvailable,
+    examAudioPlayRecords,
+    examAudioTotalPlays,
+    statusBreakdown,
+    coverageItems,
+    topUsedExams,
+    zeroUsageExams,
+    highDropOffExams,
+    staleDrafts,
+    attentionItems,
+    pendingPhase3Metrics: [
+      {
+        key: 'lesson-high-dropoff',
+        label: 'Bài học có tỷ lệ bỏ dở cao',
+        valueLabel: 'N/A',
+        note: 'Chờ Phase 3 · Event Tracking',
+        formulaTooltip:
+          'Yêu cầu sự kiện bắt đầu và hoàn thành bài học ngoài bài thi trong luồng theo dõi học tập.',
+      },
+      {
+        key: 'non-exam-audio-plays',
+        label: 'Lượt nghe Audio ngoài bài thi',
+        valueLabel: 'N/A',
+        note:
+          audioUsageViewAvailable
+            ? `Chờ Phase 3 · Event Tracking (Audio trong bài thi hiện có ${examAudioTotalPlays ?? 0} lượt phát)`
+            : 'Chờ Phase 3 · Event Tracking',
+        formulaTooltip:
+          'Luồng ghi lượt nghe bài học tự học sẽ được bổ sung ở Phase 3; thống kê Audio trong phòng thi đọc riêng từ security view.',
+      },
+      {
+        key: 'learner-content-flags',
+        label: 'Nội dung bị học viên báo lỗi',
+        valueLabel: 'N/A',
+        note: 'Chờ Phase 3 · Event Tracking',
+        formulaTooltip: 'Chưa có luồng tiếp nhận báo lỗi trực tiếp trên từng bài học/câu hỏi.',
+      },
+      {
+        key: 'lesson-zero-views',
+        label: 'Bài học chưa có lượt xem (Zero-View)',
+        valueLabel: 'N/A',
+        note: 'Chờ Phase 3 · Event Tracking',
+        formulaTooltip: 'Đề thi không có lượt làm đã đo trực tiếp; riêng lượt xem bài học chờ Phase 3.',
+      },
+    ],
+  };
+}
+
+const LEAD_SIGNAL_LABEL_MAP: Record<string, string> = {
+  registered_1on1_test: 'Đăng ký Test 1-1',
+  timeline_urgent_1m: 'Mục tiêu thi gấp (<1 tháng)',
+  timeline_1_3m: 'Mục tiêu thi 1–3 tháng',
+  score_extreme_low: 'Điểm đầu vào thấp bất thường',
+  score_near_pass: 'Điểm sát ngưỡng đạt chuẩn',
+  goal_ausbildung_18b: 'Định hướng Ausbildung / §18b',
+  full_exam_completed: 'Hoàn thành đề thi đầy đủ',
+  multiple_replays: 'Nghe/làm lại nhiều lần',
+  lifecycle_manual_update: 'Cập nhật phân nhóm thủ công',
+  consent_revoked: 'Thu hồi đồng ý tư vấn',
+  guardian_status_updated: 'Cập nhật xác minh phụ huynh',
+};
+
+const EXAM_TIMELINE_LABEL_MAP: Record<string, string> = {
+  '1m': 'Trong 1 tháng tới',
+  '1_3m': '1 – 3 tháng tới',
+  '3_6m': '3 – 6 tháng tới',
+  gt6m: 'Trên 6 tháng',
+  unknown: 'Chưa xác định mốc thi',
+};
+
+export async function fetchGrowthAnalyticsData(input: {
+  executor: AdminQueryExecutor;
+  range: DashboardDateRange;
+  standard: DashboardExamStandard;
+  cutoff: Date | null;
+  prevCutoff: Date | null;
+  now: Date;
+  buildStandardFilterSql: (paramIndex: number, standardAlias?: string, examAlias?: string) => string;
+  conversion: {
+    totalLeads: number;
+    phoneVerifiedCount: number;
+    educationConsentCount: number;
+    careerMarketingConsentCount: number;
+    guardianVerifiedOrAdultCount: number;
+    eligibleForCrmCount: number;
+    crmConfirmedCount: number | null;
+    crmConfigured: boolean;
+    crmStatusLabel: string;
+    crmSyncRatePct: number | null;
+    under18PendingGuardianLeads: number;
+    funnel: GrowthFunnelStepInput[];
+  };
+  newLeadsInPeriod: number;
+  newLeadsComparison: PeriodComparisonDelta;
+  eligibleLeadsComparison: PeriodComparisonDelta;
+  leadTiers: Array<{ key: 'hot' | 'warm' | 'nurture' | 'unclassified'; label: string; count: number }>;
+  lifecycleGroups: Array<{
+    key:
+      | 'seed_under18'
+      | 'ausbildung_ready'
+      | 'university_18b'
+      | 'skilled_worker_18b'
+      | 'general_referral'
+      | 'unclassified';
+    label: string;
+    count: number;
+  }>;
+}): Promise<GrowthAnalyticsData> {
+  const {
+    executor,
+    range,
+    standard,
+    cutoff,
+    prevCutoff,
+    now,
+    buildStandardFilterSql,
+    conversion,
+    newLeadsInPeriod,
+    newLeadsComparison,
+    eligibleLeadsComparison,
+    leadTiers,
+    lifecycleGroups,
+  } = input;
+
+  const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
+  const standardFilter3 = buildStandardFilterSql(3, 'es', 'e');
+  const isCrmEligibleSql = buildCrmEligibleSql('g_ld', 'g_lr', 'g_gd');
+  const latestCareerConsentSubquery = buildLatestConsentSubquery('g_lr.id', 'shd_career');
+
+  const [
+    currentDailyRes,
+    prevDailyRes,
+    prevPhoneVerifiedRes,
+    revocationRes,
+    timelinesRes,
+    signalsRes,
+  ] = await Promise.all([
+    executor.query<RawGrowthDailyRow>(
+      `SELECT
+         to_char((COALESCE(ea.started_at, g_ld.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+         COUNT(DISTINCT g_ld.id)::int AS new_leads,
+         COUNT(DISTINCT g_ld.id) FILTER (WHERE ${isCrmEligibleSql})::int AS eligible_leads
+       FROM leads g_ld
+       JOIN v_masked_learners g_lr ON g_lr.id = g_ld.learner_id
+       LEFT JOIN v_masked_guardians g_gd ON g_gd.learner_id = g_lr.id
+       LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+       LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+       LEFT JOIN exams e ON e.id = ev.exam_id
+       LEFT JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, g_ld.created_at) >= $1)
+         AND ($2::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter2}))
+       GROUP BY 1
+       ORDER BY 1 ASC`,
+      [cutoff, standard],
+    ),
+    cutoff && prevCutoff
+      ? executor.query<RawGrowthDailyRow>(
+          `SELECT
+             to_char((COALESCE(ea.started_at, g_ld.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+             COUNT(DISTINCT g_ld.id)::int AS new_leads,
+             COUNT(DISTINCT g_ld.id) FILTER (WHERE ${isCrmEligibleSql})::int AS eligible_leads
+           FROM leads g_ld
+           JOIN v_masked_learners g_lr ON g_lr.id = g_ld.learner_id
+           LEFT JOIN v_masked_guardians g_gd ON g_gd.learner_id = g_lr.id
+           LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+           LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+           LEFT JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE COALESCE(ea.started_at, g_ld.created_at) >= $1
+             AND COALESCE(ea.started_at, g_ld.created_at) < $2
+             AND ($3::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter3}))
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+          [prevCutoff, cutoff, standard],
+        )
+      : Promise.resolve({ rows: [] as RawGrowthDailyRow[] }),
+    cutoff && prevCutoff
+      ? executor.query<{ prev_phone_verified: number }>(
+          `SELECT
+             COUNT(DISTINCT g_ld.id) FILTER (WHERE g_lr.phone_verified_at IS NOT NULL)::int AS prev_phone_verified
+           FROM leads g_ld
+           JOIN v_masked_learners g_lr ON g_lr.id = g_ld.learner_id
+           LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+           LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+           LEFT JOIN exams e ON e.id = ev.exam_id
+           LEFT JOIN exam_standards es ON es.id = e.standard_id
+           WHERE COALESCE(ea.started_at, g_ld.created_at) >= $1
+             AND COALESCE(ea.started_at, g_ld.created_at) < $2
+             AND ($3::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter3}))`,
+          [prevCutoff, cutoff, standard],
+        )
+      : Promise.resolve({ rows: [] as Array<{ prev_phone_verified: number }> }),
+    executor.query<{
+      marketing_opt_out_cnt: number;
+      career_revoked_cnt: number;
+      revocation_or_optout_cnt: number;
+    }>(
+      `SELECT
+         COUNT(DISTINCT g_ld.id) FILTER (WHERE g_ld.marketing_opt_out_at IS NOT NULL)::int AS marketing_opt_out_cnt,
+         COUNT(DISTINCT g_ld.id) FILTER (
+           WHERE COALESCE(${latestCareerConsentSubquery}, 'not_granted') = 'revoked'
+         )::int AS career_revoked_cnt,
+         COUNT(DISTINCT g_ld.id) FILTER (
+           WHERE g_ld.marketing_opt_out_at IS NOT NULL
+              OR COALESCE(${latestCareerConsentSubquery}, 'not_granted') = 'revoked'
+         )::int AS revocation_or_optout_cnt
+       FROM leads g_ld
+       JOIN v_masked_learners g_lr ON g_lr.id = g_ld.learner_id
+       LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+       LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+       LEFT JOIN exams e ON e.id = ev.exam_id
+       LEFT JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, g_ld.created_at) >= $1)
+         AND ($2::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter2}))`,
+      [cutoff, standard],
+    ),
+    executor.query<{ exam_timeline: string; cnt: number }>(
+      `SELECT
+         COALESCE(g_ld.exam_timeline, 'unknown') AS exam_timeline,
+         COUNT(DISTINCT g_ld.id)::int AS cnt
+       FROM leads g_ld
+       LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+       LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+       LEFT JOIN exams e ON e.id = ev.exam_id
+       LEFT JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR COALESCE(ea.started_at, g_ld.created_at) >= $1)
+         AND ($2::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter2}))
+       GROUP BY 1
+       ORDER BY cnt DESC, 1 ASC`,
+      [cutoff, standard],
+    ),
+    executor.query<{
+      signal_type: string;
+      cnt: number;
+      latest_captured_at: string | null;
+    }>(
+      `SELECT
+         ls.signal_type,
+         COUNT(*)::int AS cnt,
+         MAX(ls.captured_at)::text AS latest_captured_at
+       FROM lead_signals ls
+       JOIN leads g_ld ON g_ld.id = ls.lead_id
+       LEFT JOIN exam_attempts ea ON ea.id = g_ld.latest_attempt_id
+       LEFT JOIN exam_versions ev ON ev.id = ea.version_id
+       LEFT JOIN exams e ON e.id = ev.exam_id
+       LEFT JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR ls.captured_at >= $1)
+         AND ($2::text = 'all' OR (es.id IS NOT NULL AND ${standardFilter2}))
+       GROUP BY ls.signal_type
+       ORDER BY cnt DESC, ls.signal_type ASC`,
+      [cutoff, standard],
+    ),
+  ]);
+
+  const dailyTrend = buildGrowthDailyTrendSeries({
+    range,
+    currentRows: currentDailyRes.rows,
+    previousRows: prevDailyRes.rows,
+    now,
+  });
+  const hasPreviousTrendData =
+    range !== 'all' && prevDailyRes.rows.some((r) => Number(r?.new_leads ?? 0) > 0);
+
+  const prevPhoneVerified =
+    cutoff && prevCutoff ? Number(prevPhoneVerifiedRes.rows[0]?.prev_phone_verified ?? 0) : null;
+
+  const revRow = revocationRes.rows[0];
+  const marketingOptOutCount = Number(revRow?.marketing_opt_out_cnt ?? 0);
+  const careerConsentRevokedCount = Number(revRow?.career_revoked_cnt ?? 0);
+  const revocationOrOptOutCount = Number(revRow?.revocation_or_optout_cnt ?? 0);
+
+  const lifecycleTotal = lifecycleGroups.reduce((sum, item) => sum + item.count, 0);
+  const tierTotal = leadTiers.reduce((sum, item) => sum + item.count, 0);
+  const timelineTotal = timelinesRes.rows.reduce((sum, r) => sum + Number(r?.cnt ?? 0), 0);
+
+  const leadSignals: GrowthSignalItem[] = signalsRes.rows
+    .filter((r) => Boolean(r?.signal_type))
+    .map((r) => {
+      const parsedDt = r.latest_captured_at ? new Date(r.latest_captured_at) : null;
+      return {
+        signalType: r.signal_type,
+        label: LEAD_SIGNAL_LABEL_MAP[r.signal_type] ?? r.signal_type,
+        count: Number(r.cnt ?? 0),
+        latestCapturedAtIso:
+          parsedDt && !Number.isNaN(parsedDt.getTime()) ? parsedDt.toISOString() : null,
+      };
+    });
+
+  const totalLeadSignalsCount = leadSignals.reduce((sum, s) => sum + s.count, 0);
+
+  return {
+    totalLeads: conversion.totalLeads,
+    newLeadsInPeriod,
+    newLeadsComparison,
+    phoneVerifiedCount: conversion.phoneVerifiedCount,
+    phoneVerifiedRatePct: toPctOrNull(conversion.phoneVerifiedCount, conversion.totalLeads),
+    phoneVerifiedComparison: computePeriodComparison({
+      current: conversion.phoneVerifiedCount,
+      previous: prevPhoneVerified,
+      range,
+      unit: 'count',
+    }),
+    educationConsentCount: conversion.educationConsentCount,
+    careerMarketingConsentCount: conversion.careerMarketingConsentCount,
+    guardianVerifiedOrAdultCount: conversion.guardianVerifiedOrAdultCount,
+    eligibleForCrmCount: conversion.eligibleForCrmCount,
+    eligibleLeadsComparison,
+    under18PendingGuardianCount: conversion.under18PendingGuardianLeads,
+    marketingOptOutCount,
+    careerConsentRevokedCount,
+    revocationOrOptOutCount,
+    revocationOrOptOutRatePct: toPctOrNull(revocationOrOptOutCount, conversion.totalLeads),
+    crmConfigured: conversion.crmConfigured,
+    crmConfirmedCount: conversion.crmConfirmedCount,
+    crmSyncRatePct: conversion.crmSyncRatePct,
+    crmStatusLabel: conversion.crmConfigured
+      ? 'Đã kết nối One Center CRM'
+      : `N/A · Chờ R2 (${CRM_NOT_CONFIGURED_REASON})`,
+    funnel: conversion.funnel,
+    dailyTrend,
+    hasPreviousTrendData,
+    lifecycleGroups: lifecycleGroups.map((item) => ({
+      ...item,
+      pct: toPctOrNull(item.count, lifecycleTotal),
+    })),
+    leadTiers: leadTiers.map((item) => ({
+      ...item,
+      pct: toPctOrNull(item.count, tierTotal),
+    })),
+    examTimelines: timelinesRes.rows
+      .filter((r) => Boolean(r?.exam_timeline))
+      .map((r) => {
+        const count = Number(r.cnt ?? 0);
+        return {
+          key: r.exam_timeline,
+          label: EXAM_TIMELINE_LABEL_MAP[r.exam_timeline] ?? r.exam_timeline,
+          count,
+          pct: toPctOrNull(count, timelineTotal),
+        };
+      }),
+    leadSignals,
+    totalLeadSignalsCount,
+    blockedR2Metrics: [
+      {
+        key: 'utm-ga4-attribution',
+        label: 'Nguồn truy cập / UTM / GA4 (SEO, Direct, Ads)',
+        valueLabel: 'N/A',
+        statusLabel: 'Chờ tích hợp R2',
+        detail: 'Phân bổ phiên truy cập theo nguồn/kênh thuộc tích hợp Google Analytics 4 & Search Console ở R2.',
+      },
+      {
+        key: 'one-center-1on1-contracts',
+        label: 'Chuyển đổi Test 1-1 & Hợp đồng Ausbildung / §18b',
+        valueLabel: 'N/A',
+        statusLabel: 'Chờ tích hợp R2',
+        detail: 'Sự kiện ghi danh chính thức và hợp đồng phụ thuộc kết nối One Center CRM hai chiều ở R2.',
+      },
+      {
+        key: 'cpl-cac-roi',
+        label: 'Chi phí & Hiệu quả tài chính (CPL / CAC / ROI)',
+        valueLabel: 'N/A',
+        statusLabel: 'Chờ tích hợp R2',
+        detail: 'Chỉ số chi phí quảng cáo và doanh thu chuyển đổi chưa có nguồn dữ liệu đầu vào trước R2.',
+      },
+      {
+        key: 'cta-campaign-tracking',
+        label: 'Hiệu quả CTA & Banner theo mã chiến dịch',
+        valueLabel: 'N/A',
+        statusLabel: 'Chờ Phase 3 · Event Tracking',
+        detail: 'Số lượt bấm CTA và tỷ lệ chuyển tiếp theo mã chiến dịch sẽ đo ở Phase 3.',
+      },
+    ],
+  };
+}
+
+const AUDIT_ACTION_GROUP_ORDER: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'pii_reveal', label: 'Mở khóa SĐT học viên (PII)' },
+  { key: 'rate_limited', label: 'Chặn vượt giới hạn mở khóa (429)' },
+  { key: 'staff_auth', label: 'Đăng nhập / Đăng xuất quản trị' },
+  { key: 'staff_security', label: 'Quản trị nhân sự & Thu hồi phiên' },
+  { key: 'lead_compliance', label: 'Cập nhật Lead / Consent / Phụ huynh' },
+  { key: 'exam_content', label: 'Biên soạn, kiểm duyệt & xuất bản đề' },
+  { key: 'lessons_media', label: 'Quản lý bài học & kho tài nguyên' },
+  { key: 'settings_system', label: 'Cấu hình CMS, Danh mục & Mã quà tặng' },
+];
+
+function classifyAdminAuditAction(action: string): string {
+  if (action === 'VIEW_LEAD_PHONE') return 'pii_reveal';
+  if (action === 'REVEAL_PHONE_RATE_LIMITED') return 'rate_limited';
+  if (action === 'ADMIN_LOGIN' || action === 'STAFF_LOGOUT') return 'staff_auth';
+  if (
+    action === 'CREATE_STAFF_USER' ||
+    action === 'UPDATE_STAFF_USER' ||
+    action === 'REVOKE_STAFF_SESSIONS'
+  ) {
+    return 'staff_security';
+  }
+  if (
+    action === 'SYNC_LEAD_CRM' ||
+    action === 'UPDATE_LEARNER_GOAL' ||
+    action === 'UPDATE_LEAD_LIFECYCLE' ||
+    action === 'REVOKE_LEAD_CONSENT' ||
+    action === 'UPDATE_GUARDIAN_STATUS' ||
+    action === 'VIEW_STUDENT_DETAIL'
+  ) {
+    return 'lead_compliance';
+  }
+  if (action.includes('EXAM')) return 'exam_content';
+  if (action.includes('LESSON') || action.includes('MEDIA')) return 'lessons_media';
+  return 'settings_system';
+}
+
+const STAFF_ROLE_LABEL_MAP: Record<string, string> = {
+  admin: 'Quản trị viên',
+  teacher: 'Giảng viên',
+  advisor: 'Tư vấn viên',
+  dpo: 'Phụ trách dữ liệu (DPO)',
+  auditor: 'Kiểm toán viên',
+};
+
+export async function fetchSystemOperationsData(input: {
+  executor: AdminQueryExecutor;
+  actorRole: AnyAdminRole;
+  range: DashboardDateRange;
+  cutoff: Date | null;
+  prevCutoff: Date | null;
+  now: Date;
+  databaseLatencyMs: number | null;
+  r2Configured: boolean;
+  piiKeyConfigured: boolean;
+  studentWebConfiguredUrl: string | null;
+  crmConfigured: boolean;
+  runtimeStage: AdminRuntimeStage;
+  isDemoMode: boolean;
+  isolatedDemoLeadsCount: number | null;
+  outbox: {
+    pending: number;
+    processing: number;
+    delivered: number;
+    failed: number;
+    deadLetter: number;
+  };
+  dataRequestsTotal: number;
+  dataRequestsPending: number;
+}): Promise<SystemOperationsData | null> {
+  const canonicalRole = normalizeAdminRole(input.actorRole);
+  if (canonicalRole !== 'admin' && canonicalRole !== 'auditor') {
+    return null;
+  }
+
+  const { executor, range, cutoff, prevCutoff, now } = input;
+
+  const [
+    assetsSummaryRes,
+    adminAuditGroupRes,
+    currentAuditDailyRes,
+    prevAuditDailyRes,
+    giftCodesRes,
+    staffByRoleRes,
+    activeSessionsRes,
+  ] = await Promise.all([
+    executor.query<{
+      total_assets: number;
+      verified_assets: number;
+      pending_assets: number;
+      failed_assets: number;
+      missing_size_count: number;
+      with_size_count: number;
+      verified_bytes_total: string;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_assets,
+         COUNT(*) FILTER (WHERE upload_status = 'verified')::int AS verified_assets,
+         COUNT(*) FILTER (WHERE upload_status = 'pending')::int AS pending_assets,
+         COUNT(*) FILTER (WHERE upload_status IN ('missing', 'failed'))::int AS failed_assets,
+         COUNT(*) FILTER (WHERE upload_status = 'verified' AND COALESCE(file_size_bytes, 0) <= 0)::int AS missing_size_count,
+         COUNT(*) FILTER (WHERE upload_status = 'verified' AND COALESCE(file_size_bytes, 0) > 0)::int AS with_size_count,
+         COALESCE(SUM(CASE WHEN upload_status = 'verified' AND COALESCE(file_size_bytes, 0) > 0 THEN file_size_bytes ELSE 0 END), 0)::bigint::text AS verified_bytes_total
+       FROM assets`,
+    ),
+    executor.query<{ action: string; cnt: number }>(
+      `SELECT
+         o_aal.action,
+         COUNT(*)::int AS cnt
+       FROM admin_audit_logs o_aal
+       WHERE ($1::timestamptz IS NULL OR o_aal.created_at >= $1)
+       GROUP BY o_aal.action
+       ORDER BY cnt DESC, o_aal.action ASC`,
+      [cutoff],
+    ),
+    executor.query<RawAuditDailyRow>(
+      `SELECT
+         to_char((o_aal.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+         COUNT(*)::int AS admin_events,
+         COUNT(*) FILTER (
+           WHERE o_aal.action IN ('VIEW_LEAD_PHONE', 'REVEAL_PHONE_RATE_LIMITED', 'REVOKE_LEAD_CONSENT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS')
+         )::int AS pii_and_limit_events
+       FROM admin_audit_logs o_aal
+       WHERE ($1::timestamptz IS NULL OR o_aal.created_at >= $1)
+       GROUP BY 1
+       ORDER BY 1 ASC`,
+      [cutoff],
+    ),
+    cutoff && prevCutoff
+      ? executor.query<RawAuditDailyRow>(
+          `SELECT
+             to_char((o_aal.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+             COUNT(*)::int AS admin_events,
+             COUNT(*) FILTER (
+               WHERE o_aal.action IN ('VIEW_LEAD_PHONE', 'REVEAL_PHONE_RATE_LIMITED', 'REVOKE_LEAD_CONSENT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS')
+             )::int AS pii_and_limit_events
+           FROM admin_audit_logs o_aal
+           WHERE o_aal.created_at >= $1
+             AND o_aal.created_at < $2
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+          [prevCutoff, cutoff],
+        )
+      : Promise.resolve({ rows: [] as RawAuditDailyRow[] }),
+    executor.query<{
+      total_codes: number;
+      active_codes: number;
+      total_used_count: number;
+      total_max_uses: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_codes,
+         COUNT(*) FILTER (WHERE is_active = true AND (expires_at IS NULL OR expires_at > NOW()))::int AS active_codes,
+         COALESCE(SUM(used_count), 0)::int AS total_used_count,
+         COALESCE(SUM(max_uses), 0)::int AS total_max_uses
+       FROM gift_codes`,
+    ),
+    executor.query<{ role: string; cnt: number }>(
+      `SELECT
+         role,
+         COUNT(*)::int AS cnt
+       FROM staff_users
+       WHERE is_active = true
+       GROUP BY role
+       ORDER BY cnt DESC, role ASC`,
+    ),
+    executor.query<{ active_sessions_count: number }>(
+      `SELECT
+         COUNT(*)::int AS active_sessions_count
+       FROM staff_sessions
+       WHERE revoked_at IS NULL
+         AND expires_at > NOW()`,
+    ),
+  ]);
+
+  // Query 0044 Security Views cleanly with 42P01 fallback (zero HTTP 500 if DB is at 0043)
+  let crmInboundViewAvailable = true;
+  let inboundTotalEvents: number | null = 0;
+  let inboundProcessedEvents: number | null = 0;
+  let inboundUnprocessedEvents: number | null = 0;
+  try {
+    const crmRes = await executor.query<{
+      total_inbound_events: number;
+      processed_events: number;
+      unprocessed_events: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_inbound_events,
+         COUNT(*) FILTER (WHERE o_crm.processed = true)::int AS processed_events,
+         COUNT(*) FILTER (WHERE o_crm.processed = false)::int AS unprocessed_events
+       FROM v_staff_crm_event_summary o_crm
+       WHERE ($1::timestamptz IS NULL OR o_crm.received_at >= $1)`,
+      [cutoff],
+    );
+    const crmRow = crmRes.rows[0];
+    inboundTotalEvents = Number(crmRow?.total_inbound_events ?? 0);
+    inboundProcessedEvents = Number(crmRow?.processed_events ?? 0);
+    inboundUnprocessedEvents = Number(crmRow?.unprocessed_events ?? 0);
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    crmInboundViewAvailable = false;
+    inboundTotalEvents = null;
+    inboundProcessedEvents = null;
+    inboundUnprocessedEvents = null;
+  }
+
+  let coreAuditViewAvailable = true;
+  let totalCoreAuditEvents: number | null = 0;
+  let failedOrDeniedLoginCount: number | null = 0;
+  try {
+    const audRes = await executor.query<{
+      total_core_events: number;
+      failed_or_denied_events: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_core_events,
+         COUNT(*) FILTER (
+           WHERE lower(o_aud.action) LIKE '%fail%'
+              OR lower(o_aud.action) LIKE '%denied%'
+              OR lower(o_aud.action) LIKE '%invalid%'
+         )::int AS failed_or_denied_events
+       FROM v_staff_audit_summary o_aud
+       WHERE ($1::timestamptz IS NULL OR o_aud.created_at >= $1)`,
+      [cutoff],
+    );
+    const audRow = audRes.rows[0];
+    totalCoreAuditEvents = Number(audRow?.total_core_events ?? 0);
+    failedOrDeniedLoginCount = Number(audRow?.failed_or_denied_events ?? 0);
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    coreAuditViewAvailable = false;
+    totalCoreAuditEvents = null;
+    failedOrDeniedLoginCount = null;
+  }
+
+  let entitlementViewAvailable = true;
+  let totalEntitlements: number | null = 0;
+  let unlockedEntitlements: number | null = 0;
+  try {
+    const entRes = await executor.query<{
+      total_entitlements: number;
+      unlocked_count: number;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_entitlements,
+         COUNT(*) FILTER (WHERE o_ent.full_solution_unlocked = true)::int AS unlocked_count
+       FROM v_staff_entitlement_summary o_ent
+       LEFT JOIN exam_attempts o_ea ON o_ea.id = o_ent.attempt_id
+       WHERE ($1::timestamptz IS NULL OR COALESCE(o_ent.unlocked_at, o_ea.started_at) >= $1)`,
+      [cutoff],
+    );
+    const entRow = entRes.rows[0];
+    totalEntitlements = Number(entRow?.total_entitlements ?? 0);
+    unlockedEntitlements = Number(entRow?.unlocked_count ?? 0);
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    entitlementViewAvailable = false;
+    totalEntitlements = null;
+    unlockedEntitlements = null;
+  }
+
+  const assetRow = assetsSummaryRes.rows[0];
+  const totalAssetsCount = Number(assetRow?.total_assets ?? 0);
+  const verifiedAssetsCount = Number(assetRow?.verified_assets ?? 0);
+  const pendingAssetsCount = Number(assetRow?.pending_assets ?? 0);
+  const failedAssetsCount = Number(assetRow?.failed_assets ?? 0);
+  const missingSizeCount = Number(assetRow?.missing_size_count ?? 0);
+  const withSizeCount = Number(assetRow?.with_size_count ?? 0);
+  const verifiedBytesTotal = Number(assetRow?.verified_bytes_total ?? 0);
+  const verifiedStorageMb =
+    withSizeCount > 0 && verifiedBytesTotal > 0
+      ? Math.round((verifiedBytesTotal / (1024 * 1024)) * 100) / 100
+      : null;
+  const metadataStatus: 'complete' | 'partial' | 'empty' =
+    verifiedAssetsCount === 0 ? 'empty' : missingSizeCount > 0 ? 'partial' : 'complete';
+
+  let totalAdminAuditEvents = 0;
+  let phoneRevealCount = 0;
+  let phoneRevealRateLimitedCount = 0;
+  let staffRoleAndSessionEventsCount = 0;
+  const groupCounts = new Map<string, number>();
+
+  for (const row of adminAuditGroupRes.rows) {
+    if (!row?.action) continue;
+    const cnt = Number(row.cnt ?? 0);
+    totalAdminAuditEvents += cnt;
+    if (row.action === 'VIEW_LEAD_PHONE') phoneRevealCount += cnt;
+    if (row.action === 'REVEAL_PHONE_RATE_LIMITED') phoneRevealRateLimitedCount += cnt;
+    if (
+      row.action === 'CREATE_STAFF_USER' ||
+      row.action === 'UPDATE_STAFF_USER' ||
+      row.action === 'REVOKE_STAFF_SESSIONS'
+    ) {
+      staffRoleAndSessionEventsCount += cnt;
+    }
+    const groupKey = classifyAdminAuditAction(row.action);
+    groupCounts.set(groupKey, (groupCounts.get(groupKey) ?? 0) + cnt);
+  }
+
+  const actionGroups: OperationsAuditGroupItem[] = AUDIT_ACTION_GROUP_ORDER.map((spec) => ({
+    key: spec.key,
+    label: spec.label,
+    count: groupCounts.get(spec.key) ?? 0,
+  })).filter((g) => g.count > 0 || g.key === 'pii_reveal' || g.key === 'rate_limited');
+
+  const dailyTrend = buildAuditDailyTrendSeries({
+    range,
+    currentRows: currentAuditDailyRes.rows,
+    previousRows: prevAuditDailyRes.rows,
+    now,
+  });
+  const hasPreviousTrendData =
+    range !== 'all' && prevAuditDailyRes.rows.some((r) => Number(r?.admin_events ?? 0) > 0);
+
+  const giftRow = giftCodesRes.rows[0];
+  const totalGiftCodes = Number(giftRow?.total_codes ?? 0);
+  const activeGiftCodes = Number(giftRow?.active_codes ?? 0);
+  const totalGiftCodeUsed = Number(giftRow?.total_used_count ?? 0);
+  const totalGiftCodeMaxUses = Number(giftRow?.total_max_uses ?? 0);
+
+  const staffByRole: OperationsStaffRoleCount[] = staffByRoleRes.rows
+    .filter((r) => Boolean(r?.role))
+    .map((r) => ({
+      role: r.role,
+      label: STAFF_ROLE_LABEL_MAP[r.role] ?? r.role,
+      count: Number(r.cnt ?? 0),
+    }));
+  const activeStaffCount = staffByRole.reduce((sum, r) => sum + r.count, 0);
+  const activeSessionsCount = Number(activeSessionsRes.rows[0]?.active_sessions_count ?? 0);
+
+  return {
+    services: {
+      database: { status: 'connected', latencyMs: input.databaseLatencyMs },
+      r2Storage: {
+        status: input.r2Configured ? 'configured' : 'not_configured',
+        totalAssetsCount,
+        verifiedAssetsCount,
+        pendingAssetsCount,
+        failedAssetsCount,
+        missingSizeCount,
+        withSizeCount,
+        verifiedStorageMb,
+        metadataStatus,
+        piiKeyConfigured: input.piiKeyConfigured,
+      },
+      studentWeb: {
+        status: input.studentWebConfiguredUrl ? 'configured' : 'unknown',
+        url: input.studentWebConfiguredUrl,
+        note: input.studentWebConfiguredUrl
+          ? 'Đã cấu hình đường dẫn miền tự học'
+          : 'Chưa khai báo địa chỉ Website học viên',
+      },
+      oneCenterCrm: {
+        status: input.crmConfigured ? 'configured' : 'not_configured',
+        note: input.crmConfigured ? 'Đã kết nối One Center CRM' : 'Chưa kết nối · Phạm vi R2',
+        outboxPending: input.outbox.pending,
+        outboxProcessing: input.outbox.processing,
+        outboxDelivered: input.outbox.delivered,
+        outboxFailed: input.outbox.failed,
+        outboxDeadLetter: input.outbox.deadLetter,
+        inboundViewAvailable: crmInboundViewAvailable,
+        inboundTotalEvents,
+        inboundProcessedEvents,
+        inboundUnprocessedEvents,
+      },
+    },
+    environment: {
+      runtimeStage: input.runtimeStage,
+      isDemoMode: input.isDemoMode,
+      piiKeyConfigured: input.piiKeyConfigured,
+      isolatedDemoLeadsCount: input.isolatedDemoLeadsCount,
+      asOfIso: now.toISOString(),
+    },
+    securityAudit: {
+      coreAuditViewAvailable,
+      totalAdminAuditEvents,
+      totalCoreAuditEvents,
+      phoneRevealCount,
+      phoneRevealRateLimitedCount,
+      staffRoleAndSessionEventsCount,
+      failedOrDeniedLoginCount,
+      actionGroups,
+      dailyTrend,
+      hasPreviousTrendData,
+    },
+    entitlementsAndGiftCodes: {
+      entitlementViewAvailable,
+      totalEntitlements,
+      unlockedEntitlements,
+      totalGiftCodes,
+      activeGiftCodes,
+      totalGiftCodeUsed,
+      totalGiftCodeMaxUses,
+      giftCodeUtilizationPct: toPctOrNull(totalGiftCodeUsed, totalGiftCodeMaxUses),
+      scopeNote: 'Phạm vi Gift Code Demo R1 · Lịch sử quy đổi chi tiết theo học viên thuộc R2',
+    },
+    staffAndPrivacy: {
+      activeStaffCount,
+      activeSessionsCount,
+      staffByRole,
+      dataRequestsTotal: input.dataRequestsTotal,
+      dataRequestsPending: input.dataRequestsPending,
+    },
+    dataReadiness: DATA_READINESS_BREAKDOWN,
+    unconfiguredMonitors: [
+      {
+        key: 'uptime-30d',
+        label: 'Uptime 30 ngày',
+        statusLabel: 'Chưa cấu hình',
+        detail: 'Chờ tích hợp công cụ giám sát uptime bên ngoài ở phạm vi hạ tầng.',
+      },
+      {
+        key: 'api-latency-percentiles',
+        label: 'API Latency p50 / p95',
+        statusLabel: 'Chưa cấu hình',
+        detail: 'Chưa gắn thu thập độ trễ tuyến API trên Vercel / Edge Telemetry.',
+      },
+      {
+        key: 'backup-restore-verify',
+        label: 'Xác minh khôi phục Backup tự động',
+        statusLabel: 'Chưa cấu hình',
+        detail: 'Kiểm thử khôi phục bản sao lưu Neon định kỳ thực hiện ngoài phạm vi R1.',
+      },
+    ],
   };
 }

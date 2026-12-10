@@ -18,12 +18,18 @@ import {
 } from '../dashboard-analytics';
 import {
   fetchAcademicAnalyticsData,
+  fetchContentIntelligenceData,
+  fetchGrowthAnalyticsData,
   fetchLearnerAnalyticsData,
+  fetchSystemOperationsData,
   type AcademicAnalyticsData,
+  type ContentIntelligenceData,
+  type GrowthAnalyticsData,
   type LearnerAnalyticsData,
+  type SystemOperationsData,
 } from './dashboard-deep-analytics';
 import { hasAnyPermission, hasPermission, type AdminPermission } from '../permissions';
-import type { AnyAdminRole } from '../roles';
+import { normalizeAdminRole, type AnyAdminRole } from '../roles';
 import { getAdminPool } from './db';
 import { getAdminEnv } from './env';
 import {
@@ -41,14 +47,33 @@ export type {
   AcademicAnalyticsData,
   AcademicSkillDetailItem,
   AcademicTeilWeaknessItem,
+  ContentAttentionItem,
+  ContentCoverageItem,
+  ContentIntelligenceData,
+  ContentStaleDraftRow,
+  ContentStatusSlice,
+  ContentTopExamRow,
+  ContentZeroUsageExamRow,
+  GrowthAnalyticsData,
+  GrowthBlockedMetric,
+  GrowthLifecycleBreakdownItem,
+  GrowthSignalItem,
+  GrowthTierBreakdownItem,
+  GrowthTimelineItem,
   LearnerAnalyticsData,
+  OperationsAuditGroupItem,
+  OperationsBlockedMonitorItem,
+  OperationsStaffRoleCount,
+  SystemOperationsData,
 } from './dashboard-deep-analytics';
 export type {
+  AuditDailyTrendPoint,
   DashboardAcademicScopeFilter,
   DashboardAcademicSkillFilter,
   DashboardDateRange,
   DashboardExamStandard,
   DashboardTabKey,
+  GrowthTrendPoint,
   LearningTrendPoint,
   PeriodComparisonDelta,
 } from '../dashboard-analytics';
@@ -374,6 +399,9 @@ export interface DashboardKpiData {
   dpoWorkspace: DpoWorkspaceData | null;
   learnerAnalytics?: LearnerAnalyticsData | null;
   academicAnalytics?: AcademicAnalyticsData | null;
+  contentAnalytics?: ContentIntelligenceData | null;
+  growthAnalytics?: GrowthAnalyticsData | null;
+  operationsAnalytics?: SystemOperationsData | null;
   alerts: DashboardAlertItem[];
   demoContext: DemoIsolationContext | null;
   generatedAt: string;
@@ -480,6 +508,7 @@ export async function getDashboardKpiData(options?: {
     options?.examScope,
   );
   const actorRole: AnyAdminRole = options?.actorRole ?? 'admin';
+  const canonicalRole = normalizeAdminRole(actorRole);
   const now = new Date();
   const { cutoff, prevCutoff } = resolveRangeBounds(filters.range, now);
   const crmConfigured = isRealOneCenterCrmConfigured();
@@ -487,6 +516,7 @@ export async function getDashboardKpiData(options?: {
   const canViewLeads = hasPermission(actorRole, 'leads:read');
   const canViewCompliance = hasAnyPermission(actorRole, ['compliance:manage', 'audit:read']);
   const canViewLearnersTab = canViewLeads || canViewCompliance;
+  const canViewOperationsAnalytics = canonicalRole === 'admin' || canonicalRole === 'auditor';
   const canViewTeacherWorkspace = hasAnyPermission(actorRole, [
     'exams:read',
     'exams:approve',
@@ -1868,23 +1898,39 @@ export async function getDashboardKpiData(options?: {
   }
 
   let advisorWorkspace: AdvisorWorkspaceData | null = null;
+  let sharedNewLeadsInRange = conversion?.totalLeads ?? 0;
+  let sharedNewLeadsComparison: PeriodComparisonDelta = computePeriodComparison({
+    current: sharedNewLeadsInRange,
+    previous: null,
+    range: filters.range,
+    unit: 'count',
+  });
+  let sharedLeadTiers: AdvisorTierItem[] = [];
+  let sharedLifecycleGroups: AdvisorLifecycleGroupItem[] = [];
+
   if (canViewLeads && conversion) {
     const advRow = advisorPipelineRes.rows[0];
     const learnerSummary = staffLearnerProfileSummaryRes.rows[0];
-    const newLeadsInRange = advRow?.new_leads_in_range ?? conversion.totalLeads;
+    sharedNewLeadsInRange = advRow?.new_leads_in_range ?? conversion.totalLeads;
     const prevNewLeads = hasPreviousBounds
       ? (prevAdvisorLeadsRes.rows[0]?.prev_new_leads ?? 0)
       : null;
+    sharedNewLeadsComparison = computePeriodComparison({
+      current: sharedNewLeadsInRange,
+      previous: prevNewLeads,
+      range: filters.range,
+      unit: 'count',
+    });
     const incompleteProfilesCount = learnerSummary?.incomplete_learners ?? 0;
 
-    const leadTiers: AdvisorTierItem[] = [
+    sharedLeadTiers = [
       { key: 'hot', label: 'Hot Lead (Ưu tiên ngay)', count: advRow?.tier_hot ?? 0 },
       { key: 'warm', label: 'Warm Lead (Đang quan tâm)', count: advRow?.tier_warm ?? 0 },
       { key: 'nurture', label: 'Nurture (Ươm mầm dài hạn)', count: advRow?.tier_nurture ?? 0 },
       { key: 'unclassified', label: 'Chưa phân tầng', count: advRow?.tier_unclassified ?? 0 },
     ];
 
-    const lifecycleGroups: AdvisorLifecycleGroupItem[] = [
+    sharedLifecycleGroups = [
       { key: 'seed_under18', label: 'Ươm mầm THCS / THPT (<18)', count: advRow?.grp_seed_under18 ?? 0 },
       { key: 'ausbildung_ready', label: 'Sẵn sàng Ausbildung (18–24)', count: advRow?.grp_ausbildung_ready ?? 0 },
       { key: 'university_18b', label: 'Sinh viên ĐH (§18b)', count: advRow?.grp_university_18b ?? 0 },
@@ -1942,21 +1988,16 @@ export async function getDashboardKpiData(options?: {
     ];
 
     advisorWorkspace = {
-      newLeadsInRange,
-      newLeadsComparison: computePeriodComparison({
-        current: newLeadsInRange,
-        previous: prevNewLeads,
-        range: filters.range,
-        unit: 'count',
-      }),
+      newLeadsInRange: sharedNewLeadsInRange,
+      newLeadsComparison: sharedNewLeadsComparison,
       hotLeadsCount: conversion.hotProgramLeads,
       eligibleForCrmCount: conversion.eligibleForCrmCount,
       under18PendingGuardianCount: under18PendingGuardian,
       activeLearnersCount: learnerSummary?.active_learners ?? 0,
       anonymizedLearnersCount: learnerSummary?.anonymized_learners ?? 0,
       incompleteProfilesCount,
-      leadTiers,
-      lifecycleGroups,
+      leadTiers: sharedLeadTiers,
+      lifecycleGroups: sharedLifecycleGroups,
       learningGoals,
       actionItems: advisorActionItems,
     };
@@ -2025,7 +2066,13 @@ export async function getDashboardKpiData(options?: {
     };
   }
 
-  const [learnerAnalytics, academicAnalytics] = await Promise.all([
+  const [
+    learnerAnalytics,
+    academicAnalytics,
+    contentAnalytics,
+    growthAnalytics,
+    operationsAnalytics,
+  ] = await Promise.all([
     canViewLearnersTab
       ? fetchLearnerAnalyticsData({
           executor: pool,
@@ -2048,6 +2095,66 @@ export async function getDashboardKpiData(options?: {
           cutoff,
           prevCutoff,
           buildStandardFilterSql,
+        })
+      : Promise.resolve(null),
+    canViewTeacherWorkspace
+      ? fetchContentIntelligenceData({
+          executor: pool,
+          standard: filters.standard,
+          cutoff,
+          buildStandardFilterSql,
+          draftPipeline,
+        })
+      : Promise.resolve(null),
+    canViewLeads && conversion
+      ? fetchGrowthAnalyticsData({
+          executor: pool,
+          range: filters.range,
+          standard: filters.standard,
+          cutoff,
+          prevCutoff,
+          now,
+          buildStandardFilterSql,
+          conversion,
+          newLeadsInPeriod: sharedNewLeadsInRange,
+          newLeadsComparison: sharedNewLeadsComparison,
+          eligibleLeadsComparison:
+            executive.eligibleLeadsComparison ??
+            computePeriodComparison({
+              current: conversion.eligibleForCrmCount,
+              previous: null,
+              range: filters.range,
+              unit: 'count',
+            }),
+          leadTiers: sharedLeadTiers,
+          lifecycleGroups: sharedLifecycleGroups,
+        })
+      : Promise.resolve(null),
+    canViewOperationsAnalytics
+      ? fetchSystemOperationsData({
+          executor: pool,
+          actorRole,
+          range: filters.range,
+          cutoff,
+          prevCutoff,
+          now,
+          databaseLatencyMs: dbLatencyMs,
+          r2Configured,
+          piiKeyConfigured,
+          studentWebConfiguredUrl,
+          crmConfigured,
+          runtimeStage: env.runtimeStage,
+          isDemoMode: env.isDemoMode,
+          isolatedDemoLeadsCount: demoContext?.isolatedDemoLeadsCount ?? null,
+          outbox: crmOutbox ?? {
+            pending: 0,
+            processing: 0,
+            delivered: 0,
+            failed: 0,
+            deadLetter: 0,
+          },
+          dataRequestsTotal: dpoRequestsSummaryRes.rows[0]?.total_requests ?? 0,
+          dataRequestsPending: dpoRequestsSummaryRes.rows[0]?.pending_requests ?? 0,
         })
       : Promise.resolve(null),
   ]);
@@ -2098,6 +2205,9 @@ export async function getDashboardKpiData(options?: {
     dpoWorkspace,
     learnerAnalytics,
     academicAnalytics,
+    contentAnalytics,
+    growthAnalytics,
+    operationsAnalytics,
     alerts,
     demoContext,
     generatedAt: nowIso,

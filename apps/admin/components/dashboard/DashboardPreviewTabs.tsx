@@ -11,7 +11,10 @@ import type {
 import type { DashboardKpiData } from '../../lib/server/kpi-service';
 import { StatusBadge } from '../ui';
 import { AcademicAnalyticsTab } from './AcademicAnalyticsTab';
+import { ContentIntelligenceTab } from './ContentIntelligenceTab';
+import { GrowthAnalyticsTab } from './GrowthAnalyticsTab';
 import { LearnerAnalyticsTab } from './LearnerAnalyticsTab';
+import { SystemOperationsTab } from './SystemOperationsTab';
 
 export interface DashboardTabPanelProps {
   tab: Exclude<DashboardTabKey, 'overview'>;
@@ -29,66 +32,18 @@ export interface DashboardTabPanelProps {
   onOpenMissingResults: () => void;
 }
 
-const PHASE_PREVIEW_CONFIG: Record<
-  Exclude<DashboardTabKey, 'overview' | 'learners' | 'academic'>,
-  {
-    title: string;
-    phaseBadge: string;
-    description: string;
-    metricsSummary: readonly string[];
-    ctaHref?: string;
-    ctaLabel?: string;
-  }
-> = {
-  engagement: {
-    title: 'Hành vi Học tập & Sử dụng 7 Chế độ',
-    phaseBadge: 'Chờ Web Learning Event Tracking (Phase 3–4)',
-    description:
-      'Đo lường lượt dùng Online Test, Hören, Lesen, Schreiben, Sprechen, Diktat, Shadowing, lượt nghe hết Audio và bản đồ nhiệt khung giờ học GMT+7.',
-    metricsSummary: [
-      'Hiện mới ghi nhận hành vi làm bài thi thử (tỷ lệ bỏ dở bài thi đang khả dụng).',
-      '6 chỉ số luyện tập kỹ năng, thời gian từng câu hỏi và phát Audio đang giữ trạng thái N/A cho tới khi nối Event Tracking an toàn ở Phase 3.',
-    ],
-    ctaHref: '/lessons',
-    ctaLabel: 'Xem kho Bài học tự học',
-  },
-  content: {
-    title: 'Chất lượng Kho Học liệu & Tiến độ 47 Đề',
-    phaseBadge: 'Dự kiến mở rộng đầy đủ ở Phase 2',
-    description:
-      'Theo dõi tiến độ xuất bản so với mục tiêu 47 đề Full Test và 300 file Audio MP3, quy trình duyệt 4 bước, bài học 7 chế độ và tệp thiếu metadata.',
-    metricsSummary: [
-      'Hiện có dữ liệu sẵn sàng cho đề đã xuất bản, bản nháp quá hạn > 48h, kho bài học và danh sách đề thi.',
-      'Dung lượng chi tiết R2 sẽ đầy đủ sau khi bổ sung metadata cho 117 tệp âm thanh seed.',
-    ],
-    ctaHref: '/exams',
-    ctaLabel: 'Mở Ngân hàng đề thi',
-  },
-  growth: {
-    title: 'Tăng trưởng, 5 Nhóm Vòng đời & Tuân thủ Consent',
-    phaseBadge: 'Mở rộng bảng phân tích đầy đủ ở Phase 2',
-    description:
-      'Phễu người học duy nhất, 6 chỉ số Consent & Phụ huynh <18 tách bạch, phân bố 5 nhóm vòng đời Lead Proposal v3.0 và trạng thái tích hợp CRM / GA4.',
-    metricsSummary: [
-      'Phễu Unique Cohort bước 1–4 và 6 chỉ số Consent đang hoạt động trực tiếp trên dữ liệu thật.',
-      'One Center CRM thật, nguồn SEO/UTM (GA4) và CAC giữ trạng thái N/A cho tới R2.',
-    ],
-    ctaHref: '/leads',
-    ctaLabel: 'Mở quản lý Lead CRM',
-  },
-  operations: {
-    title: 'Vận hành Hệ thống, Hàng đợi CRM & Kiểm toán PII',
-    phaseBadge: 'Mở rộng bảng kiểm toán chi tiết ở Phase 2',
-    description:
-      'Giám sát độ trễ cơ sở dữ liệu, cô lập môi trường Demo/Production, hàng đợi đồng bộ CRM, cảnh báo giới hạn mở khóa SĐT (HTTP 429) và yêu cầu dữ liệu cá nhân.',
-    metricsSummary: [
-      'Trạng thái kết nối trực tiếp, hàng đợi bản nháp và hàng đợi CRM đã hiển thị tại Tổng quan.',
-      'Bảng nhật ký truy cập SĐT, tỷ lệ rate-limit và phiên nhân sự sẽ gom thành tab chuyên sâu ở Phase 2.',
-    ],
-    ctaHref: '/staff',
-    ctaLabel: 'Mở Nhân sự & Kiểm toán',
-  },
-};
+const ENGAGEMENT_PREVIEW_CONFIG = {
+  title: 'Hành vi Học tập & Sử dụng 7 Chế độ',
+  phaseBadge: 'Chờ Web Learning Event Tracking (Phase 3–4)',
+  description:
+    'Đo lường lượt dùng Online Test, Hören, Lesen, Schreiben, Sprechen, Diktat, Shadowing, lượt nghe hết Audio và bản đồ nhiệt khung giờ học GMT+7.',
+  metricsSummary: [
+    'Hiện mới ghi nhận hành vi làm bài thi thử (tỷ lệ bỏ dở bài thi đang khả dụng).',
+    '6 chỉ số luyện tập kỹ năng, thời gian từng câu hỏi và phát Audio đang giữ trạng thái N/A cho tới khi nối Event Tracking an toàn ở Phase 3.',
+  ],
+  ctaHref: '/lessons',
+  ctaLabel: 'Xem kho Bài học tự học',
+} as const;
 
 export function DashboardSecondaryTabPanel({
   tab,
@@ -128,12 +83,37 @@ export function DashboardSecondaryTabPanel({
     );
   }
 
-  // Strict RBAC guard if non-permitted tab was passed
-  if (isTeacher && tab === 'growth') {
-    return null;
+  if (tab === 'content') {
+    return (
+      <ContentIntelligenceTab
+        analytics={data.contentAnalytics}
+        isReadOnlyAuditor={isReadOnlyAuditor}
+      />
+    );
   }
 
-  const config = PHASE_PREVIEW_CONFIG[tab];
+  if (tab === 'growth') {
+    return (
+      <GrowthAnalyticsTab
+        analytics={data.growthAnalytics}
+        range={range}
+        isTeacher={isTeacher}
+        isReadOnlyAuditor={isReadOnlyAuditor}
+      />
+    );
+  }
+
+  if (tab === 'operations') {
+    return (
+      <SystemOperationsTab
+        analytics={data.operationsAnalytics}
+        range={range}
+        isReadOnlyAuditor={isReadOnlyAuditor}
+      />
+    );
+  }
+
+  const config = ENGAGEMENT_PREVIEW_CONFIG;
   return (
     <section className="rounded-lg border border-[#E5E7EB] bg-white p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -143,7 +123,7 @@ export function DashboardSecondaryTabPanel({
           <p className="text-xs leading-relaxed text-[#6B7280]">{config.description}</p>
         </div>
 
-        {config.ctaHref && config.ctaLabel && (
+        {!isReadOnlyAuditor && config.ctaHref && config.ctaLabel && (
           <Link
             href={config.ctaHref}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#FAFAFA]"
