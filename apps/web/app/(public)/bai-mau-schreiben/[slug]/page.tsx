@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { LearningEventTracker } from '../../../../components/analytics/LearningEventTracker';
 import { WritingModelSample } from '../../../../components/model-answers/writing/WritingModelSample';
 import { WritingOutlineViewer } from '../../../../components/model-answers/writing/WritingOutlineViewer';
 import { WritingPromptCard } from '../../../../components/model-answers/writing/WritingPromptCard';
@@ -22,7 +23,15 @@ export default async function SchreibenDetailPage({ params }: { params: Promise<
   const providerTasks = allTasks.filter((candidate) => candidate.examProvider === task.examProvider);
 
   return (
-    <main className="min-h-screen bg-slate-50 font-sans">
+    <LearningEventTracker
+      module="schreiben"
+      lessonType="schreiben"
+      skill="schreiben"
+      slug={task.slug}
+      levelCode={task.level}
+      entryEventName="lesson_started"
+    >
+      <main className="min-h-screen bg-slate-50 font-sans">
       <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500">
           <span className="rounded-full bg-red-50 px-3 py-1 text-[#da2527]">{task.level} · Schreiben</span>
@@ -70,5 +79,6 @@ export default async function SchreibenDetailPage({ params }: { params: Promise<
         </div>
       </div>
     </main>
+    </LearningEventTracker>
   );
 }

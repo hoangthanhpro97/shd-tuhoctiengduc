@@ -21,11 +21,13 @@ import {
   fetchContentIntelligenceData,
   fetchGrowthAnalyticsData,
   fetchLearnerAnalyticsData,
+  fetchLearningEngagementData,
   fetchSystemOperationsData,
   type AcademicAnalyticsData,
   type ContentIntelligenceData,
   type GrowthAnalyticsData,
   type LearnerAnalyticsData,
+  type LearningEngagementData,
   type SystemOperationsData,
 } from './dashboard-deep-analytics';
 import { hasAnyPermission, hasPermission, type AdminPermission } from '../permissions';
@@ -54,6 +56,9 @@ export type {
   ContentStatusSlice,
   ContentTopExamRow,
   ContentZeroUsageExamRow,
+  EngagementFeatureUsageItem,
+  EngagementHourlyBucket,
+  EngagementLessonDropOffItem,
   GrowthAnalyticsData,
   GrowthBlockedMetric,
   GrowthLifecycleBreakdownItem,
@@ -61,6 +66,7 @@ export type {
   GrowthTierBreakdownItem,
   GrowthTimelineItem,
   LearnerAnalyticsData,
+  LearningEngagementData,
   OperationsAuditGroupItem,
   OperationsBlockedMonitorItem,
   OperationsStaffRoleCount,
@@ -68,11 +74,14 @@ export type {
 } from './dashboard-deep-analytics';
 export type {
   AuditDailyTrendPoint,
+  CohortRetentionBucket,
+  CohortRetentionSummary,
   DashboardAcademicScopeFilter,
   DashboardAcademicSkillFilter,
   DashboardDateRange,
   DashboardExamStandard,
   DashboardTabKey,
+  EngagementTrendPoint,
   GrowthTrendPoint,
   LearningTrendPoint,
   PeriodComparisonDelta,
@@ -398,6 +407,7 @@ export interface DashboardKpiData {
   advisorWorkspace: AdvisorWorkspaceData | null;
   dpoWorkspace: DpoWorkspaceData | null;
   learnerAnalytics?: LearnerAnalyticsData | null;
+  engagementAnalytics?: LearningEngagementData | null;
   academicAnalytics?: AcademicAnalyticsData | null;
   contentAnalytics?: ContentIntelligenceData | null;
   growthAnalytics?: GrowthAnalyticsData | null;
@@ -2072,6 +2082,7 @@ export async function getDashboardKpiData(options?: {
     contentAnalytics,
     growthAnalytics,
     operationsAnalytics,
+    engagementAnalytics,
   ] = await Promise.all([
     canViewLearnersTab
       ? fetchLearnerAnalyticsData({
@@ -2157,6 +2168,17 @@ export async function getDashboardKpiData(options?: {
           dataRequestsPending: dpoRequestsSummaryRes.rows[0]?.pending_requests ?? 0,
         })
       : Promise.resolve(null),
+    canViewTeacherWorkspace
+      ? fetchLearningEngagementData({
+          executor: pool,
+          range: filters.range,
+          standard: filters.standard,
+          cutoff,
+          prevCutoff,
+          now,
+          buildStandardFilterSql,
+        })
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -2204,6 +2226,7 @@ export async function getDashboardKpiData(options?: {
     advisorWorkspace,
     dpoWorkspace,
     learnerAnalytics,
+    engagementAnalytics,
     academicAnalytics,
     contentAnalytics,
     growthAnalytics,

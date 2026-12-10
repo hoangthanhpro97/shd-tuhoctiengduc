@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { LearningEventTracker } from '../../../../components/analytics/LearningEventTracker';
 import { SpeakingDialogViewer } from '../../../../components/model-answers/speaking/SpeakingDialogViewer';
 import { SpeakingFeedbackViewer } from '../../../../components/model-answers/speaking/SpeakingFeedbackViewer';
 import { SpeakingPracticeWorkspace } from '../../../../components/model-answers/speaking/SpeakingPracticeWorkspace';
@@ -30,7 +31,16 @@ export default async function SprechenDetailPage({ params }: { params: Promise<{
   const providerTasks = allTasks.filter((candidate) => candidate.examProvider === task.examProvider);
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
+    <LearningEventTracker
+      module="sprechen"
+      lessonType="sprechen"
+      skill="sprechen"
+      slug={task.slug}
+      levelCode="B1"
+      entryEventName="lesson_started"
+      trackAudioElements
+    >
+      <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_320px] gap-8 items-start">
         <aside className="sticky top-24 space-y-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
@@ -104,5 +114,6 @@ export default async function SprechenDetailPage({ params }: { params: Promise<{
         </aside>
       </div>
     </div>
+    </LearningEventTracker>
   );
 }

@@ -12,6 +12,7 @@ import {
   type FloatingSupportCard,
   type FloatingSupportConfig,
 } from '../../lib/public-site-settings';
+import { trackLearningEvent } from '../../lib/learning-events-client';
 
 function ReviewScorePeek() {
   return (
@@ -185,6 +186,17 @@ function RailCardLink({
   style: React.CSSProperties;
 }) {
   const label = [card.titleLine1, card.titleLine2].filter(Boolean).join(' ').trim();
+  const handleRailClick = () =>
+    trackLearningEvent({
+      eventName: 'cta_clicked',
+      payload: {
+        module: 'growth_cta',
+        campaignKey: card.id,
+        trackingEvent: `floating_card_${card.id}`,
+        targetPath: href,
+        slot: 'floating_support_bar',
+      },
+    });
   if (href.startsWith('https://')) {
     return (
       <a
@@ -192,6 +204,7 @@ function RailCardLink({
         target={card.openInNewTab ? '_blank' : undefined}
         rel="noopener noreferrer"
         aria-label={label}
+        onClick={handleRailClick}
         className={className}
         style={style}
       >
@@ -200,7 +213,7 @@ function RailCardLink({
     );
   }
   return (
-    <Link href={href} aria-label={label} className={className} style={style}>
+    <Link href={href} aria-label={label} onClick={handleRailClick} className={className} style={style}>
       {children}
     </Link>
   );

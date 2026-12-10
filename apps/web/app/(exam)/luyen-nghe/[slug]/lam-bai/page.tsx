@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { LearningEventTracker } from '../../../../../components/analytics/LearningEventTracker';
 import { getPublicExamBySlug } from '../../../../../lib/server/exam-service';
 import { getPublishedSkillExercise } from '../../../../../lib/server/learning-content-service';
 import { ExamWorkstationCore } from '../../../../../components/exam-room/core/ExamWorkstationCore';
@@ -23,5 +24,17 @@ export default async function PracticeListeningPage({ params }: { params: Promis
   const sourceExam = item.sourceExamSlug ? await getPublicExamBySlug(item.sourceExamSlug) : null;
   const payload = convertSkillExerciseToWorkstationPayload(item, sourceExam);
 
-  return <ExamWorkstationCore initialPayload={payload} />;
+  return (
+    <LearningEventTracker
+      module="hoeren"
+      lessonType="hoeren"
+      skill="hoeren"
+      slug={slug}
+      levelCode={item.level}
+      entryEventName="lesson_started"
+      trackAudioElements
+    >
+      <ExamWorkstationCore initialPayload={payload} />
+    </LearningEventTracker>
+  );
 }

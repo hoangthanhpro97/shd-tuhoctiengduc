@@ -40,7 +40,7 @@ export interface DashboardTabDefinition {
 export const ALL_DASHBOARD_TABS: readonly DashboardTabDefinition[] = [
   { key: 'overview', label: 'Tổng quan', phaseNote: 'Phase 1 · Sẵn sàng' },
   { key: 'learners', label: 'Học viên', phaseNote: 'Phase 2 · Dự kiến' },
-  { key: 'engagement', label: 'Hành vi học', phaseNote: 'Phase 3–4 · Cần Event Tracking' },
+  { key: 'engagement', label: 'Hành vi học', phaseNote: 'Phase 3 · Event Tracking' },
   { key: 'academic', label: 'Học thuật', phaseNote: 'Phase 1–2 · Top câu sai + chuẩn' },
   { key: 'content', label: 'Học liệu', phaseNote: 'Phase 2 · Dự kiến' },
   { key: 'growth', label: 'Tăng trưởng', phaseNote: 'Phase 2 · Phễu & Consent' },
@@ -265,6 +265,39 @@ export interface AuditDailyTrendPoint {
   previousPiiAndLimitEvents: number | null;
 }
 
+export interface RawEngagementDailyRow {
+  day_vn: string;
+  sessions: number;
+  active_minutes: number;
+}
+
+export interface EngagementTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  sessions: number;
+  activeMinutes: number;
+  previousSessions: number | null;
+  previousActiveMinutes: number | null;
+}
+
+export interface CohortRetentionBucket {
+  dayOffset: 1 | 7 | 30;
+  key: 'd1' | 'd7' | 'd30';
+  label: string;
+  eligibleCohortSize: number;
+  retainedCount: number;
+  ratePct: number | null;
+  status: 'ready' | 'insufficient_observation';
+  displayLabel: string;
+}
+
+export interface CohortRetentionSummary {
+  d1: CohortRetentionBucket;
+  d7: CohortRetentionBucket;
+  d30: CohortRetentionBucket;
+}
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export function formatVnDateKey(utcDate: Date): string {
@@ -275,7 +308,7 @@ export function formatVnDateKey(utcDate: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function addDaysToVnDateKey(dateKey: string, deltaDays: number): string {
+export function addDaysToVnDateKey(dateKey: string, deltaDays: number): string {
   const [y, m, d] = dateKey.split('-').map(Number);
   const dt = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1) + deltaDays * 24 * 60 * 60 * 1000);
   const yy = dt.getUTCFullYear();
@@ -477,6 +510,97 @@ export function buildAuditDailyTrendSeries(input: {
     previousAdminEvents: p.previousPrimary,
     previousPiiAndLimitEvents: p.previousSecondary,
   }));
+}
+
+/**
+ * Builds daily learning sessions & active duration (minutes) trend points in `Asia/Ho_Chi_Minh`.
+ */
+export function buildEngagementDailySeries(input: {
+  range: DashboardDateRange;
+  currentRows: readonly RawEngagementDailyRow[];
+  previousRows?: readonly RawEngagementDailyRow[];
+  now?: Date;
+}): EngagementTrendPoint[] {
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.sessions ?? 0,
+    getSecondary: (r) => r?.active_minutes ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    sessions: p.primary,
+    activeMinutes: p.secondary,
+    previousSessions: p.previousPrimary,
+    previousActiveMinutes: p.previousSecondary,
+  }));
+}
+
+/**
+ * Computes honest D1 / D7 / D30 Cohort Retention using `Asia/Ho_Chi_Minh` calendar days:
+ * - Eligible cohort includes ONLY visitors whose `firstDayVn <= todayKey - dayOffset`.
+ * - When `eligibleCohortSize === 0`, returns `status = 'insufficient_observation'` (`Chưa đủ chu kỳ quan sát`), never `0%`.
+ */
+export function computeCohortRetentionMetrics(
+  visitors: ReadonlyArray<{ visitor_id: string; active_days_vn: readonly string[] }>,
+  now = new Date(),
+): CohortRetentionSummary {
+  const todayKey = formatVnDateKey(now);
+
+  const parsedVisitors = visitors
+    .map((v) => {
+      const uniqueDays = [...new Set((v.active_days_vn ?? []).filter(Boolean))].sort();
+      if (uniqueDays.length === 0) return null;
+      return {
+        firstDayVn: uniqueDays[0]!,
+        activeDaySet: new Set(uniqueDays),
+      };
+    })
+    .filter((v): v is { firstDayVn: string; activeDaySet: Set<string> } => v !== null);
+
+  const computeOffset = (dayOffset: 1 | 7 | 30, key: 'd1' | 'd7' | 'd30'): CohortRetentionBucket => {
+    const cutoffDay = addDaysToVnDateKey(todayKey, -dayOffset);
+    const eligible = parsedVisitors.filter((v) => v.firstDayVn <= cutoffDay);
+    const eligibleCohortSize = eligible.length;
+
+    if (eligibleCohortSize === 0) {
+      return {
+        dayOffset,
+        key,
+        label: `D${dayOffset} (Sau ${dayOffset} ngày)`,
+        eligibleCohortSize: 0,
+        retainedCount: 0,
+        ratePct: null,
+        status: 'insufficient_observation',
+        displayLabel: 'Chưa đủ chu kỳ quan sát',
+      };
+    }
+
+    let retainedCount = 0;
+    for (const v of eligible) {
+      const targetDay = addDaysToVnDateKey(v.firstDayVn, dayOffset);
+      if (v.activeDaySet.has(targetDay)) {
+        retainedCount += 1;
+      }
+    }
+    const ratePct = Math.round((retainedCount / eligibleCohortSize) * 1000) / 10;
+    return {
+      dayOffset,
+      key,
+      label: `D${dayOffset} (Sau ${dayOffset} ngày)`,
+      eligibleCohortSize,
+      retainedCount,
+      ratePct,
+      status: 'ready',
+      displayLabel: `${ratePct}%`,
+    };
+  };
+
+  return {
+    d1: computeOffset(1, 'd1'),
+    d7: computeOffset(7, 'd7'),
+    d30: computeOffset(30, 'd30'),
+  };
 }
 
 /**

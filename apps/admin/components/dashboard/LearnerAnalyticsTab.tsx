@@ -118,6 +118,10 @@ export function LearnerAnalyticsTab({
     },
   ];
 
+  const hasPlatformEvents = Boolean(analytics.platformActivity?.hasEvents);
+  const platformActivity = analytics.platformActivity;
+  const retention = analytics.retention ?? null;
+
   const learnerSubLabel = isTeacher
     ? `${analytics.anonymizedLearnersTotal} hồ sơ đã ẩn danh`
     : `${analytics.anonymizedLearnersTotal} đã ẩn danh · ${
@@ -140,8 +144,10 @@ export function LearnerAnalyticsTab({
             </p>
             <p className="mt-0.5 text-[#6B7280] tabular-nums">
               Tách biệt rõ {analytics.activeLearnersTotal} hồ sơ đang hoạt động và{' '}
-              {analytics.anonymizedLearnersTotal} hồ sơ đã ẩn danh theo quy định bảo vệ dữ liệu;
-              chỉ số hoạt động ngày/tuần/tháng hiện tính theo phiên làm bài thi.
+              {analytics.anonymizedLearnersTotal} hồ sơ đã ẩn danh theo quy định bảo vệ dữ liệu;{' '}
+              {hasPlatformEvents
+                ? 'chỉ số hoạt động DAU/WAU/MAU và giữ chân cohort đã tổng hợp trên toàn nền tảng (tự học & phòng thi).'
+                : 'chỉ số hoạt động ngày/tuần/tháng hiện tính theo phiên làm bài thi.'}
             </p>
           </div>
         </div>
@@ -212,21 +218,51 @@ export function LearnerAnalyticsTab({
             tooltipText="Số học viên định danh mới khởi tạo hồ sơ trong khung thời gian lọc theo múi giờ Việt Nam (GMT+7)."
           />
 
-          <ExecutiveKpiCard
-            title="Người bắt đầu thi (Phiên thi)"
-            value={analytics.uniqueExamStartersInPeriod}
-            comparison={analytics.uniqueExamStartersComparison}
-            subLabel={`Theo phiên thi · WAU ${analytics.wauExamOnly} · MAU ${analytics.mauExamOnly} · Thi ≥2 lượt: ${analytics.repeatAttemptActorsCount}`}
-            tooltipText="Số người học duy nhất bắt đầu ít nhất 1 lượt thi trong kỳ (chưa tính lượt tự học ngoài phòng thi trước Phase 3). Gồm DAU/WAU/MAU theo hoạt động thi."
-          />
+          {hasPlatformEvents && platformActivity ? (
+            <ExecutiveKpiCard
+              title="Người học hoạt động (Nền tảng)"
+              value={platformActivity.mau ?? analytics.uniqueExamStartersInPeriod}
+              comparison={analytics.uniqueExamStartersComparison}
+              subLabel={`DAU ${platformActivity.dau ?? 0} · WAU ${platformActivity.wau ?? 0} · MAU ${platformActivity.mau ?? 0} · Stickiness ${
+                platformActivity.stickinessPct !== null ? `${platformActivity.stickinessPct}%` : 'N/A'
+              }`}
+              tooltipText="Số người học duy nhất phát sinh sự kiện tự học hoặc làm bài thi trong ngày gần nhất (DAU), 7 ngày (WAU) và 30 ngày (MAU) theo múi giờ Việt Nam (GMT+7)."
+            />
+          ) : (
+            <ExecutiveKpiCard
+              title="Người bắt đầu thi (Phiên thi)"
+              value={analytics.uniqueExamStartersInPeriod}
+              comparison={analytics.uniqueExamStartersComparison}
+              subLabel={`Theo phiên thi · WAU ${analytics.wauExamOnly} · MAU ${analytics.mauExamOnly} · Thi ≥2 lượt: ${analytics.repeatAttemptActorsCount}`}
+              tooltipText="Số người học duy nhất bắt đầu ít nhất 1 lượt thi trong kỳ (chưa tính lượt tự học ngoài phòng thi trước Phase 3). Gồm DAU/WAU/MAU theo hoạt động thi."
+            />
+          )}
 
-          <ExecutiveKpiCard
-            title="Tỷ lệ quay lại D7"
-            value="N/A"
-            isNa
-            subLabel="Chờ Phase 3 · Event Tracking"
-            tooltipText="Tỷ lệ % người học quay lại phát sinh sự kiện học tập đúng ngày thứ 7 kể từ lần truy cập đầu tiên (D0 + 7). Sẽ kích hoạt khi nối lớp ghi nhận hành vi Phase 3."
-          />
+          {hasPlatformEvents && retention ? (
+            <ExecutiveKpiCard
+              title="Tỷ lệ quay lại D7"
+              value={
+                retention.d7.status === 'ready' && retention.d7.ratePct !== null
+                  ? `${retention.d7.ratePct}%`
+                  : 'Chưa đủ chu kỳ'
+              }
+              isNa={retention.d7.status !== 'ready' || retention.d7.ratePct === null}
+              subLabel={
+                retention.d7.status === 'ready'
+                  ? `${retention.d7.retainedCount}/${retention.d7.eligibleCohortSize} người quay lại sau 7 ngày`
+                  : retention.d7.displayLabel
+              }
+              tooltipText="Tỷ lệ % người học trong tập D0 đã đủ 7 ngày tuổi tiếp tục phát sinh sự kiện học tập ở đúng ngày thứ 7 (D0 + 7). Nếu chưa đủ 7 ngày quan sát, hiển thị 'Chưa đủ chu kỳ quan sát' thay vì 0%."
+            />
+          ) : (
+            <ExecutiveKpiCard
+              title="Tỷ lệ quay lại D7"
+              value="N/A"
+              isNa
+              subLabel="Chờ Phase 3 · Event Tracking"
+              tooltipText="Tỷ lệ % người học quay lại phát sinh sự kiện học tập đúng ngày thứ 7 kể từ lần truy cập đầu tiên (D0 + 7). Sẽ kích hoạt khi nối lớp ghi nhận hành vi Phase 3."
+            />
+          )}
         </div>
       </section>
 
@@ -399,32 +435,114 @@ export function LearnerAnalyticsTab({
         </section>
 
         <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-5">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-[#111827]">
-                Chỉ số giữ chân &amp; Tần suất (Chờ Phase 3)
-              </h3>
-              <p className="mt-0.5 text-xs text-[#6B7280]">
-                Các chỉ số đòi hỏi dữ liệu sự kiện tự học toàn nền tảng sẽ mở khi triển khai Phase 3.
-              </p>
-            </div>
-            <StatusBadge dot tone="info" label="Chờ Phase 3 · Event Tracking" />
-          </div>
-
-          <div className="mt-4 divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
-            {analytics.pendingPhase3Metrics.map((metric) => (
-              <div key={metric.key} className="space-y-1 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-[#111827]">{metric.label}</p>
-                  <span className="shrink-0 font-semibold text-[#6B7280] tabular-nums">
-                    {metric.valueLabel}
-                  </span>
+          {hasPlatformEvents && platformActivity && retention ? (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#111827]">
+                    Chỉ số giữ chân Cohort &amp; Tần suất học
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#6B7280]">
+                    Tính từ chuỗi sự kiện học tập thực tế; chỉ mở tỷ lệ khi cohort D0 đủ số ngày quan sát.
+                  </p>
                 </div>
-                <p className="text-[11px] leading-relaxed text-[#6B7280]">{metric.formulaTooltip}</p>
-                <p className="text-[11px] font-medium text-sky-700">{metric.note}</p>
+                <StatusBadge
+                  dot
+                  className="shrink-0 whitespace-nowrap"
+                  tone="success"
+                  label="Event Tracking thật"
+                />
               </div>
-            ))}
-          </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">
+                    Tỷ lệ kích hoạt (Activation)
+                  </p>
+                  <p className="mt-1 text-lg font-bold text-[#111827] tabular-nums">
+                    {platformActivity.activationRatePct !== null
+                      ? `${platformActivity.activationRatePct}%`
+                      : 'N/A'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#6B7280] tabular-nums">
+                    {platformActivity.activatedVisitorsCount ?? 0} khách hoàn thành bài / thi / chép chính tả
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                  <p className="text-[11px] font-medium text-[#6B7280]">
+                    Tần suất học trung bình
+                  </p>
+                  <p className="mt-1 text-lg font-bold text-[#111827] tabular-nums">
+                    {platformActivity.weeklyFrequencyDaysPerUser !== null
+                      ? `${platformActivity.weeklyFrequencyDaysPerUser} ngày/tuần`
+                      : 'N/A'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#6B7280] tabular-nums">
+                    Stickiness (DAU/MAU):{' '}
+                    {platformActivity.stickinessPct !== null
+                      ? `${platformActivity.stickinessPct}%`
+                      : 'N/A'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
+                {[retention.d1, retention.d7, retention.d30].map((bucket) => (
+                  <div key={bucket.key} className="space-y-1 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#111827]">{bucket.label}</p>
+                      {bucket.status === 'ready' && bucket.ratePct !== null ? (
+                        <span className="shrink-0 text-sm font-bold text-[#111827] tabular-nums">
+                          {bucket.ratePct}%
+                        </span>
+                      ) : (
+                        <StatusBadge
+                          dot={false}
+                          tone="info"
+                          label={bucket.displayLabel}
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#6B7280] tabular-nums">
+                      {bucket.status === 'ready'
+                        ? `${bucket.retainedCount.toLocaleString('vi-VN')} / ${bucket.eligibleCohortSize.toLocaleString('vi-VN')} người quay lại ở ngày D0 + ${bucket.dayOffset}.`
+                        : `Chưa có người học D0 đủ ${bucket.dayOffset} ngày tuổi trong kỳ quan sát.`}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#111827]">
+                    Chỉ số giữ chân &amp; Tần suất (Chờ Phase 3)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#6B7280]">
+                    Các chỉ số đòi hỏi dữ liệu sự kiện tự học toàn nền tảng sẽ mở khi triển khai Phase 3.
+                  </p>
+                </div>
+                <StatusBadge dot tone="info" label="Chờ Phase 3 · Event Tracking" />
+              </div>
+
+              <div className="mt-4 divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
+                {analytics.pendingPhase3Metrics.map((metric) => (
+                  <div key={metric.key} className="space-y-1 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#111827]">{metric.label}</p>
+                      <span className="shrink-0 font-semibold text-[#6B7280] tabular-nums">
+                        {metric.valueLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#6B7280]">{metric.formulaTooltip}</p>
+                    <p className="text-[11px] font-medium text-sky-700">{metric.note}</p>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

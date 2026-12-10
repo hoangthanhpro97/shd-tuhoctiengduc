@@ -11,6 +11,7 @@ import {
   sanitizePublicHref,
   type TopAnnouncementConfig,
 } from '../../lib/public-site-settings';
+import { trackLearningEvent } from '../../lib/learning-events-client';
 
 const DISMISS_STORAGE_KEY = 'shd-top-announcement-dismissed-at';
 const DEFAULT_BANNER_AVATAR =
@@ -113,6 +114,18 @@ export function TopAnnouncementBar({ placement = 'global' }: { placement?: 'glob
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() =>
+                    trackLearningEvent({
+                      eventName: 'cta_clicked',
+                      payload: {
+                        module: 'growth_cta',
+                        campaignKey: 'top_announcement_bar',
+                        trackingEvent: 'top_announcement_cta',
+                        targetPath: safeHref,
+                        slot: 'top_announcement_bar',
+                      },
+                    })
+                  }
                 >
                   <span>{config.ctaLabel}</span>
                   <span>→</span>
@@ -122,6 +135,18 @@ export function TopAnnouncementBar({ placement = 'global' }: { placement?: 'glob
                   className="ml-1.5 inline-flex items-center gap-1 font-bold hover:underline"
                   style={{ color: config.accentColor }}
                   href={safeHref}
+                  onClick={() =>
+                    trackLearningEvent({
+                      eventName: 'cta_clicked',
+                      payload: {
+                        module: 'growth_cta',
+                        campaignKey: 'top_announcement_bar',
+                        trackingEvent: 'top_announcement_cta',
+                        targetPath: safeHref,
+                        slot: 'top_announcement_bar',
+                      },
+                    })
+                  }
                 >
                   <span>{config.ctaLabel}</span>
                   <span>→</span>

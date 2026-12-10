@@ -3,6 +3,7 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SpeakingTask } from '@shd/contracts';
+import { trackLearningEvent } from '../../../lib/learning-events-client';
 
 const checklistItems = [
   'Tôi đã trả lời đầy đủ các ý trong đề',
@@ -44,6 +45,17 @@ export function SpeakingPracticeWorkspace({ task }: { task: SpeakingTask }) {
       if (next === 0) {
         deadlineRef.current = null;
         setRunning(false);
+        trackLearningEvent({
+          eventName: 'lesson_completed',
+          payload: {
+            module: 'sprechen',
+            lessonType: 'sprechen',
+            skill: 'sprechen',
+            slug: task.slug,
+            levelCode: 'B1',
+            completedCheck: true,
+          },
+        });
       }
     }, 250);
     return () => window.clearInterval(timer);
@@ -65,6 +77,19 @@ export function SpeakingPracticeWorkspace({ task }: { task: SpeakingTask }) {
         window.localStorage.setItem(checksKey, JSON.stringify(next));
       } catch {
         // localStorage may be unavailable.
+      }
+      if (next.every(Boolean)) {
+        trackLearningEvent({
+          eventName: 'lesson_completed',
+          payload: {
+            module: 'sprechen',
+            lessonType: 'sprechen',
+            skill: 'sprechen',
+            slug: task.slug,
+            levelCode: 'B1',
+            completedCheck: true,
+          },
+        });
       }
       return next;
     });

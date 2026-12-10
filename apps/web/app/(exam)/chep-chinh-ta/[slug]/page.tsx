@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { LearningEventTracker } from '../../../../components/analytics/LearningEventTracker';
 import { DiktatWorkspace } from '../../../../components/diktat/DiktatWorkspace';
 import { getPublishedDiktatPackageBySlug } from '../../../../lib/server/learning-content-service';
 
@@ -26,5 +27,18 @@ export default async function DiktatPracticeRoomPage({
   const pkg = await getPublishedDiktatPackageBySlug(slug);
   if (!pkg) notFound();
 
-  return <DiktatWorkspace exercise={pkg} />;
+  return (
+    <LearningEventTracker
+      module="diktat"
+      lessonType="diktat"
+      skill="diktat"
+      slug={pkg.slug}
+      levelCode={pkg.level}
+      entryEventName="lesson_started"
+      trackAudioElements
+      trackDiktatActions
+    >
+      <DiktatWorkspace exercise={pkg} />
+    </LearningEventTracker>
+  );
 }

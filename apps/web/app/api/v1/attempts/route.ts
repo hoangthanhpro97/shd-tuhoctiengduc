@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AttemptModeSchema } from '@shd/contracts';
 import { getAppPool } from '../../../../lib/server/db';
 import { startAttempt, parseStartResponse } from '../../../../lib/server/attempt-service';
+import { recordServerLearningEvent } from '../../../../lib/server/learning-events-service';
 import { mapDatabaseError, problemResponse } from '../../../../lib/server/problems';
 import { ensureVisitor, getVisitorTokenHash } from '../../../../lib/server/session';
 import { examSlugCandidates } from '../../../../data/exam-book-sets';
@@ -25,6 +26,21 @@ export async function POST(request: import('next/server').NextRequest) {
       const versionId = version.rows[0]?.id;
       if (!versionId) throw new Error('CONTENT_NOT_PUBLISHED');
       const state = await startAttempt(tokenHash, versionId, body.mode, body.sectionFilter);
+      await recordServerLearningEvent({
+        tokenHash,
+        attemptId: state.attemptId,
+        eventName: 'exam_started',
+        userAgent: request.headers.get('user-agent'),
+        payload: {
+          module: 'online_test',
+          skill: body.sectionFilter,
+          examSlug: state.slug,
+          slug: state.slug,
+          mode: body.mode,
+          sectionFilter: body.sectionFilter,
+          durationSec: 0,
+        },
+      });
       const payload = parseStartResponse(state);
       const result = NextResponse.json(payload, { status: 201, headers: { 'cache-control': 'no-store' } });
       for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);

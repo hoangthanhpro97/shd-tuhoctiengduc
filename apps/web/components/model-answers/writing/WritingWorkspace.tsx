@@ -3,6 +3,7 @@
 import { Check, Download, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WritingTask } from '@shd/contracts';
+import { trackLearningEvent } from '../../../lib/learning-events-client';
 
 function countWords(value: string) { return (value.trim().match(/\S+/g) ?? []).length; }
 
@@ -28,7 +29,20 @@ export function WritingWorkspace({ task }: { task: WritingTask }) {
     requestAnimationFrame(() => { textarea.focus(); textarea.setSelectionRange(start + value.length, start + value.length); });
   }
   function download() { const blob = new Blob([text], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${task.slug}.txt`; anchor.click(); URL.revokeObjectURL(url); }
-  function check() { setSelfCheck(['Đã viết nội dung', ...(target && wordCount >= Math.round(target * 0.8) && wordCount <= Math.round(target * 1.25) ? ['Độ dài đang hợp lý'] : []), ...(text.match(/(Liebe|Sehr geehrte|Mit freundlichen|Liebe Grüße)/i) ? ['Có câu chào/kết thư cơ bản'] : [])]); }
+  function check() {
+    setSelfCheck(['Đã viết nội dung', ...(target && wordCount >= Math.round(target * 0.8) && wordCount <= Math.round(target * 1.25) ? ['Độ dài đang hợp lý'] : []), ...(text.match(/(Liebe|Sehr geehrte|Mit freundlichen|Liebe Grüße)/i) ? ['Có câu chào/kết thư cơ bản'] : [])]);
+    trackLearningEvent({
+      eventName: 'lesson_completed',
+      payload: {
+        module: 'schreiben',
+        lessonType: 'schreiben',
+        skill: 'schreiben',
+        slug: task.slug,
+        levelCode: task.level,
+        completedCheck: true,
+      },
+    });
+  }
 
   return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" id="writing-editor">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-[#da2527]">Mein Text · Schreibtraining</p><h2 className="mt-1 text-xl font-bold text-slate-900">Đến lượt bạn viết bài</h2></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{wordCount}{target ? ` / ~${target}` : ''} từ</span></div>

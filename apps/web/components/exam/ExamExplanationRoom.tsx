@@ -7,6 +7,8 @@ import type { ExamStudyPayload, StudyQuestion } from '../../lib/server/exam-answ
 import { AuthModal } from '../auth/AuthModal';
 import { useAuth } from '../auth/AuthProvider';
 import { useProtectedAudioBlobUrl } from '../exam-room/core/audioUtils';
+import { LearningEventTracker } from '../analytics/LearningEventTracker';
+import { trackLearningEvent } from '../../lib/learning-events-client';
 
 function QuestionExplanation({ question, unlocked, onLogin }: { question: StudyQuestion; unlocked: boolean; onLogin: () => void }) {
   return (
@@ -59,12 +61,32 @@ export function ExamExplanationRoom({ payload }: { payload: ExamStudyPayload }) 
       el.pause();
       setPlaying(false);
     } else {
+      trackLearningEvent({
+        eventName: 'audio_played',
+        payload: {
+          module: payload.skill,
+          lessonType: payload.skill,
+          skill: payload.skill,
+          slug: payload.canonicalSlug,
+          examSlug: payload.canonicalSlug,
+          levelCode: payload.level,
+        },
+      });
       void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     }
   };
 
   if (!current) return <main className="grid h-[100dvh] place-items-center bg-slate-50 text-sm text-slate-500">Chưa có nội dung cho kỹ năng này.</main>;
   return (
+    <LearningEventTracker
+      module={payload.skill}
+      lessonType={payload.skill}
+      skill={payload.skill}
+      slug={payload.canonicalSlug}
+      levelCode={payload.level}
+      entryEventName="explanation_viewed"
+      trackAudioElements
+    >
     <main className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50" style={{ fontSize: `${fontScale}em` }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -118,5 +140,6 @@ export function ExamExplanationRoom({ payload }: { payload: ExamStudyPayload }) 
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-2"><div className="flex items-center gap-1">{payload.sections.map((section, index) => <button type="button" key={section.sectionId} onClick={() => setPage(index)} className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${index === page ? 'bg-[#da2527] text-white' : 'bg-slate-100 text-slate-600'}`}>P{index + 1}</button>)}</div><div className="flex items-center gap-2"><button type="button" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 disabled:opacity-40">Trước</button><span className="text-[10px] text-slate-500">{page + 1}/{payload.sections.length} · {allQuestions.length} câu</span><button type="button" disabled={page === payload.sections.length - 1} onClick={() => setPage((value) => Math.min(payload.sections.length - 1, value + 1))} className="rounded-lg bg-[#da2527] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">Tiếp</button></div></footer>
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
     </main>
+    </LearningEventTracker>
   );
 }

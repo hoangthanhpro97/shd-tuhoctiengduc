@@ -2,22 +2,27 @@ import 'server-only';
 import {
   buildAcademicScoreTrendPoints,
   buildAuditDailyTrendSeries,
+  buildEngagementDailySeries,
   buildGrowthDailyTrendSeries,
   buildLearnerDailyTrendSeries,
+  computeCohortRetentionMetrics,
   computePeriodComparison,
   DATA_READINESS_BREAKDOWN,
   SCORE_HISTOGRAM_BUCKET_SPECS,
   type AcademicScoreTrendPoint,
   type AuditDailyTrendPoint,
+  type CohortRetentionSummary,
   type DashboardAcademicScopeFilter,
   type DashboardAcademicSkillFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
+  type EngagementTrendPoint,
   type GrowthTrendPoint,
   type LearnerTrendPoint,
   type PeriodComparisonDelta,
   type RawAcademicDailyRow,
   type RawAuditDailyRow,
+  type RawEngagementDailyRow,
   type RawGrowthDailyRow,
   type RawLearnerDailyRow,
   type ScoreHistogramBucketValue,
@@ -82,7 +87,82 @@ export interface LearnerAnalyticsData {
   cefrLevelDistribution: LearnerDistributionSlice[];
   learningGoalDistribution: LearnerDistributionSlice[];
   ageGroupDistribution: LearnerAgeGroupItem[];
+  learningEventViewAvailable?: boolean;
+  platformActivity?: {
+    hasEvents: boolean;
+    totalEvents: number;
+    dau: number | null;
+    wau: number | null;
+    mau: number | null;
+    stickinessPct: number | null;
+    activatedVisitorsCount: number | null;
+    activationRatePct: number | null;
+    weeklyFrequencyDaysPerUser: number | null;
+  };
+  retention?: CohortRetentionSummary | null;
   pendingPhase3Metrics: PendingPhase3Metric[];
+}
+
+export interface EngagementFeatureUsageItem {
+  key: 'online_test' | 'hoeren' | 'lesen' | 'diktat' | 'schreiben' | 'sprechen' | 'shadowing';
+  label: string;
+  totalEvents: number;
+  uniqueActors: number;
+  status: 'active' | 'no_events';
+}
+
+export interface EngagementHourlyBucket {
+  hour: number;
+  label: string;
+  totalCount: number;
+  examCount: number;
+  eventCount: number;
+}
+
+export interface EngagementLessonDropOffItem {
+  slug: string;
+  lessonType: string;
+  startedCount: number;
+  completedCount: number;
+  dropOffRatePct: number | null;
+  isSmallSample: boolean;
+}
+
+export interface LearningEngagementData {
+  learningEventViewAvailable: boolean;
+  audioViewAvailable: boolean;
+  hasEvents: boolean;
+  totalLearningSessions: number;
+  sessionsComparison: PeriodComparisonDelta;
+  totalActiveDurationSec: number;
+  avgSessionDurationSec: number | null;
+  durationComparison: PeriodComparisonDelta;
+  lessonsStartedCount: number;
+  lessonsCompletedCount: number;
+  lessonCompletionRatePct: number | null;
+  lessonDropOffRatePct: number | null;
+  lessonsComparison: PeriodComparisonDelta;
+  audioPlaysCount: number;
+  selfStudyAudioPlaysCount: number;
+  examAudioPlaysCount: number | null;
+  audioComparison: PeriodComparisonDelta;
+  diktatCompletedCount: number;
+  diktatComparison: PeriodComparisonDelta;
+  featureUsage: EngagementFeatureUsageItem[];
+  dailyTrend: EngagementTrendPoint[];
+  hasPreviousTrendData: boolean;
+  hourlyDistribution: EngagementHourlyBucket[];
+  peakStudyHourLabel: string | null;
+  deepInteractions: {
+    explanationViewedCount: number;
+    ctaClickedCount: number;
+    repeatActiveActorsCount: number;
+    examStartedCount: number;
+    examCompletedCount: number;
+    examDropOffRatePct: number | null;
+    examAvgDurationMin: number | null;
+  };
+  lessonDropOffs: EngagementLessonDropOffItem[];
 }
 
 export interface AcademicSkillDetailItem {
@@ -798,6 +878,88 @@ export async function fetchLearnerAnalyticsData(input: {
   const everAttemptedActorsCount = exPart?.ever_attempted_actors ?? 0;
   const repeatAttemptActorsCount = exPart?.repeat_attempted_actors ?? 0;
 
+  // Query Phase 3 platform activity & retention cleanly via v_staff_learning_event_analytics (0044)
+  let learningEventViewAvailable = true;
+  let platformTotalEvents = 0;
+  let platformDau: number | null = null;
+  let platformWau: number | null = null;
+  let platformMau: number | null = null;
+  let activatedVisitorsCount: number | null = null;
+  let weeklyVisitorActiveDays = 0;
+  let retention: CohortRetentionSummary | null = null;
+
+  try {
+    const [platformSumRes, cohortDaysRes] = await Promise.all([
+      executor.query<{
+        total_events: number;
+        dau_platform: number;
+        wau_platform: number;
+        mau_platform: number;
+        activated_visitors_total: number;
+        weekly_visitor_active_days: number;
+      }>(
+        `SELECT
+           COUNT(*)::int AS total_events,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS dau_platform,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '6 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS wau_platform,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '29 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS mau_platform,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed', 'exam_started', 'exam_submitted', 'audio_played', 'explanation_viewed')
+           )::int AS activated_visitors_total,
+           COUNT(DISTINCT CONCAT(l_ev.visitor_id::text, '|', to_char((l_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'))) FILTER (
+             WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '6 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS weekly_visitor_active_days
+         FROM v_staff_learning_event_analytics l_ev
+         WHERE l_ev.visitor_id IS NOT NULL`,
+      ),
+      executor.query<{ visitor_id: string; active_days_vn: string[] }>(
+        `SELECT
+           l_ev.visitor_id::text AS visitor_id,
+           ARRAY_AGG(
+             DISTINCT to_char((l_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD')
+             ORDER BY to_char((l_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD')
+           ) AS active_days_vn
+         FROM v_staff_learning_event_analytics l_ev
+         WHERE l_ev.visitor_id IS NOT NULL
+         GROUP BY l_ev.visitor_id`,
+      ),
+    ]);
+
+    const pRow = platformSumRes.rows[0];
+    platformTotalEvents = Number(pRow?.total_events ?? 0);
+    platformDau = Number(pRow?.dau_platform ?? 0);
+    platformWau = Number(pRow?.wau_platform ?? 0);
+    platformMau = Number(pRow?.mau_platform ?? 0);
+    activatedVisitorsCount = Number(pRow?.activated_visitors_total ?? 0);
+    weeklyVisitorActiveDays = Number(pRow?.weekly_visitor_active_days ?? 0);
+    if (platformTotalEvents > 0) {
+      retention = computeCohortRetentionMetrics(cohortDaysRes.rows, now);
+    }
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    learningEventViewAvailable = false;
+  }
+
+  const hasPlatformEvents = learningEventViewAvailable && platformTotalEvents > 0;
+  const platformStickinessPct =
+    hasPlatformEvents && platformDau !== null && platformMau !== null
+      ? toPctOrNull(platformDau, platformMau)
+      : null;
+  const platformActivationRatePct =
+    hasPlatformEvents && activatedVisitorsCount !== null && totalVisitorsAllTime !== null && totalVisitorsAllTime > 0
+      ? toPctOrNull(activatedVisitorsCount, totalVisitorsAllTime)
+      : null;
+  const weeklyFrequencyDaysPerUser =
+    hasPlatformEvents && platformWau !== null && platformWau > 0
+      ? Math.min(7, Math.round((weeklyVisitorActiveDays / platformWau) * 10) / 10)
+      : null;
+
   return {
     visitorViewAvailable,
     visitorsInPeriod,
@@ -843,32 +1005,47 @@ export async function fetchLearnerAnalyticsData(input: {
     cefrLevelDistribution,
     learningGoalDistribution,
     ageGroupDistribution,
-    pendingPhase3Metrics: [
-      {
-        key: 'retention_cohort',
-        label: 'Tỷ lệ quay lại Cohort (D1 / D7 / D30)',
-        valueLabel: 'N/A',
-        note: 'Chờ Phase 3 · Event Tracking',
-        formulaTooltip:
-          'Công thức chuẩn Cohort: % visitor khởi đầu ở ngày D0 quay lại phát sinh sự kiện học tập vào đúng ngày D0+1, D0+7 hoặc D0+30.',
-      },
-      {
-        key: 'weekly_frequency',
-        label: 'Tần suất học mỗi tuần (Sessions / WAU)',
-        valueLabel: 'N/A',
-        note: 'Chờ Phase 3 · Event Tracking',
-        formulaTooltip:
-          'Số phiên học trung bình trên mỗi học viên hoạt động 7 ngày (bao gồm luyện Nghe, Đọc, Diktat, Shadowing, Viết, Nói).',
-      },
-      {
-        key: 'platform_activation',
-        label: 'Tỷ lệ kích hoạt toàn nền tảng (7 chế độ học)',
-        valueLabel: 'N/A',
-        note: 'Chờ Phase 3 · Event Tracking',
-        formulaTooltip:
-          `Hiện mới đo trong phạm vi phòng thi (${uniqueExamStartersInPeriod} người bắt đầu thi); 6 chế độ tự học ngoài phòng thi chờ Event Tracking.`,
-      },
-    ],
+    learningEventViewAvailable,
+    platformActivity: {
+      hasEvents: hasPlatformEvents,
+      totalEvents: platformTotalEvents,
+      dau: hasPlatformEvents ? platformDau : null,
+      wau: hasPlatformEvents ? platformWau : null,
+      mau: hasPlatformEvents ? platformMau : null,
+      stickinessPct: platformStickinessPct,
+      activatedVisitorsCount: hasPlatformEvents ? activatedVisitorsCount : null,
+      activationRatePct: platformActivationRatePct,
+      weeklyFrequencyDaysPerUser,
+    },
+    retention,
+    pendingPhase3Metrics: hasPlatformEvents
+      ? []
+      : [
+          {
+            key: 'retention_cohort',
+            label: 'Tỷ lệ quay lại Cohort (D1 / D7 / D30)',
+            valueLabel: 'N/A',
+            note: learningEventViewAvailable ? 'Chờ Phase 3 · Event Tracking' : 'Chờ áp dụng security view 0044',
+            formulaTooltip:
+              'Công thức chuẩn Cohort: % visitor khởi đầu ở ngày D0 quay lại phát sinh sự kiện học tập vào đúng ngày D0+1, D0+7 hoặc D0+30.',
+          },
+          {
+            key: 'weekly_frequency',
+            label: 'Tần suất học mỗi tuần (Ngày học / WAU)',
+            valueLabel: 'N/A',
+            note: learningEventViewAvailable ? 'Chờ Phase 3 · Event Tracking' : 'Chờ áp dụng security view 0044',
+            formulaTooltip:
+              'Số ngày học trung bình trong tuần trên mỗi học viên hoạt động 7 ngày (bao gồm luyện Nghe, Đọc, Diktat, Shadowing, Viết, Nói).',
+          },
+          {
+            key: 'platform_activation',
+            label: 'Tỷ lệ kích hoạt toàn nền tảng (7 chế độ học)',
+            valueLabel: 'N/A',
+            note: learningEventViewAvailable ? 'Chờ Phase 3 · Event Tracking' : 'Chờ áp dụng security view 0044',
+            formulaTooltip:
+              `Hiện mới đo trong phạm vi phòng thi (${uniqueExamStartersInPeriod} người bắt đầu thi); 6 chế độ tự học ngoài phòng thi chờ Event Tracking.`,
+          },
+        ],
   };
 }
 
@@ -2555,5 +2732,469 @@ export async function fetchSystemOperationsData(input: {
         detail: 'Kiểm thử khôi phục bản sao lưu Neon định kỳ thực hiện ngoài phạm vi R1.',
       },
     ],
+  };
+}
+
+const ENGAGEMENT_FEATURE_SPECS: ReadonlyArray<{
+  key: EngagementFeatureUsageItem['key'];
+  label: string;
+}> = [
+  { key: 'online_test', label: 'Online Test (Thi thử chuẩn đề)' },
+  { key: 'hoeren', label: 'Hören (Luyện nghe)' },
+  { key: 'lesen', label: 'Lesen (Luyện đọc)' },
+  { key: 'diktat', label: 'Diktat (Chép chính tả)' },
+  { key: 'schreiben', label: 'Schreiben (Luyện viết)' },
+  { key: 'sprechen', label: 'Sprechen (Luyện nói)' },
+  { key: 'shadowing', label: 'Shadowing (Nhại âm)' },
+];
+
+export async function fetchLearningEngagementData(input: {
+  executor: AdminQueryExecutor;
+  range: DashboardDateRange;
+  standard: DashboardExamStandard;
+  cutoff: Date | null;
+  prevCutoff: Date | null;
+  now: Date;
+  buildStandardFilterSql: (paramIndex: number, standardAlias?: string, examAlias?: string) => string;
+}): Promise<LearningEngagementData> {
+  const { executor, range, standard, cutoff, prevCutoff, now, buildStandardFilterSql } = input;
+  const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
+
+  const [examSummaryRes, examHourlyRes] = await Promise.all([
+    executor.query<{
+      exam_started_cnt: number;
+      exam_completed_cnt: number;
+      exam_abandoned_cnt: number;
+      exam_unique_actors: number;
+      exam_avg_duration_min: string | null;
+    }>(
+      `SELECT
+         COUNT(DISTINCT e_ea.id)::int AS exam_started_cnt,
+         COUNT(DISTINCT e_ea.id) FILTER (WHERE e_ea.status IN ('submitted', 'graded'))::int AS exam_completed_cnt,
+         COUNT(DISTINCT e_ea.id) FILTER (WHERE e_ea.status = 'in_progress' AND e_ea.expires_at < NOW())::int AS exam_abandoned_cnt,
+         COUNT(DISTINCT COALESCE(e_ea.learner_id::text, 'visitor:' || e_ea.visitor_id::text))::int AS exam_unique_actors,
+         ROUND(AVG(EXTRACT(EPOCH FROM (e_ea.submitted_at - e_ea.started_at)) / 60.0) FILTER (
+           WHERE e_ea.submitted_at IS NOT NULL
+             AND (e_ea.submitted_at - e_ea.started_at) BETWEEN INTERVAL '10 seconds' AND INTERVAL '240 minutes'
+         )::numeric, 1)::text AS exam_avg_duration_min
+       FROM exam_attempts e_ea
+       JOIN exam_versions ev ON ev.id = e_ea.version_id
+       JOIN exams e ON e.id = ev.exam_id
+       JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR e_ea.started_at >= $1)
+         AND ${standardFilter2}`,
+      [cutoff, standard],
+    ),
+    executor.query<{ hour_vn: number; cnt: number }>(
+      `SELECT
+         EXTRACT(HOUR FROM (e_ea.started_at AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS hour_vn,
+         COUNT(DISTINCT e_ea.id)::int AS cnt
+       FROM exam_attempts e_ea
+       JOIN exam_versions ev ON ev.id = e_ea.version_id
+       JOIN exams e ON e.id = ev.exam_id
+       JOIN exam_standards es ON es.id = e.standard_id
+       WHERE ($1::timestamptz IS NULL OR e_ea.started_at >= $1)
+         AND ${standardFilter2}
+       GROUP BY 1`,
+      [cutoff, standard],
+    ),
+  ]);
+
+  let audioViewAvailable = true;
+  let examAudioPlaysCount: number | null = 0;
+  try {
+    const audioRes = await executor.query<{ exam_audio_plays: number }>(
+      `SELECT
+         COALESCE(SUM(e_aap.play_count), 0)::int AS exam_audio_plays
+       FROM v_staff_audio_usage_summary e_aap
+       JOIN exam_attempts ea ON ea.id = e_aap.attempt_id
+       WHERE ($1::timestamptz IS NULL OR ea.started_at >= $1)`,
+      [cutoff],
+    );
+    examAudioPlaysCount = Number(audioRes.rows[0]?.exam_audio_plays ?? 0);
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    audioViewAvailable = false;
+    examAudioPlaysCount = null;
+  }
+
+  let learningEventViewAvailable = true;
+  let curEvRow: {
+    learning_sessions: number;
+    total_duration_sec: number;
+    lessons_started: number;
+    lessons_completed: number;
+    diktat_completed: number;
+    audio_played: number;
+    explanation_viewed: number;
+    cta_clicked: number;
+    total_events: number;
+  } | null = null;
+  let prevEvRow: {
+    learning_sessions: number;
+    total_duration_sec: number;
+    lessons_started: number;
+    audio_played: number;
+    diktat_completed: number;
+  } | null = null;
+  let featureRows: Array<{ feature_key: string; total_events: number; unique_actors: number }> = [];
+  let curDailyRows: RawEngagementDailyRow[] = [];
+  let prevDailyRows: RawEngagementDailyRow[] = [];
+  let eventHourlyRows: Array<{ hour_vn: number; cnt: number }> = [];
+  let repeatActiveActorsCount = 0;
+  let lessonDropOffRows: Array<{
+    slug: string;
+    lesson_type: string;
+    started_cnt: number;
+    completed_cnt: number;
+  }> = [];
+
+  try {
+    const [
+      curSumRes,
+      prevSumRes,
+      featRes,
+      curDailyRes,
+      prevDailyRes,
+      evHourlyRes,
+      repRes,
+      dropOffRes,
+    ] = await Promise.all([
+      executor.query<{
+        learning_sessions: number;
+        total_duration_sec: number;
+        lessons_started: number;
+        lessons_completed: number;
+        diktat_completed: number;
+        audio_played: number;
+        explanation_viewed: number;
+        cta_clicked: number;
+        total_events: number;
+      }>(
+        `SELECT
+           COUNT(*)::int AS total_events,
+           COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
+             WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+           )::int AS learning_sessions,
+           COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0)), 0)::int AS total_duration_sec,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS lessons_started,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_completed')::int AS lessons_completed,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'diktat_completed')::int AS diktat_completed,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'audio_played')::int AS audio_played,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'explanation_viewed')::int AS explanation_viewed,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'cta_clicked')::int AS cta_clicked
+         FROM v_staff_learning_event_analytics e_ev
+         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)`,
+        [cutoff],
+      ),
+      cutoff && prevCutoff
+        ? executor.query<{
+            learning_sessions: number;
+            total_duration_sec: number;
+            lessons_started: number;
+            audio_played: number;
+            diktat_completed: number;
+          }>(
+            `SELECT
+               COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
+                 WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+               )::int AS learning_sessions,
+               COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0)), 0)::int AS total_duration_sec,
+               COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS lessons_started,
+               COUNT(*) FILTER (WHERE e_ev.event_name = 'audio_played')::int AS audio_played,
+               COUNT(*) FILTER (WHERE e_ev.event_name = 'diktat_completed')::int AS diktat_completed
+             FROM v_staff_learning_event_analytics e_ev
+             WHERE e_ev.created_at >= $1
+               AND e_ev.created_at < $2`,
+            [prevCutoff, cutoff],
+          )
+        : Promise.resolve({
+            rows: [] as Array<{
+              learning_sessions: number;
+              total_duration_sec: number;
+              lessons_started: number;
+              audio_played: number;
+              diktat_completed: number;
+            }>,
+          }),
+      executor.query<{ feature_key: string; total_events: number; unique_actors: number }>(
+        `SELECT
+           lower(COALESCE(e_ev.lesson_type, e_ev.skill_code, e_ev.module_key, 'other')) AS feature_key,
+           COUNT(*)::int AS total_events,
+           COUNT(DISTINCT e_ev.visitor_id)::int AS unique_actors
+         FROM v_staff_learning_event_analytics e_ev
+         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+           AND e_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed', 'audio_played', 'exam_started', 'exam_submitted', 'learning_session_ended', 'explanation_viewed')
+         GROUP BY 1`,
+        [cutoff],
+      ),
+      executor.query<RawEngagementDailyRow>(
+        `SELECT
+           to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+           COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
+             WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+           )::int AS sessions,
+           COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0) / 60.0), 0)::int AS active_minutes
+         FROM v_staff_learning_event_analytics e_ev
+         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+         GROUP BY 1
+         ORDER BY 1 ASC`,
+        [cutoff],
+      ),
+      cutoff && prevCutoff
+        ? executor.query<RawEngagementDailyRow>(
+            `SELECT
+               to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+               COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
+                 WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+               )::int AS sessions,
+               COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0) / 60.0), 0)::int AS active_minutes
+             FROM v_staff_learning_event_analytics e_ev
+             WHERE e_ev.created_at >= $1
+               AND e_ev.created_at < $2
+             GROUP BY 1
+             ORDER BY 1 ASC`,
+            [prevCutoff, cutoff],
+          )
+        : Promise.resolve({ rows: [] as RawEngagementDailyRow[] }),
+      executor.query<{ hour_vn: number; cnt: number }>(
+        `SELECT
+           EXTRACT(HOUR FROM (e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS hour_vn,
+           COUNT(*)::int AS cnt
+         FROM v_staff_learning_event_analytics e_ev
+         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+         GROUP BY 1`,
+        [cutoff],
+      ),
+      executor.query<{ repeat_actors_cnt: number }>(
+        `SELECT COUNT(*)::int AS repeat_actors_cnt
+         FROM (
+           SELECT e_ev.visitor_id
+           FROM v_staff_learning_event_analytics e_ev
+           WHERE e_ev.visitor_id IS NOT NULL
+             AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+           GROUP BY e_ev.visitor_id
+           HAVING COUNT(DISTINCT to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD')) >= 2
+               OR COUNT(DISTINCT CONCAT(to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) >= 2
+         ) sub_rep`,
+        [cutoff],
+      ),
+      executor.query<{
+        slug: string;
+        lesson_type: string;
+        started_cnt: number;
+        completed_cnt: number;
+      }>(
+        `SELECT
+           e_ev.exam_slug AS slug,
+           COALESCE(MAX(e_ev.lesson_type), MAX(e_ev.skill_code), MAX(e_ev.module_key), 'lesson') AS lesson_type,
+           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS started_cnt,
+           COUNT(*) FILTER (WHERE e_ev.event_name IN ('lesson_completed', 'diktat_completed'))::int AS completed_cnt
+         FROM v_staff_learning_event_analytics e_ev
+         WHERE e_ev.exam_slug IS NOT NULL
+           AND e_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed')
+           AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+         GROUP BY e_ev.exam_slug
+         HAVING COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started') > 0
+         ORDER BY started_cnt DESC, e_ev.exam_slug ASC
+         LIMIT 12`,
+        [cutoff],
+      ),
+    ]);
+
+    curEvRow = curSumRes.rows[0] ?? null;
+    prevEvRow = prevSumRes.rows[0] ?? null;
+    featureRows = featRes.rows;
+    curDailyRows = curDailyRes.rows;
+    prevDailyRows = prevDailyRes.rows;
+    eventHourlyRows = evHourlyRes.rows;
+    repeatActiveActorsCount = Number(repRes.rows[0]?.repeat_actors_cnt ?? 0);
+    lessonDropOffRows = dropOffRes.rows;
+  } catch (err) {
+    if (!isMissingRelationError(err)) throw err;
+    learningEventViewAvailable = false;
+  }
+
+  const exSum = examSummaryRes.rows[0];
+  const examStartedCount = Number(exSum?.exam_started_cnt ?? 0);
+  const examCompletedCount = Number(exSum?.exam_completed_cnt ?? 0);
+  const examAbandonedCount = Number(exSum?.exam_abandoned_cnt ?? 0);
+  const examUniqueActors = Number(exSum?.exam_unique_actors ?? 0);
+  const examAvgDurationMin =
+    exSum?.exam_avg_duration_min !== null && exSum?.exam_avg_duration_min !== undefined
+      ? Number(exSum.exam_avg_duration_min)
+      : null;
+
+  const totalLearningSessions = Number(curEvRow?.learning_sessions ?? 0);
+  const totalActiveDurationSec = Number(curEvRow?.total_duration_sec ?? 0);
+  const avgSessionDurationSec =
+    totalLearningSessions > 0 ? Math.round(totalActiveDurationSec / totalLearningSessions) : null;
+  const lessonsStartedCount = Number(curEvRow?.lessons_started ?? 0);
+  const lessonsCompletedCount = Number(curEvRow?.lessons_completed ?? 0);
+  const lessonCompletionRatePct = toPctOrNull(lessonsCompletedCount, lessonsStartedCount);
+  const lessonDropOffRatePct =
+    lessonCompletionRatePct !== null ? Math.max(0, 100 - lessonCompletionRatePct) : null;
+  const diktatCompletedCount = Number(curEvRow?.diktat_completed ?? 0);
+  const selfStudyAudioPlaysCount = Number(curEvRow?.audio_played ?? 0);
+  const audioPlaysCount = selfStudyAudioPlaysCount + (examAudioPlaysCount ?? 0);
+  const hasEvents =
+    learningEventViewAvailable && (Number(curEvRow?.total_events ?? 0) > 0 || examStartedCount > 0);
+
+  const featureMap = new Map<string, { totalEvents: number; uniqueActors: number }>();
+  for (const row of featureRows) {
+    if (!row?.feature_key) continue;
+    const prev = featureMap.get(row.feature_key) ?? { totalEvents: 0, uniqueActors: 0 };
+    featureMap.set(row.feature_key, {
+      totalEvents: prev.totalEvents + Number(row.total_events ?? 0),
+      uniqueActors: Math.max(prev.uniqueActors, Number(row.unique_actors ?? 0)),
+    });
+  }
+
+  const featureUsage: EngagementFeatureUsageItem[] = ENGAGEMENT_FEATURE_SPECS.map((spec) => {
+    if (spec.key === 'online_test') {
+      const evData = featureMap.get('online_test');
+      const totalEvents = Math.max(examStartedCount, evData?.totalEvents ?? 0);
+      const uniqueActors = Math.max(examUniqueActors, evData?.uniqueActors ?? 0);
+      return {
+        key: spec.key,
+        label: spec.label,
+        totalEvents,
+        uniqueActors,
+        status: totalEvents > 0 ? 'active' : 'no_events',
+      };
+    }
+    const evData = featureMap.get(spec.key);
+    const totalEvents = evData?.totalEvents ?? 0;
+    return {
+      key: spec.key,
+      label: spec.label,
+      totalEvents,
+      uniqueActors: evData?.uniqueActors ?? 0,
+      status: totalEvents > 0 ? 'active' : 'no_events',
+    };
+  });
+
+  const examHourMap = new Map<number, number>();
+  for (const r of examHourlyRes.rows) {
+    if (typeof r?.hour_vn === 'number') {
+      examHourMap.set(r.hour_vn, Number(r.cnt ?? 0));
+    }
+  }
+  const eventHourMap = new Map<number, number>();
+  for (const r of eventHourlyRows) {
+    if (typeof r?.hour_vn === 'number') {
+      eventHourMap.set(r.hour_vn, Number(r.cnt ?? 0));
+    }
+  }
+
+  const hourlyDistribution: EngagementHourlyBucket[] = Array.from({ length: 24 }, (_, hour) => {
+    const examCount = examHourMap.get(hour) ?? 0;
+    const eventCount = eventHourMap.get(hour) ?? 0;
+    const totalCount = examCount + eventCount;
+    return {
+      hour,
+      label: `${String(hour).padStart(2, '0')}h`,
+      totalCount,
+      examCount,
+      eventCount,
+    };
+  });
+
+  let peakHour: EngagementHourlyBucket | null = null;
+  for (const bucket of hourlyDistribution) {
+    if (bucket.totalCount > 0 && (!peakHour || bucket.totalCount > peakHour.totalCount)) {
+      peakHour = bucket;
+    }
+  }
+
+  const dailyTrend = buildEngagementDailySeries({
+    range,
+    currentRows: curDailyRows,
+    previousRows: prevDailyRows,
+    now,
+  });
+  const hasPreviousTrendData =
+    range !== 'all' && prevDailyRows.some((r) => Number(r?.sessions ?? 0) > 0);
+
+  const lessonDropOffs: EngagementLessonDropOffItem[] = lessonDropOffRows
+    .filter((r) => Boolean(r?.slug))
+    .map((r) => {
+      const startedCount = Number(r.started_cnt ?? 0);
+      const completedCount = Number(r.completed_cnt ?? 0);
+      const completedBounded = Math.min(startedCount, completedCount);
+      const dropOffRatePct =
+        startedCount > 0 ? Math.round(((startedCount - completedBounded) / startedCount) * 100) : null;
+      return {
+        slug: r.slug,
+        lessonType: r.lesson_type,
+        startedCount,
+        completedCount,
+        dropOffRatePct,
+        isSmallSample: startedCount < 5,
+      };
+    });
+
+  return {
+    learningEventViewAvailable,
+    audioViewAvailable,
+    hasEvents,
+    totalLearningSessions,
+    sessionsComparison: computePeriodComparison({
+      current: totalLearningSessions,
+      previous: cutoff && prevCutoff ? Number(prevEvRow?.learning_sessions ?? 0) : null,
+      range,
+      unit: 'count',
+    }),
+    totalActiveDurationSec,
+    avgSessionDurationSec,
+    durationComparison: computePeriodComparison({
+      current: totalActiveDurationSec,
+      previous: cutoff && prevCutoff ? Number(prevEvRow?.total_duration_sec ?? 0) : null,
+      range,
+      unit: 'count',
+    }),
+    lessonsStartedCount,
+    lessonsCompletedCount,
+    lessonCompletionRatePct,
+    lessonDropOffRatePct,
+    lessonsComparison: computePeriodComparison({
+      current: lessonsStartedCount,
+      previous: cutoff && prevCutoff ? Number(prevEvRow?.lessons_started ?? 0) : null,
+      range,
+      unit: 'count',
+    }),
+    audioPlaysCount,
+    selfStudyAudioPlaysCount,
+    examAudioPlaysCount,
+    audioComparison: computePeriodComparison({
+      current: selfStudyAudioPlaysCount,
+      previous: cutoff && prevCutoff ? Number(prevEvRow?.audio_played ?? 0) : null,
+      range,
+      unit: 'count',
+    }),
+    diktatCompletedCount,
+    diktatComparison: computePeriodComparison({
+      current: diktatCompletedCount,
+      previous: cutoff && prevCutoff ? Number(prevEvRow?.diktat_completed ?? 0) : null,
+      range,
+      unit: 'count',
+    }),
+    featureUsage,
+    dailyTrend,
+    hasPreviousTrendData,
+    hourlyDistribution,
+    peakStudyHourLabel: peakHour
+      ? `${String(peakHour.hour).padStart(2, '0')}h (${peakHour.totalCount} hoạt động)`
+      : null,
+    deepInteractions: {
+      explanationViewedCount: Number(curEvRow?.explanation_viewed ?? 0),
+      ctaClickedCount: Number(curEvRow?.cta_clicked ?? 0),
+      repeatActiveActorsCount,
+      examStartedCount,
+      examCompletedCount,
+      examDropOffRatePct: toPctOrNull(examAbandonedCount, examStartedCount),
+      examAvgDurationMin,
+    },
+    lessonDropOffs,
   };
 }
