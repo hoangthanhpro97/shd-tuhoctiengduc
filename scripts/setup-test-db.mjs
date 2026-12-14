@@ -114,7 +114,7 @@ async function main() {
     TEST_DATABASE_URL: dockerTestSeedUrl,
   });
   runNode('scripts/verify-roles.mjs', ['--test']);
-  runNode('scripts/check-drift.mjs', ['--test', ...(untilArg ? [] : ['--require-0044', '--require-0045'])], {
+  runNode('scripts/check-drift.mjs', ['--test', ...(untilArg ? [] : ['--require-0044', '--require-0045', '--require-0046'])], {
     TEST_DATABASE_URL: dockerTestMigratorUrl,
   });
 

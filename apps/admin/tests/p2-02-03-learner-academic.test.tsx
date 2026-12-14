@@ -532,7 +532,7 @@ describe('P2-02 (Learner Analytics) & P2-03 (Academic Analytics)', () => {
     );
     expect(filteredRes.status).toBe(200);
     const filteredData = (await filteredRes.json()) as Awaited<ReturnType<typeof getDashboardKpiData>>;
-    expect(filteredData.filters).toEqual({ range: '30d', standard: 'all' });
+    expect(filteredData.filters).toEqual({ range: '30d', standard: 'all', dataOrigin: 'demo' });
     expect(filteredData.academicAnalytics?.filters).toEqual({
       skill: 'hoeren',
       examScope: 'skill_only',

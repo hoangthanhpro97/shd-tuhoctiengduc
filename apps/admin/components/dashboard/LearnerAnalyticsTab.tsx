@@ -23,6 +23,7 @@ export interface LearnerAnalyticsTabProps {
 }
 
 type LearnerTrendMetric = 'visitors' | 'new_learners';
+type RetentionScope = 'visitor' | 'identified_learner';
 
 const LEVEL_SLICE_COLORS: Record<string, string> = {
   A1: '#059669',
@@ -39,6 +40,7 @@ export function LearnerAnalyticsTab({
   isReadOnlyAuditor = false,
 }: LearnerAnalyticsTabProps) {
   const [trendMetric, setTrendMetric] = useState<LearnerTrendMetric>('visitors');
+  const [retentionScope, setRetentionScope] = useState<RetentionScope>('visitor');
 
   if (!analytics) {
     return (
@@ -120,7 +122,14 @@ export function LearnerAnalyticsTab({
 
   const hasPlatformEvents = Boolean(analytics.platformActivity?.hasEvents);
   const platformActivity = analytics.platformActivity;
-  const retention = analytics.retention ?? null;
+  const visitorRetention = analytics.retention ?? null;
+  const learnerRetention = analytics.learnerRetention ?? null;
+  const activeRetention =
+    retentionScope === 'identified_learner' && learnerRetention
+      ? learnerRetention
+      : visitorRetention;
+  const secondaryRetention =
+    retentionScope === 'identified_learner' ? visitorRetention : learnerRetention;
 
   const learnerSubLabel = isTeacher
     ? `${analytics.anonymizedLearnersTotal} hồ sơ đã ẩn danh`
@@ -220,13 +229,15 @@ export function LearnerAnalyticsTab({
 
           {hasPlatformEvents && platformActivity ? (
             <ExecutiveKpiCard
-              title="Người học hoạt động (Nền tảng)"
-              value={platformActivity.mau ?? analytics.uniqueExamStartersInPeriod}
+              title="Người học hoạt động (Học / Thi)"
+              value={
+                platformActivity.learningMau ??
+                platformActivity.mau ??
+                analytics.uniqueExamStartersInPeriod
+              }
               comparison={analytics.uniqueExamStartersComparison}
-              subLabel={`DAU ${platformActivity.dau ?? 0} · WAU ${platformActivity.wau ?? 0} · MAU ${platformActivity.mau ?? 0} · Stickiness ${
-                platformActivity.stickinessPct !== null ? `${platformActivity.stickinessPct}%` : 'N/A'
-              }`}
-              tooltipText="Số người học duy nhất phát sinh sự kiện tự học hoặc làm bài thi trong ngày gần nhất (DAU), 7 ngày (WAU) và 30 ngày (MAU) theo múi giờ Việt Nam (GMT+7)."
+              subLabel={`Học thật · DAU ${platformActivity.learningDau ?? platformActivity.dau ?? 0} · WAU ${platformActivity.learningWau ?? platformActivity.wau ?? 0} · MAU ${platformActivity.learningMau ?? platformActivity.mau ?? 0} · Khách nền tảng: ${platformActivity.platformDau ?? 0}/${platformActivity.platformWau ?? 0}/${platformActivity.platformMau ?? 0}`}
+              tooltipText="Tách bạch Learning Active Users (chỉ tính sự kiện học/thi thật, không gồm bấm CTA hay mở trang hub) khỏi Platform Active Visitors (toàn bộ tương tác nền tảng) theo múi giờ GMT+7."
             />
           ) : (
             <ExecutiveKpiCard
@@ -238,21 +249,21 @@ export function LearnerAnalyticsTab({
             />
           )}
 
-          {hasPlatformEvents && retention ? (
+          {hasPlatformEvents && activeRetention ? (
             <ExecutiveKpiCard
               title="Tỷ lệ quay lại D7"
               value={
-                retention.d7.status === 'ready' && retention.d7.ratePct !== null
-                  ? `${retention.d7.ratePct}%`
+                activeRetention.d7.status === 'ready' && activeRetention.d7.ratePct !== null
+                  ? `${activeRetention.d7.ratePct}%`
                   : 'Chưa đủ chu kỳ'
               }
-              isNa={retention.d7.status !== 'ready' || retention.d7.ratePct === null}
+              isNa={activeRetention.d7.status !== 'ready' || activeRetention.d7.ratePct === null}
               subLabel={
-                retention.d7.status === 'ready'
-                  ? `${retention.d7.retainedCount}/${retention.d7.eligibleCohortSize} người quay lại sau 7 ngày`
-                  : retention.d7.displayLabel
+                activeRetention.d7.status === 'ready'
+                  ? `${activeRetention.d7.retainedCount}/${activeRetention.d7.eligibleCohortSize} (${retentionScope === 'identified_learner' ? 'Học viên định danh' : 'Visitor'})`
+                  : activeRetention.d7.displayLabel
               }
-              tooltipText="Tỷ lệ % người học trong tập D0 đã đủ 7 ngày tuổi tiếp tục phát sinh sự kiện học tập ở đúng ngày thứ 7 (D0 + 7). Nếu chưa đủ 7 ngày quan sát, hiển thị 'Chưa đủ chu kỳ quan sát' thay vì 0%."
+              tooltipText="Tỷ lệ % quay lại học tập đúng ngày D0 + 7 trên các chu kỳ đã kết thúc trọn vẹn (loại ngày hiện tại chưa kết thúc theo GMT+7). Nếu mẫu số = 0, giữ nhãn 'Chưa đủ chu kỳ quan sát'."
             />
           ) : (
             <ExecutiveKpiCard
@@ -435,15 +446,16 @@ export function LearnerAnalyticsTab({
         </section>
 
         <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 lg:col-span-5">
-          {hasPlatformEvents && platformActivity && retention ? (
+          {hasPlatformEvents && platformActivity && activeRetention ? (
             <>
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-[#111827]">
                     Chỉ số giữ chân Cohort &amp; Tần suất học
                   </h3>
                   <p className="mt-0.5 text-xs text-[#6B7280]">
-                    Tính từ chuỗi sự kiện học tập thực tế; chỉ mở tỷ lệ khi cohort D0 đủ số ngày quan sát.
+                    Chỉ tính sự kiện học/thi thật ({analytics.dataOrigin ?? 'isolated'}); đã loại ngày hôm nay (
+                    {activeRetention.excludedTodayVn ?? 'GMT+7'}) chưa kết thúc khỏi chu kỳ quan sát.
                   </p>
                 </div>
                 <StatusBadge
@@ -454,7 +466,37 @@ export function LearnerAnalyticsTab({
                 />
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 py-1.5 text-[11px]">
+                <span className="font-medium text-[#4B5563]">Phạm vi Retention:</span>
+                <div className="inline-flex rounded-md border border-[#E5E7EB] bg-white p-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={retentionScope === 'visitor'}
+                    onClick={() => setRetentionScope('visitor')}
+                    className={`rounded px-2 py-0.5 transition-colors ${
+                      retentionScope === 'visitor'
+                        ? 'bg-[#111827] font-semibold text-white'
+                        : 'text-[#6B7280] hover:text-[#111827]'
+                    }`}
+                  >
+                    Visitor ẩn danh
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={retentionScope === 'identified_learner'}
+                    onClick={() => setRetentionScope('identified_learner')}
+                    className={`rounded px-2 py-0.5 transition-colors ${
+                      retentionScope === 'identified_learner'
+                        ? 'bg-[#111827] font-semibold text-white'
+                        : 'text-[#6B7280] hover:text-[#111827]'
+                    }`}
+                  >
+                    Học viên định danh
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3">
                   <p className="text-[11px] font-medium text-[#6B7280]">
                     Tỷ lệ kích hoạt (Activation)
@@ -465,7 +507,7 @@ export function LearnerAnalyticsTab({
                       : 'N/A'}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#6B7280] tabular-nums">
-                    {platformActivity.activatedVisitorsCount ?? 0} khách hoàn thành bài / thi / chép chính tả
+                    {platformActivity.activatedVisitorsCount ?? 0} khách hoàn thành bài / thi / học thật
                   </p>
                 </div>
 
@@ -479,16 +521,20 @@ export function LearnerAnalyticsTab({
                       : 'N/A'}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#6B7280] tabular-nums">
-                    Stickiness (DAU/MAU):{' '}
-                    {platformActivity.stickinessPct !== null
-                      ? `${platformActivity.stickinessPct}%`
+                    Stickiness học thật:{' '}
+                    {(platformActivity.learningStickinessPct ?? platformActivity.stickinessPct) !== null
+                      ? `${platformActivity.learningStickinessPct ?? platformActivity.stickinessPct}%`
+                      : 'N/A'}{' '}
+                    · Nền tảng (gồm CTA):{' '}
+                    {platformActivity.platformStickinessPct !== null
+                      ? `${platformActivity.platformStickinessPct}%`
                       : 'N/A'}
                   </p>
                 </div>
               </div>
 
               <div className="mt-3 divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
-                {[retention.d1, retention.d7, retention.d30].map((bucket) => (
+                {[activeRetention.d1, activeRetention.d7, activeRetention.d30].map((bucket) => (
                   <div key={bucket.key} className="space-y-1 p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-[#111827]">{bucket.label}</p>
@@ -506,12 +552,27 @@ export function LearnerAnalyticsTab({
                     </div>
                     <p className="text-[11px] text-[#6B7280] tabular-nums">
                       {bucket.status === 'ready'
-                        ? `${bucket.retainedCount.toLocaleString('vi-VN')} / ${bucket.eligibleCohortSize.toLocaleString('vi-VN')} người quay lại ở ngày D0 + ${bucket.dayOffset}.`
-                        : `Chưa có người học D0 đủ ${bucket.dayOffset} ngày tuổi trong kỳ quan sát.`}
+                        ? `${bucket.retainedCount.toLocaleString('vi-VN')} / ${bucket.eligibleCohortSize.toLocaleString('vi-VN')} ${
+                            retentionScope === 'identified_learner' ? 'học viên định danh' : 'visitor'
+                          } quay lại ở ngày D0 + ${bucket.dayOffset}.`
+                        : `Chưa có ${
+                            retentionScope === 'identified_learner' ? 'học viên định danh' : 'visitor'
+                          } đủ ${bucket.dayOffset} ngày tuổi hoàn chỉnh tính tới ${
+                            activeRetention.observationEndDayVn ?? 'hôm qua'
+                          }.`}
                     </p>
                   </div>
                 ))}
               </div>
+
+              {secondaryRetention && (
+                <p className="mt-2.5 text-[11px] text-[#6B7280] tabular-nums">
+                  Đối chiếu {retentionScope === 'visitor' ? 'Học viên định danh' : 'Visitor ẩn danh'}: D1{' '}
+                  <strong className="text-[#111827]">{secondaryRetention.d1.displayLabel}</strong> · D7{' '}
+                  <strong className="text-[#111827]">{secondaryRetention.d7.displayLabel}</strong> · D30{' '}
+                  <strong className="text-[#111827]">{secondaryRetention.d30.displayLabel}</strong>
+                </p>
+              )}
             </>
           ) : (
             <>

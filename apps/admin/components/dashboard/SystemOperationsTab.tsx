@@ -54,38 +54,38 @@ export function SystemOperationsTab({
   const readinessSegments = [
     {
       key: 'available',
-      label: 'khả dụng đầy đủ',
+      label: 'đã có dữ liệu đầy đủ',
       count: readiness.available,
       pct: Math.round((readiness.available / readiness.total) * 100),
       barClass: 'bg-emerald-600',
       dotClass: 'bg-emerald-600',
     },
     {
-      key: 'partial',
-      label: 'có dữ liệu một phần',
-      count: readiness.partial,
-      pct: Math.round((readiness.partial / readiness.total) * 100),
-      barClass: 'bg-amber-500',
-      dotClass: 'bg-amber-500',
-    },
-    {
       key: 'need_tracking',
-      label: 'chờ Phase 3 · Event Tracking',
+      label: 'đã triển khai · chờ chu kỳ / 0046',
       count: readiness.needTracking,
       pct: Math.round((readiness.needTracking / readiness.total) * 100),
       barClass: 'bg-sky-500',
       dotClass: 'bg-sky-500',
     },
     {
+      key: 'partial',
+      label: 'có dữ liệu một phần / thiếu R2',
+      count: readiness.partial,
+      pct: Math.round((readiness.partial / readiness.total) * 100),
+      barClass: 'bg-amber-500',
+      dotClass: 'bg-amber-500',
+    },
+    {
       key: 'blocked',
-      label: 'ngoài phạm vi R1 (CRM/GA4)',
+      label: 'chờ tích hợp R2 (CRM/GA4)',
       count: readiness.blocked,
       pct: Math.max(
         0,
         100 -
           Math.round((readiness.available / readiness.total) * 100) -
-          Math.round((readiness.partial / readiness.total) * 100) -
-          Math.round((readiness.needTracking / readiness.total) * 100),
+          Math.round((readiness.needTracking / readiness.total) * 100) -
+          Math.round((readiness.partial / readiness.total) * 100),
       ),
       barClass: 'bg-slate-400',
       dotClass: 'bg-slate-400',
@@ -509,7 +509,7 @@ export function SystemOperationsTab({
               </h2>
             </div>
             <span className="whitespace-nowrap rounded bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-[#6B7280] ring-1 ring-[#E5E7EB]">
-              Snapshot kiểm toán · 05038cd
+              {readiness.snapshotLabel}
             </span>
           </div>
 

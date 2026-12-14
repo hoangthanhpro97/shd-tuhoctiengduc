@@ -486,8 +486,8 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
         user={{ email: 'admin@shd.edu.vn', name: 'Admin', role: 'admin' }}
       />,
     );
-    expect(adminUiHtml).toContain('Snapshot kiểm toán · 05038cd');
-    expect(adminUiHtml).toContain('40 khả dụng đầy đủ · 14 có dữ liệu một phần');
+    expect(adminUiHtml).toContain('Snapshot sau Phase 3 · LI-QA-01');
+    expect(adminUiHtml).toContain('40 đã có dữ liệu · 12 đã triển khai chờ chu kỳ');
 
     const dpoUiHtml = renderToStaticMarkup(
       <DashboardClient

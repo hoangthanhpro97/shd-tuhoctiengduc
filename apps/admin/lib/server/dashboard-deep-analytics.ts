@@ -14,6 +14,7 @@ import {
   type CohortRetentionSummary,
   type DashboardAcademicScopeFilter,
   type DashboardAcademicSkillFilter,
+  type DashboardDataOriginFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
   type EngagementTrendPoint,
@@ -88,9 +89,19 @@ export interface LearnerAnalyticsData {
   learningGoalDistribution: LearnerDistributionSlice[];
   ageGroupDistribution: LearnerAgeGroupItem[];
   learningEventViewAvailable?: boolean;
+  dataOrigin?: DashboardDataOriginFilter;
   platformActivity?: {
     hasEvents: boolean;
     totalEvents: number;
+    learningEventsCount?: number;
+    learningDau: number | null;
+    learningWau: number | null;
+    learningMau: number | null;
+    learningStickinessPct: number | null;
+    platformDau: number | null;
+    platformWau: number | null;
+    platformMau: number | null;
+    platformStickinessPct: number | null;
     dau: number | null;
     wau: number | null;
     mau: number | null;
@@ -100,6 +111,7 @@ export interface LearnerAnalyticsData {
     weeklyFrequencyDaysPerUser: number | null;
   };
   retention?: CohortRetentionSummary | null;
+  learnerRetention?: CohortRetentionSummary | null;
   pendingPhase3Metrics: PendingPhase3Metric[];
 }
 
@@ -131,6 +143,7 @@ export interface EngagementLessonDropOffItem {
 export interface LearningEngagementData {
   learningEventViewAvailable: boolean;
   audioViewAvailable: boolean;
+  dataOrigin?: DashboardDataOriginFilter;
   hasEvents: boolean;
   totalLearningSessions: number;
   sessionsComparison: PeriodComparisonDelta;
@@ -500,18 +513,27 @@ export interface SystemOperationsData {
   unconfiguredMonitors: OperationsBlockedMonitorItem[];
 }
 
+export const LEARNING_ACTIVITY_EVENT_NAMES = [
+  'lesson_started',
+  'lesson_completed',
+  'diktat_completed',
+  'audio_played',
+  'explanation_viewed',
+  'learning_session_ended',
+  'exam_started',
+  'exam_submitted',
+] as const;
+
 function toPctOrNull(numerator: number, denominator: number): number | null {
   if (denominator <= 0) return null;
   return Math.min(100, Math.round((numerator / denominator) * 100));
 }
 
 function isMissingRelationError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: string }).code === '42P01'
-  );
+  if (typeof err !== 'object' || err === null || !('code' in err)) return false;
+  const code = (err as { code?: string }).code;
+  // 42P01: view missing (pre-0044); 42703: view columns missing (pre-0046)
+  return code === '42P01' || code === '42703';
 }
 
 const GOAL_LABEL_MAP: Record<string, string> = {
@@ -544,6 +566,7 @@ const CORE_SKILL_META: ReadonlyArray<{
 export async function fetchLearnerAnalyticsData(input: {
   executor: AdminQueryExecutor;
   range: DashboardDateRange;
+  dataOrigin: DashboardDataOriginFilter;
   cutoff: Date | null;
   prevCutoff: Date | null;
   now: Date;
@@ -554,6 +577,7 @@ export async function fetchLearnerAnalyticsData(input: {
   const {
     executor,
     range,
+    dataOrigin,
     cutoff,
     prevCutoff,
     now,
@@ -878,20 +902,31 @@ export async function fetchLearnerAnalyticsData(input: {
   const everAttemptedActorsCount = exPart?.ever_attempted_actors ?? 0;
   const repeatAttemptActorsCount = exPart?.repeat_attempted_actors ?? 0;
 
-  // Query Phase 3 platform activity & retention cleanly via v_staff_learning_event_analytics (0044)
+  // Query Phase 3 + LI-QA-01 Learning Active Users vs Platform Active Visitors & Retention via v_staff_learning_event_analytics (0046)
   let learningEventViewAvailable = true;
   let platformTotalEvents = 0;
+  let learningEventsCount = 0;
+  let learningDau: number | null = null;
+  let learningWau: number | null = null;
+  let learningMau: number | null = null;
   let platformDau: number | null = null;
   let platformWau: number | null = null;
   let platformMau: number | null = null;
   let activatedVisitorsCount: number | null = null;
   let weeklyVisitorActiveDays = 0;
   let retention: CohortRetentionSummary | null = null;
+  let learnerRetention: CohortRetentionSummary | null = null;
+
+  const learningEventList = [...LEARNING_ACTIVITY_EVENT_NAMES];
 
   try {
-    const [platformSumRes, cohortDaysRes] = await Promise.all([
+    const [platformSumRes, cohortDaysRes, learnerCohortDaysRes] = await Promise.all([
       executor.query<{
         total_events: number;
+        learning_events_count: number;
+        dau_learning: number;
+        wau_learning: number;
+        mau_learning: number;
         dau_platform: number;
         wau_platform: number;
         mau_platform: number;
@@ -900,6 +935,19 @@ export async function fetchLearnerAnalyticsData(input: {
       }>(
         `SELECT
            COUNT(*)::int AS total_events,
+           COUNT(*) FILTER (WHERE l_ev.event_name = ANY($2::text[]))::int AS learning_events_count,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.event_name = ANY($2::text[])
+               AND l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS dau_learning,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.event_name = ANY($2::text[])
+               AND l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '6 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS wau_learning,
+           COUNT(DISTINCT l_ev.visitor_id) FILTER (
+             WHERE l_ev.event_name = ANY($2::text[])
+               AND l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '29 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           )::int AS mau_learning,
            COUNT(DISTINCT l_ev.visitor_id) FILTER (
              WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
            )::int AS dau_platform,
@@ -910,13 +958,16 @@ export async function fetchLearnerAnalyticsData(input: {
              WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '29 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
            )::int AS mau_platform,
            COUNT(DISTINCT l_ev.visitor_id) FILTER (
-             WHERE l_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed', 'exam_started', 'exam_submitted', 'audio_played', 'explanation_viewed')
+             WHERE l_ev.event_name = ANY($2::text[])
            )::int AS activated_visitors_total,
            COUNT(DISTINCT CONCAT(l_ev.visitor_id::text, '|', to_char((l_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'))) FILTER (
-             WHERE l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '6 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+             WHERE l_ev.event_name = ANY($2::text[])
+               AND l_ev.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh' - INTERVAL '6 days') AT TIME ZONE 'Asia/Ho_Chi_Minh')
            )::int AS weekly_visitor_active_days
          FROM v_staff_learning_event_analytics l_ev
-         WHERE l_ev.visitor_id IS NOT NULL`,
+         WHERE l_ev.visitor_id IS NOT NULL
+           AND l_ev.data_origin = $1`,
+        [dataOrigin, learningEventList],
       ),
       executor.query<{ visitor_id: string; active_days_vn: string[] }>(
         `SELECT
@@ -927,19 +978,62 @@ export async function fetchLearnerAnalyticsData(input: {
            ) AS active_days_vn
          FROM v_staff_learning_event_analytics l_ev
          WHERE l_ev.visitor_id IS NOT NULL
+           AND l_ev.data_origin = $1
+           AND l_ev.event_name = ANY($2::text[])
          GROUP BY l_ev.visitor_id`,
+        [dataOrigin, learningEventList],
+      ),
+      executor.query<{ actor_id: string; active_days_vn: string[] }>(
+        `WITH visitor_to_learner AS (
+           SELECT DISTINCT ON (ea_all.visitor_id)
+             ea_all.visitor_id,
+             ea_all.learner_id
+           FROM exam_attempts ea_all
+           WHERE ea_all.learner_id IS NOT NULL
+           ORDER BY ea_all.visitor_id, ea_all.started_at DESC
+         ),
+         learner_events AS (
+           SELECT
+             COALESCE(ea.learner_id, vtl.learner_id) AS learner_id,
+             to_char((l_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn
+           FROM v_staff_learning_event_analytics l_ev
+           LEFT JOIN exam_attempts ea ON ea.id = l_ev.attempt_id
+           LEFT JOIN visitor_to_learner vtl ON vtl.visitor_id = l_ev.visitor_id
+           WHERE l_ev.data_origin = $1
+             AND l_ev.event_name = ANY($2::text[])
+             AND COALESCE(ea.learner_id, vtl.learner_id) IS NOT NULL
+         )
+         SELECT
+           le.learner_id::text AS actor_id,
+           ARRAY_AGG(DISTINCT le.day_vn ORDER BY le.day_vn) AS active_days_vn
+         FROM learner_events le
+         JOIN v_staff_learners lr ON lr.id = le.learner_id
+         WHERE lr.anonymized_at IS NULL
+         GROUP BY le.learner_id`,
+        [dataOrigin, learningEventList],
       ),
     ]);
 
     const pRow = platformSumRes.rows[0];
     platformTotalEvents = Number(pRow?.total_events ?? 0);
+    learningEventsCount = Number(pRow?.learning_events_count ?? 0);
+    learningDau = Number(pRow?.dau_learning ?? 0);
+    learningWau = Number(pRow?.wau_learning ?? 0);
+    learningMau = Number(pRow?.mau_learning ?? 0);
     platformDau = Number(pRow?.dau_platform ?? 0);
     platformWau = Number(pRow?.wau_platform ?? 0);
     platformMau = Number(pRow?.mau_platform ?? 0);
     activatedVisitorsCount = Number(pRow?.activated_visitors_total ?? 0);
     weeklyVisitorActiveDays = Number(pRow?.weekly_visitor_active_days ?? 0);
     if (platformTotalEvents > 0) {
-      retention = computeCohortRetentionMetrics(cohortDaysRes.rows, now);
+      retention = computeCohortRetentionMetrics(cohortDaysRes.rows, now, {
+        scope: 'visitor',
+        scopeLabel: 'Visitor ẩn danh (cookie trình duyệt)',
+      });
+      learnerRetention = computeCohortRetentionMetrics(learnerCohortDaysRes.rows, now, {
+        scope: 'identified_learner',
+        scopeLabel: 'Học viên định danh (hồ sơ đã tạo)',
+      });
     }
   } catch (err) {
     if (!isMissingRelationError(err)) throw err;
@@ -947,6 +1041,10 @@ export async function fetchLearnerAnalyticsData(input: {
   }
 
   const hasPlatformEvents = learningEventViewAvailable && platformTotalEvents > 0;
+  const learningStickinessPct =
+    hasPlatformEvents && learningDau !== null && learningMau !== null
+      ? toPctOrNull(learningDau, learningMau)
+      : null;
   const platformStickinessPct =
     hasPlatformEvents && platformDau !== null && platformMau !== null
       ? toPctOrNull(platformDau, platformMau)
@@ -956,8 +1054,8 @@ export async function fetchLearnerAnalyticsData(input: {
       ? toPctOrNull(activatedVisitorsCount, totalVisitorsAllTime)
       : null;
   const weeklyFrequencyDaysPerUser =
-    hasPlatformEvents && platformWau !== null && platformWau > 0
-      ? Math.min(7, Math.round((weeklyVisitorActiveDays / platformWau) * 10) / 10)
+    hasPlatformEvents && learningWau !== null && learningWau > 0
+      ? Math.min(7, Math.round((weeklyVisitorActiveDays / learningWau) * 10) / 10)
       : null;
 
   return {
@@ -1006,18 +1104,29 @@ export async function fetchLearnerAnalyticsData(input: {
     learningGoalDistribution,
     ageGroupDistribution,
     learningEventViewAvailable,
+    dataOrigin,
     platformActivity: {
       hasEvents: hasPlatformEvents,
       totalEvents: platformTotalEvents,
-      dau: hasPlatformEvents ? platformDau : null,
-      wau: hasPlatformEvents ? platformWau : null,
-      mau: hasPlatformEvents ? platformMau : null,
-      stickinessPct: platformStickinessPct,
+      learningEventsCount,
+      learningDau: hasPlatformEvents ? learningDau : null,
+      learningWau: hasPlatformEvents ? learningWau : null,
+      learningMau: hasPlatformEvents ? learningMau : null,
+      learningStickinessPct,
+      platformDau: hasPlatformEvents ? platformDau : null,
+      platformWau: hasPlatformEvents ? platformWau : null,
+      platformMau: hasPlatformEvents ? platformMau : null,
+      platformStickinessPct,
+      dau: hasPlatformEvents ? learningDau : null,
+      wau: hasPlatformEvents ? learningWau : null,
+      mau: hasPlatformEvents ? learningMau : null,
+      stickinessPct: learningStickinessPct,
       activatedVisitorsCount: hasPlatformEvents ? activatedVisitorsCount : null,
       activationRatePct: platformActivationRatePct,
       weeklyFrequencyDaysPerUser,
     },
     retention,
+    learnerRetention,
     pendingPhase3Metrics: hasPlatformEvents
       ? []
       : [
@@ -2752,13 +2861,24 @@ export async function fetchLearningEngagementData(input: {
   executor: AdminQueryExecutor;
   range: DashboardDateRange;
   standard: DashboardExamStandard;
+  dataOrigin: DashboardDataOriginFilter;
   cutoff: Date | null;
   prevCutoff: Date | null;
   now: Date;
   buildStandardFilterSql: (paramIndex: number, standardAlias?: string, examAlias?: string) => string;
 }): Promise<LearningEngagementData> {
-  const { executor, range, standard, cutoff, prevCutoff, now, buildStandardFilterSql } = input;
+  const {
+    executor,
+    range,
+    standard,
+    dataOrigin,
+    cutoff,
+    prevCutoff,
+    now,
+    buildStandardFilterSql,
+  } = input;
   const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
+  const learningEventList = [...LEARNING_ACTIVITY_EVENT_NAMES];
 
   const [examSummaryRes, examHourlyRes] = await Promise.all([
     executor.query<{
@@ -2871,21 +2991,90 @@ export async function fetchLearningEngagementData(input: {
         cta_clicked: number;
         total_events: number;
       }>(
-        `SELECT
-           COUNT(*)::int AS total_events,
-           COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
-             WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
-           )::int AS learning_sessions,
-           COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0)), 0)::int AS total_duration_sec,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS lessons_started,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_completed')::int AS lessons_completed,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'diktat_completed')::int AS diktat_completed,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'audio_played')::int AS audio_played,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'explanation_viewed')::int AS explanation_viewed,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'cta_clicked')::int AS cta_clicked
-         FROM v_staff_learning_event_analytics e_ev
-         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)`,
-        [cutoff],
+        `WITH scoped_events AS (
+           SELECT
+             e_ev.id,
+             e_ev.visitor_id,
+             e_ev.event_name,
+             e_ev.created_at,
+             e_ev.module_key,
+             e_ev.exam_slug,
+             e_ev.duration_sec,
+             e_ev.session_id,
+             e_ev.lesson_run_id
+           FROM v_staff_learning_event_analytics e_ev
+           WHERE e_ev.data_origin = $2
+         ),
+         paired_lesson_runs AS (
+           SELECT
+             COALESCE(
+               se.lesson_run_id,
+               CONCAT(
+                 'legacy:',
+                 COALESCE(se.session_id, se.visitor_id::text, ''),
+                 '|',
+                 COALESCE(se.exam_slug, se.module_key, 'lesson')
+               )
+             ) AS run_key,
+             MIN(se.created_at) FILTER (WHERE se.event_name = 'lesson_started') AS started_at,
+             BOOL_OR(se.event_name = 'lesson_started') AS has_started,
+             BOOL_OR(se.event_name IN ('lesson_completed', 'diktat_completed')) AS has_completed
+           FROM scoped_events se
+           WHERE se.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed')
+           GROUP BY 1
+         ),
+         event_agg AS (
+           SELECT
+             COUNT(*) FILTER (WHERE $1::timestamptz IS NULL OR se.created_at >= $1)::int AS total_events,
+             COUNT(
+               DISTINCT COALESCE(
+                 se.session_id,
+                 CONCAT(
+                   'legacy:',
+                   COALESCE(se.visitor_id::text, ''),
+                   '|',
+                   to_char((se.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+                   '|',
+                   COALESCE(se.module_key, se.event_name)
+                 )
+               )
+             ) FILTER (
+               WHERE ($1::timestamptz IS NULL OR se.created_at >= $1)
+                 AND se.event_name = ANY($3::text[])
+             )::int AS learning_sessions,
+             COALESCE(
+               ROUND(
+                 SUM(COALESCE(se.duration_sec, 0)) FILTER (
+                   WHERE ($1::timestamptz IS NULL OR se.created_at >= $1) AND se.duration_sec > 0
+                 )
+               ),
+               0
+             )::int AS total_duration_sec,
+             COUNT(*) FILTER (WHERE ($1::timestamptz IS NULL OR se.created_at >= $1) AND se.event_name = 'diktat_completed')::int AS diktat_completed,
+             COUNT(*) FILTER (WHERE ($1::timestamptz IS NULL OR se.created_at >= $1) AND se.event_name = 'audio_played')::int AS audio_played,
+             COUNT(*) FILTER (WHERE ($1::timestamptz IS NULL OR se.created_at >= $1) AND se.event_name = 'explanation_viewed')::int AS explanation_viewed,
+             COUNT(*) FILTER (WHERE ($1::timestamptz IS NULL OR se.created_at >= $1) AND se.event_name = 'cta_clicked')::int AS cta_clicked
+           FROM scoped_events se
+         ),
+         lesson_agg AS (
+           SELECT
+             COUNT(*) FILTER (WHERE has_started AND ($1::timestamptz IS NULL OR started_at >= $1))::int AS lessons_started,
+             COUNT(*) FILTER (WHERE has_started AND has_completed AND ($1::timestamptz IS NULL OR started_at >= $1))::int AS lessons_completed
+           FROM paired_lesson_runs
+         )
+         SELECT
+           ea.total_events,
+           ea.learning_sessions,
+           ea.total_duration_sec,
+           la.lessons_started,
+           la.lessons_completed,
+           ea.diktat_completed,
+           ea.audio_played,
+           ea.explanation_viewed,
+           ea.cta_clicked
+         FROM event_agg ea
+         CROSS JOIN lesson_agg la`,
+        [cutoff, dataOrigin, learningEventList],
       ),
       cutoff && prevCutoff
         ? executor.query<{
@@ -2895,18 +3084,76 @@ export async function fetchLearningEngagementData(input: {
             audio_played: number;
             diktat_completed: number;
           }>(
-            `SELECT
-               COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
-                 WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
-               )::int AS learning_sessions,
-               COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0)), 0)::int AS total_duration_sec,
-               COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS lessons_started,
-               COUNT(*) FILTER (WHERE e_ev.event_name = 'audio_played')::int AS audio_played,
-               COUNT(*) FILTER (WHERE e_ev.event_name = 'diktat_completed')::int AS diktat_completed
-             FROM v_staff_learning_event_analytics e_ev
-             WHERE e_ev.created_at >= $1
-               AND e_ev.created_at < $2`,
-            [prevCutoff, cutoff],
+            `WITH scoped_events AS (
+               SELECT
+                 e_ev.visitor_id,
+                 e_ev.event_name,
+                 e_ev.created_at,
+                 e_ev.module_key,
+                 e_ev.exam_slug,
+                 e_ev.duration_sec,
+                 e_ev.session_id,
+                 e_ev.lesson_run_id
+               FROM v_staff_learning_event_analytics e_ev
+               WHERE e_ev.data_origin = $3
+             ),
+             paired_lesson_runs AS (
+               SELECT
+                 COALESCE(
+                   se.lesson_run_id,
+                   CONCAT(
+                     'legacy:',
+                     COALESCE(se.session_id, se.visitor_id::text, ''),
+                     '|',
+                     COALESCE(se.exam_slug, se.module_key, 'lesson')
+                   )
+                 ) AS run_key,
+                 MIN(se.created_at) FILTER (WHERE se.event_name = 'lesson_started') AS started_at,
+                 BOOL_OR(se.event_name = 'lesson_started') AS has_started
+               FROM scoped_events se
+               WHERE se.event_name = 'lesson_started'
+               GROUP BY 1
+             )
+             SELECT
+               (
+                 SELECT COUNT(
+                   DISTINCT COALESCE(
+                     se.session_id,
+                     CONCAT(
+                       'legacy:',
+                       COALESCE(se.visitor_id::text, ''),
+                       '|',
+                       to_char((se.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+                       '|',
+                       COALESCE(se.module_key, se.event_name)
+                     )
+                   )
+                 )::int
+                 FROM scoped_events se
+                 WHERE se.created_at >= $1
+                   AND se.created_at < $2
+                   AND se.event_name = ANY($4::text[])
+               ) AS learning_sessions,
+               (
+                 SELECT COALESCE(ROUND(SUM(COALESCE(se.duration_sec, 0)) FILTER (WHERE se.duration_sec > 0)), 0)::int
+                 FROM scoped_events se
+                 WHERE se.created_at >= $1 AND se.created_at < $2
+               ) AS total_duration_sec,
+               (
+                 SELECT COUNT(*) FILTER (WHERE has_started AND started_at >= $1 AND started_at < $2)::int
+                 FROM paired_lesson_runs
+               ) AS lessons_started,
+               (
+                 SELECT COUNT(*) FILTER (WHERE se.event_name = 'audio_played')::int
+                 FROM scoped_events se
+                 WHERE se.created_at >= $1 AND se.created_at < $2
+               ) AS audio_played,
+               (
+                 SELECT COUNT(*) FILTER (WHERE se.event_name = 'diktat_completed')::int
+                 FROM scoped_events se
+                 WHERE se.created_at >= $1 AND se.created_at < $2
+               ) AS diktat_completed`,
+            [prevCutoff, cutoff, dataOrigin, learningEventList],
           )
         : Promise.resolve({
             rows: [] as Array<{
@@ -2923,38 +3170,51 @@ export async function fetchLearningEngagementData(input: {
            COUNT(*)::int AS total_events,
            COUNT(DISTINCT e_ev.visitor_id)::int AS unique_actors
          FROM v_staff_learning_event_analytics e_ev
-         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
-           AND e_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed', 'audio_played', 'exam_started', 'exam_submitted', 'learning_session_ended', 'explanation_viewed')
+         WHERE e_ev.data_origin = $2
+           AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+           AND e_ev.event_name = ANY($3::text[])
          GROUP BY 1`,
-        [cutoff],
+        [cutoff, dataOrigin, learningEventList],
       ),
       executor.query<RawEngagementDailyRow>(
         `SELECT
            to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
-           COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
-             WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+           COUNT(
+             DISTINCT COALESCE(
+               e_ev.session_id,
+               CONCAT('legacy:', COALESCE(e_ev.visitor_id::text, ''), '|', COALESCE(e_ev.module_key, e_ev.event_name))
+             )
+           ) FILTER (
+             WHERE e_ev.event_name = ANY($3::text[])
            )::int AS sessions,
            COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0) / 60.0), 0)::int AS active_minutes
          FROM v_staff_learning_event_analytics e_ev
-         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+         WHERE e_ev.data_origin = $2
+           AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
          GROUP BY 1
          ORDER BY 1 ASC`,
-        [cutoff],
+        [cutoff, dataOrigin, learningEventList],
       ),
       cutoff && prevCutoff
         ? executor.query<RawEngagementDailyRow>(
             `SELECT
                to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
-               COUNT(DISTINCT CONCAT(e_ev.visitor_id::text, '|', COALESCE(e_ev.module_key, e_ev.event_name))) FILTER (
-                 WHERE e_ev.event_name IN ('lesson_started', 'exam_started', 'learning_session_ended', 'page_feature_opened')
+               COUNT(
+                 DISTINCT COALESCE(
+                   e_ev.session_id,
+                   CONCAT('legacy:', COALESCE(e_ev.visitor_id::text, ''), '|', COALESCE(e_ev.module_key, e_ev.event_name))
+                 )
+               ) FILTER (
+                 WHERE e_ev.event_name = ANY($4::text[])
                )::int AS sessions,
                COALESCE(ROUND(SUM(COALESCE(e_ev.duration_sec, 0)) FILTER (WHERE e_ev.duration_sec > 0) / 60.0), 0)::int AS active_minutes
              FROM v_staff_learning_event_analytics e_ev
-             WHERE e_ev.created_at >= $1
+             WHERE e_ev.data_origin = $3
+               AND e_ev.created_at >= $1
                AND e_ev.created_at < $2
              GROUP BY 1
              ORDER BY 1 ASC`,
-            [prevCutoff, cutoff],
+            [prevCutoff, cutoff, dataOrigin, learningEventList],
           )
         : Promise.resolve({ rows: [] as RawEngagementDailyRow[] }),
       executor.query<{ hour_vn: number; cnt: number }>(
@@ -2962,9 +3222,11 @@ export async function fetchLearningEngagementData(input: {
            EXTRACT(HOUR FROM (e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS hour_vn,
            COUNT(*)::int AS cnt
          FROM v_staff_learning_event_analytics e_ev
-         WHERE ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+         WHERE e_ev.data_origin = $2
+           AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
+           AND e_ev.event_name = ANY($3::text[])
          GROUP BY 1`,
-        [cutoff],
+        [cutoff, dataOrigin, learningEventList],
       ),
       executor.query<{ repeat_actors_cnt: number }>(
         `SELECT COUNT(*)::int AS repeat_actors_cnt
@@ -2972,12 +3234,23 @@ export async function fetchLearningEngagementData(input: {
            SELECT e_ev.visitor_id
            FROM v_staff_learning_event_analytics e_ev
            WHERE e_ev.visitor_id IS NOT NULL
+             AND e_ev.data_origin = $2
+             AND e_ev.event_name = ANY($3::text[])
              AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
            GROUP BY e_ev.visitor_id
-           HAVING COUNT(DISTINCT to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD')) >= 2
-               OR COUNT(DISTINCT CONCAT(to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'), '|', COALESCE(e_ev.module_key, e_ev.event_name))) >= 2
+           HAVING COUNT(
+             DISTINCT COALESCE(
+               e_ev.session_id,
+               CONCAT(
+                 'legacy:',
+                 to_char((e_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+                 '|',
+                 COALESCE(e_ev.module_key, e_ev.event_name)
+               )
+             )
+           ) >= 2
          ) sub_rep`,
-        [cutoff],
+        [cutoff, dataOrigin, learningEventList],
       ),
       executor.query<{
         slug: string;
@@ -2985,20 +3258,39 @@ export async function fetchLearningEngagementData(input: {
         started_cnt: number;
         completed_cnt: number;
       }>(
-        `SELECT
-           e_ev.exam_slug AS slug,
-           COALESCE(MAX(e_ev.lesson_type), MAX(e_ev.skill_code), MAX(e_ev.module_key), 'lesson') AS lesson_type,
-           COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started')::int AS started_cnt,
-           COUNT(*) FILTER (WHERE e_ev.event_name IN ('lesson_completed', 'diktat_completed'))::int AS completed_cnt
-         FROM v_staff_learning_event_analytics e_ev
-         WHERE e_ev.exam_slug IS NOT NULL
-           AND e_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed')
-           AND ($1::timestamptz IS NULL OR e_ev.created_at >= $1)
-         GROUP BY e_ev.exam_slug
-         HAVING COUNT(*) FILTER (WHERE e_ev.event_name = 'lesson_started') > 0
-         ORDER BY started_cnt DESC, e_ev.exam_slug ASC
+        `WITH paired_lesson_runs AS (
+           SELECT
+             COALESCE(
+               e_ev.lesson_run_id,
+               CONCAT(
+                 'legacy:',
+                 COALESCE(e_ev.session_id, e_ev.visitor_id::text, ''),
+                 '|',
+                 e_ev.exam_slug
+               )
+             ) AS run_key,
+             e_ev.exam_slug AS slug,
+             COALESCE(MAX(e_ev.lesson_type), MAX(e_ev.skill_code), MAX(e_ev.module_key), 'lesson') AS lesson_type,
+             MIN(e_ev.created_at) FILTER (WHERE e_ev.event_name = 'lesson_started') AS started_at,
+             BOOL_OR(e_ev.event_name = 'lesson_started') AS has_started,
+             BOOL_OR(e_ev.event_name IN ('lesson_completed', 'diktat_completed')) AS has_completed
+           FROM v_staff_learning_event_analytics e_ev
+           WHERE e_ev.data_origin = $2
+             AND e_ev.exam_slug IS NOT NULL
+             AND e_ev.event_name IN ('lesson_started', 'lesson_completed', 'diktat_completed')
+           GROUP BY 1, e_ev.exam_slug
+         )
+         SELECT
+           slug,
+           MAX(lesson_type) AS lesson_type,
+           COUNT(*) FILTER (WHERE has_started AND ($1::timestamptz IS NULL OR started_at >= $1))::int AS started_cnt,
+           COUNT(*) FILTER (WHERE has_started AND has_completed AND ($1::timestamptz IS NULL OR started_at >= $1))::int AS completed_cnt
+         FROM paired_lesson_runs
+         GROUP BY slug
+         HAVING COUNT(*) FILTER (WHERE has_started AND ($1::timestamptz IS NULL OR started_at >= $1)) > 0
+         ORDER BY started_cnt DESC, slug ASC
          LIMIT 12`,
-        [cutoff],
+        [cutoff, dataOrigin],
       ),
     ]);
 
@@ -3137,6 +3429,7 @@ export async function fetchLearningEngagementData(input: {
   return {
     learningEventViewAvailable,
     audioViewAvailable,
+    dataOrigin,
     hasEvents,
     totalLearningSessions,
     sessionsComparison: computePeriodComparison({

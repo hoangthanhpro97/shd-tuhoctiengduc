@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
       standard: searchParams.get('standard'),
       skill: searchParams.get('skill'),
       examScope: searchParams.get('examScope'),
+      dataOrigin: searchParams.get('dataOrigin'),
       actorRole: access.user.role,
     });
     return Response.json(data, { headers: { 'cache-control': 'no-store' } });

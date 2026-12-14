@@ -640,14 +640,21 @@ export const resultItemScores = pgTable(
 );
 
 // 27. learning_events
-export const learningEvents = pgTable('learning_events', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  attemptId: uuid('attempt_id').references(() => examAttempts.id, { onDelete: 'restrict' }),
-  visitorId: uuid('visitor_id').references(() => visitors.id, { onDelete: 'restrict' }),
-  eventName: varchar('event_name', { length: 64 }).notNull(),
-  eventPayload: jsonb('event_payload').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-});
+export const learningEvents = pgTable(
+  'learning_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attemptId: uuid('attempt_id').references(() => examAttempts.id, { onDelete: 'restrict' }),
+    visitorId: uuid('visitor_id').references(() => visitors.id, { onDelete: 'restrict' }),
+    eventId: varchar('event_id', { length: 64 }),
+    eventName: varchar('event_name', { length: 64 }).notNull(),
+    eventPayload: jsonb('event_payload').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('uq_learning_events_event_id').on(table.eventId),
+  ]
+);
 
 // ==============================================================================
 // PHÂN HỆ 3: NGƯỜI HỌC, PHỤ HUYNH, XÁC THỰC & ĐỒNG Ý (6 BẢNG)

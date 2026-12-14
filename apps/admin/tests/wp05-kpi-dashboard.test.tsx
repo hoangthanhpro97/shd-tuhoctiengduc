@@ -269,7 +269,7 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     );
     expect(adminRes.status).toBe(200);
     const adminJson = (await adminRes.json()) as Awaited<ReturnType<typeof getDashboardKpiData>>;
-    expect(adminJson.filters).toEqual({ range: '7d', standard: 'osd' });
+    expect(adminJson.filters).toEqual({ range: '7d', standard: 'osd', dataOrigin: 'test' });
     expect(adminJson.academic.distribution.map((d) => d.label)).toEqual(['ÖSD B1', 'ÖSD B2']);
     expect(adminJson.alerts.map((a) => a.id)).toContain('crm-outbox-errors');
     expect(adminJson.alerts.map((a) => a.id)).toContain('under18-guardian-pending');

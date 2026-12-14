@@ -94,10 +94,13 @@ export function findForbiddenPayloadViolation(
 
 const SafeShortSlug = z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9._:/-]+$/u);
 const SafeCodeString = z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9._-]+$/u);
+const SafeTrackingId = z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9._:-]+$/u);
 
 export const LearningEventPayloadSchema = z
   .object({
-    eventId: z.string().trim().min(1).max(64).optional(),
+    eventId: SafeTrackingId.optional(),
+    sessionId: SafeTrackingId.optional(),
+    lessonRunId: SafeTrackingId.optional(),
     module: z.string().trim().min(1).max(64).default('learning_hub'),
     lessonType: SafeCodeString.optional(),
     skill: SafeCodeString.optional(),
@@ -155,6 +158,8 @@ export function sanitizeStoredEventPayload(input: {
   };
 
   if (payload.eventId) stored.eventId = payload.eventId;
+  if (payload.sessionId) stored.sessionId = payload.sessionId;
+  if (payload.lessonRunId) stored.lessonRunId = payload.lessonRunId;
   if (payload.lessonType) stored.lessonType = payload.lessonType;
   if (payload.skill) stored.skill = payload.skill;
   if (resolvedSlug) stored.slug = resolvedSlug;

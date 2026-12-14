@@ -8,8 +8,10 @@ import {
   addDaysToVnDateKey,
   buildEngagementDailySeries,
   computeCohortRetentionMetrics,
+  DATA_READINESS_BREAKDOWN,
   formatVnDateKey,
   getVisibleDashboardTabs,
+  resolveEffectiveDataOrigin,
 } from '../lib/dashboard-analytics';
 import type { AnyAdminRole } from '../lib/roles';
 import { resetAdminEnvCacheForTests } from '../lib/server/env';
@@ -82,8 +84,9 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
     process.env.ALLOW_ADMIN_DEMO_LOGIN = 'false';
 
     const todayVn = formatVnDateKey(new Date());
-    const d1DayVn = addDaysToVnDateKey(todayVn, -1);
-    const d7DayVn = addDaysToVnDateKey(todayVn, -7);
+    const d2DayVn = addDaysToVnDateKey(todayVn, -2);
+    const d8DayVn = addDaysToVnDateKey(todayVn, -8);
+    const d1FinishedTargetVn = addDaysToVnDateKey(todayVn, -1);
 
     mockQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
       const norm = sql.replace(/\s+/g, ' ').trim();
@@ -173,23 +176,32 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
           return {
             rows: [
               {
-                total_events: 14,
-                dau_platform: 2,
-                wau_platform: 3,
-                mau_platform: 4,
+                total_events: 16,
+                learning_events_count: 14,
+                dau_learning: 2,
+                wau_learning: 3,
+                mau_learning: 4,
+                dau_platform: 3,
+                wau_platform: 5,
+                mau_platform: 6,
                 activated_visitors_total: 3,
                 weekly_visitor_active_days: 6,
               },
             ],
           };
         }
+        if (norm.includes('AS actor_id')) {
+          return {
+            rows: [{ actor_id: 'lr-a', active_days_vn: [d8DayVn, d1FinishedTargetVn] }],
+          };
+        }
         if (norm.includes('AS active_days_vn')) {
-          // Visitor A started D-7 and returned on D0 (+7 => 100% D7 eligible)
-          // Visitor B started D-1 and returned on D0 (+1 => D1 retained), while D30 has 0 eligible visitors
+          // Visitor A started D-8 and returned on D-1 (+7 => completed D7 cycle, excluding today)
+          // Visitor B started D-2 and returned on D-1 (+1 => completed D1 cycle, excluding today), D30 has 0 eligible
           return {
             rows: [
-              { visitor_id: 'vis-a', active_days_vn: [d7DayVn, todayVn] },
-              { visitor_id: 'vis-b', active_days_vn: [d1DayVn, todayVn] },
+              { visitor_id: 'vis-a', active_days_vn: [d8DayVn, d1FinishedTargetVn] },
+              { visitor_id: 'vis-b', active_days_vn: [d2DayVn, d1FinishedTargetVn] },
             ],
           };
         }
@@ -219,11 +231,11 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
       }
 
       if (norm.includes('FROM v_staff_learning_event_analytics e_ev')) {
-        if (norm.includes('AS learning_sessions') && norm.includes('AS explanation_viewed')) {
+        if (norm.includes('FROM event_agg ea CROSS JOIN lesson_agg la')) {
           return {
             rows: [
               {
-                total_events: 14,
+                total_events: 16,
                 learning_sessions: 9,
                 total_duration_sec: 1540,
                 lessons_started: 6,
@@ -231,12 +243,12 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
                 diktat_completed: 2,
                 audio_played: 3,
                 explanation_viewed: 2,
-                cta_clicked: 1,
+                cta_clicked: 2,
               },
             ],
           };
         }
-        if (norm.includes('AS learning_sessions') && norm.includes('AND e_ev.created_at < $2')) {
+        if (norm.includes('AS learning_sessions') && norm.includes('se.created_at < $2')) {
           return {
             rows: [
               {
@@ -309,28 +321,33 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
     });
   });
 
-  it('computes honest D1 / D7 / D30 Cohort Retention without fake 0% when observation window is immature', () => {
-    const fixedNow = new Date('2026-12-10T05:00:00.000Z'); // VN date: 2026-12-10
+  it('excludes unfinished today (GMT+7) from D1/D7/D30 Cohort Retention and enforces production data_origin lock', () => {
+    const fixedNow = new Date('2026-12-10T05:00:00.000Z'); // VN date: 2026-12-10 (unfinished), last completed day = 2026-12-09
     const summary = computeCohortRetentionMetrics(
       [
-        // Eligible for D7 & D1, returned on D7 (2026-12-10), missed D1
-        { visitor_id: 'v1', active_days_vn: ['2026-12-03', '2026-12-10'] },
-        // Eligible for D1 only, returned on D1 (2026-12-10)
-        { visitor_id: 'v2', active_days_vn: ['2026-12-09', '2026-12-10'] },
-        // Too recent (D0 = today), not eligible for D1/D7/D30
-        { visitor_id: 'v3', active_days_vn: ['2026-12-10'] },
+        // Started 2026-12-02, returned on completed day 2026-12-09 (D7 completed!)
+        { visitor_id: 'v1', active_days_vn: ['2026-12-02', '2026-12-09'] },
+        // Started 2026-12-08, returned on completed day 2026-12-09 (D1 completed!)
+        { visitor_id: 'v2', active_days_vn: ['2026-12-08', '2026-12-09'] },
+        // Started 2026-12-09 -> D1 target is 2026-12-10 (unfinished today!) => MUST be excluded from D1 denominator
+        { visitor_id: 'v3', active_days_vn: ['2026-12-09'] },
+        // Started 2026-12-10 (today) => MUST be excluded
+        { visitor_id: 'v4', active_days_vn: ['2026-12-10'] },
       ],
       fixedNow,
+      { scope: 'visitor', scopeLabel: 'Visitor ẩn danh' },
     );
 
+    expect(summary.excludedTodayVn).toBe('2026-12-10');
+    expect(summary.observationEndDayVn).toBe('2026-12-09');
     expect(summary.d1).toMatchObject({
-      eligibleCohortSize: 2,
-      retainedCount: 1,
+      eligibleCohortSize: 2, // v1 + v2 only; v3 (yesterday -> today unfinished) excluded!
+      retainedCount: 1, // v2 retained on 2026-12-09
       ratePct: 50,
       status: 'ready',
     });
     expect(summary.d7).toMatchObject({
-      eligibleCohortSize: 1,
+      eligibleCohortSize: 1, // v1 only
       retainedCount: 1,
       ratePct: 100,
       status: 'ready',
@@ -342,6 +359,20 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
       status: 'insufficient_observation',
       displayLabel: 'Chưa đủ chu kỳ quan sát',
     });
+
+    // Production stage strictly locks data_origin to 'production' regardless of query parameter
+    expect(resolveEffectiveDataOrigin('demo', 'production')).toBe('production');
+    expect(resolveEffectiveDataOrigin('test', 'production')).toBe('production');
+    expect(resolveEffectiveDataOrigin('legacy_unclassified', 'production')).toBe('production');
+    expect(resolveEffectiveDataOrigin(null, 'demo')).toBe('demo');
+    expect(resolveEffectiveDataOrigin('legacy_unclassified', 'demo')).toBe('legacy_unclassified');
+    expect(
+      DATA_READINESS_BREAKDOWN.available +
+        DATA_READINESS_BREAKDOWN.partial +
+        DATA_READINESS_BREAKDOWN.needTracking +
+        DATA_READINESS_BREAKDOWN.blocked,
+    ).toBe(65);
+    expect(DATA_READINESS_BREAKDOWN.available).toBe(40);
 
     const daily = buildEngagementDailySeries({
       range: '7d',
@@ -392,12 +423,19 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
     expect(teacherData.learnerAnalytics).toBeNull();
     expect(teacherData.conversion).toBeNull();
     expect(adminData.learnerAnalytics?.platformActivity?.hasEvents).toBe(true);
+    expect(adminData.learnerAnalytics?.platformActivity?.learningDau).toBe(2);
+    expect(adminData.learnerAnalytics?.platformActivity?.learningWau).toBe(3);
+    expect(adminData.learnerAnalytics?.platformActivity?.learningMau).toBe(4);
+    expect(adminData.learnerAnalytics?.platformActivity?.platformDau).toBe(3);
+    expect(adminData.learnerAnalytics?.platformActivity?.platformWau).toBe(5);
+    expect(adminData.learnerAnalytics?.platformActivity?.platformMau).toBe(6);
     expect(adminData.learnerAnalytics?.platformActivity?.dau).toBe(2);
     expect(adminData.learnerAnalytics?.platformActivity?.wau).toBe(3);
     expect(adminData.learnerAnalytics?.platformActivity?.mau).toBe(4);
     expect(adminData.learnerAnalytics?.retention?.d30.displayLabel).toBe(
       'Chưa đủ chu kỳ quan sát',
     );
+    expect(adminData.learnerAnalytics?.learnerRetention?.scope).toBe('identified_learner');
 
     // Engagement metrics parity
     expect(adminData.engagementAnalytics).toMatchObject({
@@ -463,6 +501,9 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
     );
     expect(learnersHtml).toContain('Event Tracking thật');
     expect(learnersHtml).toContain('DAU 2 · WAU 3 · MAU 4');
+    expect(learnersHtml).toContain('Khách nền tảng: 3/5/6');
+    expect(learnersHtml).toContain('Visitor ẩn danh');
+    expect(learnersHtml).toContain('Học viên định danh');
     expect(learnersHtml).toContain('Chưa đủ chu kỳ quan sát');
   });
 
@@ -482,5 +523,48 @@ describe('Phase 3: Learning Engagement Tab & Cohort Retention Analytics', () => 
       <LearningEngagementTab analytics={data.engagementAnalytics} range="30d" />,
     );
     expect(html).toContain('N/A');
+  });
+
+  it('degrades gracefully on SQLSTATE 42703 (pre-0046 DB) and strictly locks dataOrigin=production in production stage', async () => {
+    const baseImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('v_staff_learning_event_analytics')) {
+        const missingColErr = new Error('column l_ev.data_origin does not exist');
+        Reflect.set(missingColErr, 'code', '42703');
+        throw missingColErr;
+      }
+      return baseImpl(sql, params);
+    });
+
+    const { GET } = await import('../app/api/v1/dashboard/route');
+    const pre0046Res = await GET(
+      buildRoleRequest('http://localhost:3001/api/v1/dashboard?range=30d', 'admin'),
+    );
+    expect(pre0046Res.status).toBe(200);
+    const pre0046Data = (await pre0046Res.json()) as DashboardKpiData;
+    expect(pre0046Data.engagementAnalytics?.learningEventViewAvailable).toBe(false);
+    expect(pre0046Data.learnerAnalytics?.learningEventViewAvailable).toBe(false);
+
+    // Production stage lock check
+    mockQuery.mockImplementation(baseImpl);
+    capturedQueries.length = 0;
+    process.env.SHD_RUNTIME_STAGE = 'production';
+    process.env.ADMIN_SESSION_SECRET = 'prod-strong-session-secret-min-32-characters!!';
+    resetAdminEnvCacheForTests();
+
+    const prodRes = await GET(
+      buildRoleRequest('http://localhost:3001/api/v1/dashboard?range=30d&dataOrigin=demo', 'admin'),
+    );
+    expect(prodRes.status).toBe(200);
+    const prodData = (await prodRes.json()) as DashboardKpiData;
+    expect(prodData.filters.dataOrigin).toBe('production');
+    const eventQueries = capturedQueries.filter((q) =>
+      q.sql.includes('v_staff_learning_event_analytics'),
+    );
+    expect(eventQueries.length).toBeGreaterThan(0);
+    for (const q of eventQueries) {
+      expect(q.params).toContain('production');
+      expect(q.params).not.toContain('demo');
+    }
   });
 });

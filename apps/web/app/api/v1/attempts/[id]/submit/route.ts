@@ -63,6 +63,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       userAgent: request.headers.get('user-agent'),
       payload: {
         module: 'online_test',
+        sessionId: `exam:${id}`,
         skill: sectionFilter ?? 'all',
         ...(examSlug ? { examSlug, slug: examSlug } : {}),
         ...(sectionFilter ? { sectionFilter } : {}),

@@ -7,6 +7,7 @@ import {
   getVisibleDashboardTabs,
   type DashboardAcademicScopeFilter,
   type DashboardAcademicSkillFilter,
+  type DashboardDataOriginFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
   type DashboardTabKey,
@@ -98,6 +99,10 @@ export function DashboardClient({
   const [data, setData] = useState<DashboardKpiData>(initialData);
   const [range, setRange] = useState<DashboardDateRange>(initialData.filters.range);
   const [standard, setStandard] = useState<DashboardExamStandard>(initialData.filters.standard);
+  const [dataOrigin, setDataOrigin] = useState<DashboardDataOriginFilter>(
+    initialData.filters.dataOrigin ??
+      (initialData.operations.runtime.stage === 'production' ? 'production' : 'demo'),
+  );
   const [skill, setSkill] = useState<DashboardAcademicSkillFilter>(
     initialData.academicAnalytics?.filters.skill ?? 'all',
   );
@@ -122,11 +127,13 @@ export function DashboardClient({
     nextStandard: DashboardExamStandard,
     nextSkill: DashboardAcademicSkillFilter = skill,
     nextExamScope: DashboardAcademicScopeFilter = examScope,
+    nextDataOrigin: DashboardDataOriginFilter = dataOrigin,
   ) {
     setRange(nextRange);
     setStandard(nextStandard);
     setSkill(nextSkill);
     setExamScope(nextExamScope);
+    setDataOrigin(nextDataOrigin);
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -136,6 +143,9 @@ export function DashboardClient({
         skill: nextSkill,
         examScope: nextExamScope,
       });
+      if (data.operations.runtime.stage !== 'production') {
+        qs.set('dataOrigin', nextDataOrigin);
+      }
       const res = await fetch(`/api/v1/dashboard?${qs.toString()}`, { cache: 'no-store' });
       const payload = (await res.json().catch(() => null)) as
         | (DashboardKpiData & { detail?: string })
@@ -309,6 +319,32 @@ export function DashboardClient({
                 )}
               </select>
             </label>
+
+            {data.operations.runtime.stage !== 'production' && (
+              <label className="inline-flex items-center text-xs">
+                <span className="sr-only">Lọc theo nguồn dữ liệu sự kiện</span>
+                <select
+                  aria-label="Nguồn dữ liệu sự kiện"
+                  value={dataOrigin}
+                  disabled={loading}
+                  onChange={(e) =>
+                    void fetchFilteredDashboard(
+                      range,
+                      standard,
+                      skill,
+                      examScope,
+                      e.target.value as DashboardDataOriginFilter,
+                    )
+                  }
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] px-2.5 text-xs font-medium text-[#374151] outline-none transition-colors hover:bg-white focus:border-[#DA2527]"
+                >
+                  <option value="demo">Nguồn: Demo (Cô lập)</option>
+                  <option value="production">Nguồn: Production</option>
+                  <option value="test">Nguồn: Test / Dev</option>
+                  <option value="legacy_unclassified">Nguồn: Cũ chưa phân loại</option>
+                </select>
+              </label>
+            )}
           </div>
 
           <button

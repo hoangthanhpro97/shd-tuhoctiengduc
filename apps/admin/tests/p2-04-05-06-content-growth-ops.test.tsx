@@ -577,7 +577,7 @@ describe('P2-04 (Content), P2-05 (Growth) & P2-06 (System Operations)', () => {
     expect(growthHtml).not.toContain('OC-DEMO-');
 
     const opsHtml = renderToStaticMarkup(<SystemOperationsTab analytics={ops} range="30d" />);
-    expect(opsHtml).toContain('Snapshot kiểm toán · 05038cd');
+    expect(opsHtml).toContain('Snapshot sau Phase 3 · LI-QA-01');
     expect(opsHtml).toContain('Phạm vi Gift Code Demo R1');
     expect(opsHtml).toContain('Chưa cấu hình');
     expect(opsHtml).not.toContain('admin@shd.edu.vn');

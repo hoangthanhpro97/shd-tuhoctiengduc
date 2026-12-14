@@ -59,31 +59,31 @@ export function AdminOverviewWorkspace({
   const readinessSegments = [
     {
       key: 'available',
-      label: 'khả dụng',
+      label: 'đã có dữ liệu',
       count: readiness.available,
       pct: Math.round((readiness.available / readiness.total) * 1000) / 10,
       barClass: 'bg-emerald-600',
       dotClass: 'bg-emerald-600',
     },
     {
-      key: 'partial',
-      label: 'một phần',
-      count: readiness.partial,
-      pct: Math.round((readiness.partial / readiness.total) * 1000) / 10,
-      barClass: 'bg-amber-500',
-      dotClass: 'bg-amber-500',
-    },
-    {
       key: 'need_tracking',
-      label: 'cần tracking',
+      label: 'đã triển khai · chờ chu kỳ',
       count: readiness.needTracking,
       pct: Math.round((readiness.needTracking / readiness.total) * 1000) / 10,
       barClass: 'bg-sky-500',
       dotClass: 'bg-sky-500',
     },
     {
+      key: 'partial',
+      label: 'một phần / thiếu R2',
+      count: readiness.partial,
+      pct: Math.round((readiness.partial / readiness.total) * 1000) / 10,
+      barClass: 'bg-amber-500',
+      dotClass: 'bg-amber-500',
+    },
+    {
       key: 'blocked',
-      label: 'chờ tích hợp',
+      label: 'chờ tích hợp R2',
       count: readiness.blocked,
       pct: Math.round((readiness.blocked / readiness.total) * 1000) / 10,
       barClass: 'bg-slate-400',
@@ -342,11 +342,12 @@ export function AdminOverviewWorkspace({
                 Mức độ sẵn sàng dữ liệu ({readiness.total} chỉ số)
               </h2>
               <span className="whitespace-nowrap rounded bg-[#FAFAFA] px-1.5 py-0.5 text-[10px] font-medium text-[#6B7280] ring-1 ring-[#E5E7EB]">
-                Snapshot kiểm toán · 05038cd
+                {readiness.snapshotLabel}
               </span>
             </div>
             <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
-              {readiness.available} khả dụng đầy đủ · {readiness.partial} có dữ liệu một phần
+              {readiness.available} đã có dữ liệu · {readiness.needTracking} đã triển khai chờ chu kỳ ·{' '}
+              {readiness.partial} một phần
             </span>
           </div>
 

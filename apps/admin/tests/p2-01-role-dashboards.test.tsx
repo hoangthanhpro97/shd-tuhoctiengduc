@@ -396,7 +396,7 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     expect(adminHtml).toContain('shrink-0 whitespace-nowrap');
     expect(adminHtml).toContain('Chưa kết nối');
     expect(adminHtml).not.toContain('>Not Configured<'); // One Center CRM localized cleanly
-    expect(adminHtml).toContain('40 khả dụng đầy đủ · 14 có dữ liệu một phần');
+    expect(adminHtml).toContain('40 đã có dữ liệu · 12 đã triển khai chờ chu kỳ');
     expect(adminHtml).toContain('Mức độ sẵn sàng dữ liệu');
     expect(adminHtml).toContain('Trạng thái hệ thống');
     expect(adminHtml).toContain(

@@ -5,6 +5,7 @@ export type DashboardDateRange = '7d' | '30d' | '90d' | 'all';
 export type DashboardExamStandard = string;
 export type DashboardAcademicSkillFilter = 'all' | 'hoeren' | 'lesen' | 'schreiben' | 'sprechen';
 export type DashboardAcademicScopeFilter = 'all' | 'full_test' | 'skill_only';
+export type DashboardDataOriginFilter = 'production' | 'demo' | 'test' | 'legacy_unclassified';
 export type DashboardTabKey =
   | 'overview'
   | 'learners'
@@ -13,6 +14,26 @@ export type DashboardTabKey =
   | 'content'
   | 'growth'
   | 'operations';
+
+export function resolveEffectiveDataOrigin(
+  requested: string | null | undefined,
+  runtimeStage: 'development' | 'test' | 'demo' | 'production',
+): DashboardDataOriginFilter {
+  // Production MUST NEVER mix demo, test, or legacy_unclassified events.
+  if (runtimeStage === 'production') {
+    return 'production';
+  }
+  const normalized = requested?.trim().toLowerCase();
+  if (
+    normalized === 'production' ||
+    normalized === 'demo' ||
+    normalized === 'test' ||
+    normalized === 'legacy_unclassified'
+  ) {
+    return normalized;
+  }
+  return runtimeStage === 'demo' ? 'demo' : 'test';
+}
 
 export function normalizeAcademicSkillFilter(
   raw?: string | null,
@@ -49,10 +70,11 @@ export const ALL_DASHBOARD_TABS: readonly DashboardTabDefinition[] = [
 
 export const DATA_READINESS_BREAKDOWN = {
   total: 65,
-  available: 40,
-  partial: 14,
-  needTracking: 6,
-  blocked: 5,
+  snapshotLabel: 'Snapshot sau Phase 3 · LI-QA-01',
+  available: 40, // Đã triển khai & có dữ liệu thực
+  partial: 8, // Dữ liệu một phần (117 R2 thiếu byte size, thiếu timer Teil / time-on-question)
+  needTracking: 12, // Đã triển khai tracking (Phase 3 + LI-QA-01), chờ chu kỳ quan sát / Neon 0046
+  blocked: 5, // Ngoài phạm vi R1 · chờ tích hợp R2 (CRM thật, GA4/UTM, CAC/ROI)
 } as const;
 
 export interface PeriodComparisonDelta {
@@ -293,6 +315,10 @@ export interface CohortRetentionBucket {
 }
 
 export interface CohortRetentionSummary {
+  scope?: 'visitor' | 'identified_learner';
+  scopeLabel?: string;
+  observationEndDayVn?: string;
+  excludedTodayVn?: string;
   d1: CohortRetentionBucket;
   d7: CohortRetentionBucket;
   d30: CohortRetentionBucket;
@@ -538,16 +564,26 @@ export function buildEngagementDailySeries(input: {
 
 /**
  * Computes honest D1 / D7 / D30 Cohort Retention using `Asia/Ho_Chi_Minh` calendar days:
- * - Eligible cohort includes ONLY visitors whose `firstDayVn <= todayKey - dayOffset`.
+ * - Excludes the unfinished current calendar day (`todayKey` GMT+7) from completed observation cycles:
+ *   an actor's target day `firstDayVn + dayOffset` must be `<= yesterdayKey (todayKey - 1)`.
  * - When `eligibleCohortSize === 0`, returns `status = 'insufficient_observation'` (`Chưa đủ chu kỳ quan sát`), never `0%`.
  */
 export function computeCohortRetentionMetrics(
-  visitors: ReadonlyArray<{ visitor_id: string; active_days_vn: readonly string[] }>,
+  actors: ReadonlyArray<{
+    visitor_id?: string;
+    actor_id?: string;
+    active_days_vn: readonly string[];
+  }>,
   now = new Date(),
+  options?: {
+    scope?: 'visitor' | 'identified_learner';
+    scopeLabel?: string;
+  },
 ): CohortRetentionSummary {
   const todayKey = formatVnDateKey(now);
+  const lastCompletedDayKey = addDaysToVnDateKey(todayKey, -1);
 
-  const parsedVisitors = visitors
+  const parsedActors = actors
     .map((v) => {
       const uniqueDays = [...new Set((v.active_days_vn ?? []).filter(Boolean))].sort();
       if (uniqueDays.length === 0) return null;
@@ -559,8 +595,8 @@ export function computeCohortRetentionMetrics(
     .filter((v): v is { firstDayVn: string; activeDaySet: Set<string> } => v !== null);
 
   const computeOffset = (dayOffset: 1 | 7 | 30, key: 'd1' | 'd7' | 'd30'): CohortRetentionBucket => {
-    const cutoffDay = addDaysToVnDateKey(todayKey, -dayOffset);
-    const eligible = parsedVisitors.filter((v) => v.firstDayVn <= cutoffDay);
+    const cutoffDay = addDaysToVnDateKey(lastCompletedDayKey, -dayOffset);
+    const eligible = parsedActors.filter((v) => v.firstDayVn <= cutoffDay);
     const eligibleCohortSize = eligible.length;
 
     if (eligibleCohortSize === 0) {
@@ -597,6 +633,10 @@ export function computeCohortRetentionMetrics(
   };
 
   return {
+    ...(options?.scope ? { scope: options.scope } : {}),
+    ...(options?.scopeLabel ? { scopeLabel: options.scopeLabel } : {}),
+    observationEndDayVn: lastCompletedDayKey,
+    excludedTodayVn: todayKey,
     d1: computeOffset(1, 'd1'),
     d7: computeOffset(7, 'd7'),
     d30: computeOffset(30, 'd30'),

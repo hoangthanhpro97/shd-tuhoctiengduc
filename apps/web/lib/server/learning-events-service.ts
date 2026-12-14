@@ -56,43 +56,80 @@ function checkRateLimit(tokenHash: string, nowMs: number): boolean {
   return true;
 }
 
-function checkAndRememberDedupe(input: {
+function buildDedupeKeys(input: {
   tokenHash: string;
   eventName: string;
   module: string;
   slug?: string;
   slot?: string;
+  sessionId?: string;
+  lessonRunId?: string;
+  eventId?: string;
+}): { idKey: string | null; burstKey: string | null } {
+  const idKey = input.eventId ? `id:${input.tokenHash}:${input.eventId}` : null;
+  const burstKey =
+    input.eventName !== 'learning_session_ended'
+      ? `burst:${input.tokenHash}:${input.eventName}:${input.sessionId ?? ''}:${input.lessonRunId ?? ''}:${input.module}:${input.slug ?? ''}:${input.slot ?? ''}`
+      : null;
+  return { idKey, burstKey };
+}
+
+function isRecentConfirmedDuplicate(input: {
+  tokenHash: string;
+  eventName: string;
+  module: string;
+  slug?: string;
+  slot?: string;
+  sessionId?: string;
+  lessonRunId?: string;
   eventId?: string;
   nowMs: number;
 }): boolean {
-  pruneBoundedMap(recentEventKeys);
-
-  // Clean expired keys opportunistically
   for (const [key, exp] of recentEventKeys) {
     if (exp <= input.nowMs) recentEventKeys.delete(key);
     else break;
   }
 
-  if (input.eventId) {
-    const idKey = `id:${input.tokenHash}:${input.eventId}`;
+  const { idKey, burstKey } = buildDedupeKeys(input);
+  if (idKey) {
     const existingExp = recentEventKeys.get(idKey);
     if (existingExp && existingExp > input.nowMs) {
       return true;
     }
-    recentEventKeys.set(idKey, input.nowMs + EVENT_ID_DEDUPE_MS);
   }
-
-  if (input.eventName !== 'learning_session_ended') {
-    const burstKey = `burst:${input.tokenHash}:${input.eventName}:${input.module}:${input.slug ?? ''}:${input.slot ?? ''}`;
+  if (burstKey) {
     const existingExp = recentEventKeys.get(burstKey);
     if (existingExp && existingExp > input.nowMs) {
       return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Only records dedupe keys AFTER PostgreSQL INSERT succeeds (`rowCount > 0`),
+ * so failed DB writes never swallow client retries.
+ */
+function rememberSuccessfulDedupe(input: {
+  tokenHash: string;
+  eventName: string;
+  module: string;
+  slug?: string;
+  slot?: string;
+  sessionId?: string;
+  lessonRunId?: string;
+  eventId?: string;
+  nowMs: number;
+}): void {
+  pruneBoundedMap(recentEventKeys);
+  const { idKey, burstKey } = buildDedupeKeys(input);
+  if (idKey) {
+    recentEventKeys.set(idKey, input.nowMs + EVENT_ID_DEDUPE_MS);
+  }
+  if (burstKey) {
     const windowMs = input.eventName === 'audio_played' ? 3_000 : BURST_DEDUPE_MS;
     recentEventKeys.set(burstKey, input.nowMs + windowMs);
   }
-
-  return false;
 }
 
 export async function resolveOrCreateVisitorUuid(
@@ -163,16 +200,19 @@ export async function recordClientLearningEvent(input: {
     };
   }
 
-  const isDuplicate = checkAndRememberDedupe({
+  const dedupeMeta = {
     tokenHash: input.tokenHash,
     eventName: parsed.data.eventName,
     module: String(storedPayload.module ?? 'learning_hub'),
     slug: typeof storedPayload.slug === 'string' ? storedPayload.slug : undefined,
     slot: typeof storedPayload.slot === 'string' ? storedPayload.slot : undefined,
+    sessionId: parsed.data.payload.sessionId,
+    lessonRunId: parsed.data.payload.lessonRunId,
     eventId: parsed.data.payload.eventId,
     nowMs,
-  });
-  if (isDuplicate) {
+  };
+
+  if (isRecentConfirmedDuplicate(dedupeMeta)) {
     return {
       status: 200,
       body: { ok: true, recorded: false, deduplicated: true },
@@ -186,12 +226,26 @@ export async function recordClientLearningEvent(input: {
 
   // Note: attemptId from untrusted client beacons is ignored for FK safety unless recorded server-side
   // (`exam_started` / `exam_submitted`); slug/module metadata captures client learning context cleanly.
-  await getAppPool().query(
-    `INSERT INTO learning_events (attempt_id, visitor_id, event_name, event_payload)
-     VALUES ($1, $2, $3, $4::jsonb)`,
-    [null, visitorId, parsed.data.eventName, JSON.stringify(storedPayload)],
+  // Durable DB dedupe via `uq_learning_events_event_id` + `ON CONFLICT DO NOTHING` works across all
+  // serverless instances without granting `SELECT` on `learning_events` to `shd_app`.
+  const eventId = parsed.data.payload.eventId ?? null;
+  const insertRes = await getAppPool().query(
+    `INSERT INTO learning_events (attempt_id, visitor_id, event_name, event_payload, event_id)
+     VALUES ($1, $2, $3, $4::jsonb, $5)
+     ON CONFLICT DO NOTHING`,
+    [null, visitorId, parsed.data.eventName, JSON.stringify(storedPayload), eventId],
   );
 
+  const inserted = typeof insertRes.rowCount === 'number' ? insertRes.rowCount > 0 : true;
+  if (!inserted) {
+    rememberSuccessfulDedupe(dedupeMeta);
+    return {
+      status: 200,
+      body: { ok: true, recorded: false, deduplicated: true },
+    };
+  }
+
+  rememberSuccessfulDedupe(dedupeMeta);
   return { status: 200, body: { ok: true, recorded: true } };
 }
 
@@ -217,10 +271,18 @@ export async function recordServerLearningEvent(input: {
     const visitorId = await resolveOrCreateVisitorUuid(input.tokenHash, input.userAgent ?? null);
     if (!visitorId) return false;
 
+    const rawEventId =
+      typeof input.payload.eventId === 'string' && input.payload.eventId.trim()
+        ? input.payload.eventId.trim().slice(0, 64)
+        : input.attemptId
+          ? `srv:${input.eventName}:${input.attemptId}`.slice(0, 64)
+          : null;
+
     await getAppPool().query(
-      `INSERT INTO learning_events (attempt_id, visitor_id, event_name, event_payload)
-       VALUES ($1, $2, $3, $4::jsonb)`,
-      [input.attemptId, visitorId, input.eventName, JSON.stringify(safePayload)],
+      `INSERT INTO learning_events (attempt_id, visitor_id, event_name, event_payload, event_id)
+       VALUES ($1, $2, $3, $4::jsonb, $5)
+       ON CONFLICT DO NOTHING`,
+      [input.attemptId, visitorId, input.eventName, JSON.stringify(safePayload), rawEventId],
     );
     return true;
   } catch (err) {

@@ -163,6 +163,7 @@ export async function checkDrift() {
   const strictSec06 = process.argv.includes('--strict-sec06');
   const require0044 = process.argv.includes('--require-0044');
   const require0045 = process.argv.includes('--require-0045');
+  const require0046 = process.argv.includes('--require-0046');
   const isTestTarget = process.argv.includes('--test');
   const connectionString = isTestTarget
     ? (
@@ -350,6 +351,63 @@ export async function checkDrift() {
       console.log('✓ Bất biến P2-DB-HOTFIX (0045): shd_analytics_owner chỉ giữ USAGE (CREATE revoked), check_learner_career_consent_eligibility & atomic start_audio_play sẵn sàng.');
     } else {
       console.log('ℹ️  Migration 0045 chưa áp dụng trên DB này; chạy với --require-0045 trên TEST_DATABASE_URL sau khi migrate 0045.');
+    }
+
+    const mig0046Res = await client
+      .query(`SELECT 1 FROM "__shd_migrations" WHERE "name" = '0046_li_qa_01_analytics_integrity.sql' LIMIT 1`)
+      .catch(() => ({ rowCount: 0 }));
+    const verify0046 = require0046 || (mig0046Res.rowCount ?? 0) > 0;
+    if (verify0046) {
+      const eventIdColRes = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'learning_events' AND column_name = 'event_id'`,
+      );
+      if ((eventIdColRes.rowCount ?? 0) === 0) {
+        throw new Error('Thiếu cột learning_events.event_id của Migration 0046!');
+      }
+      const eventIdUqRes = await client.query(
+        `SELECT 1 FROM pg_constraint
+         WHERE conname = 'uq_learning_events_event_id'
+           AND conrelid = 'public.learning_events'::regclass
+           AND contype = 'u'`,
+      );
+      if ((eventIdUqRes.rowCount ?? 0) === 0) {
+        throw new Error('Thiếu ràng buộc UNIQUE uq_learning_events_event_id của Migration 0046!');
+      }
+      const viewColsRes = await client.query(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'v_staff_learning_event_analytics'`,
+      );
+      const viewCols = new Set(viewColsRes.rows.map((r) => r.column_name));
+      for (const reqCol of ['data_origin', 'session_id', 'lesson_run_id', 'event_id']) {
+        if (!viewCols.has(reqCol)) {
+          throw new Error(`Thiếu cột [${reqCol}] trong v_staff_learning_event_analytics (Migration 0046)!`);
+        }
+      }
+      if (viewCols.has('event_payload')) {
+        throw new Error('Vi phạm bảo mật 0046: v_staff_learning_event_analytics bị lộ raw event_payload!');
+      }
+      const viewMeta0046 = await client.query(
+        `SELECT r.rolname AS owner, COALESCE(c.reloptions, ARRAY[]::text[]) AS reloptions
+         FROM pg_class c
+         JOIN pg_roles r ON r.oid = c.relowner
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = 'v_staff_learning_event_analytics'`,
+      );
+      const vm = viewMeta0046.rows[0];
+      if (vm?.owner !== 'shd_analytics_owner' || !vm?.reloptions?.includes('security_barrier=true')) {
+        throw new Error(`Vi phạm 0046 owner/security_barrier trên v_staff_learning_event_analytics: ${JSON.stringify(vm)}`);
+      }
+      const originCheckRes = await client.query(
+        `SELECT has_schema_privilege('shd_analytics_owner', 'public', 'CREATE') AS has_create`,
+      );
+      if (originCheckRes.rows[0]?.has_create) {
+        throw new Error('Vi phạm Least Privilege 0046: shd_analytics_owner bị cấp lại CREATE ON SCHEMA public!');
+      }
+      console.log('✓ Bất biến LI-QA-01 (0046): learning_events.event_id UNIQUE, view v_staff_learning_event_analytics đủ 4 cột chuẩn hóa (data_origin, session_id, lesson_run_id, event_id), không lộ raw payload & bảo toàn shd_analytics_owner.');
+    } else {
+      console.log('ℹ️  Migration 0046 chưa áp dụng trên DB này; chạy với --require-0046 trên TEST_DATABASE_URL sau khi migrate 0046.');
     }
 
     // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)

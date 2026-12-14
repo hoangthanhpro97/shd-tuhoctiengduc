@@ -6,9 +6,11 @@ import {
   formatVnDateKey,
   normalizeAcademicScopeFilter,
   normalizeAcademicSkillFilter,
+  resolveEffectiveDataOrigin,
   SCORE_HISTOGRAM_BUCKET_SPECS,
   type DashboardAcademicScopeFilter,
   type DashboardAcademicSkillFilter,
+  type DashboardDataOriginFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
   type LearningTrendPoint,
@@ -78,6 +80,7 @@ export type {
   CohortRetentionSummary,
   DashboardAcademicScopeFilter,
   DashboardAcademicSkillFilter,
+  DashboardDataOriginFilter,
   DashboardDateRange,
   DashboardExamStandard,
   DashboardTabKey,
@@ -90,6 +93,7 @@ export type {
 export interface DashboardFilters {
   range: DashboardDateRange;
   standard: DashboardExamStandard;
+  dataOrigin: DashboardDataOriginFilter;
 }
 
 export interface AvailableExamStandardOption {
@@ -429,6 +433,8 @@ const DISTRIBUTION_TONES = [
 export function normalizeDashboardFilters(raw?: {
   range?: string | null;
   standard?: string | null;
+  dataOrigin?: string | null;
+  runtimeStage?: 'development' | 'test' | 'demo' | 'production';
 }): DashboardFilters {
   const range: DashboardDateRange =
     raw?.range === '7d' ||
@@ -442,7 +448,8 @@ export function normalizeDashboardFilters(raw?: {
   if (rawStandard && rawStandard !== 'all' && /^[a-z0-9_-]{1,32}$/.test(rawStandard)) {
     standard = rawStandard === 'oesd' ? 'osd' : rawStandard;
   }
-  return { range, standard };
+  const dataOrigin = resolveEffectiveDataOrigin(raw?.dataOrigin, raw?.runtimeStage ?? 'demo');
+  return { range, standard, dataOrigin };
 }
 
 function addDaysToKey(dateKey: string, deltaDays: number): string {
@@ -502,6 +509,7 @@ export async function getDashboardKpiData(options?: {
   standard?: string | null;
   skill?: string | null;
   examScope?: string | null;
+  dataOrigin?: string | null;
   actorRole?: AnyAdminRole;
   executor?: AdminQueryExecutor;
 }): Promise<DashboardKpiData> {
@@ -510,6 +518,8 @@ export async function getDashboardKpiData(options?: {
   const filters = normalizeDashboardFilters({
     range: options?.range,
     standard: options?.standard,
+    dataOrigin: options?.dataOrigin,
+    runtimeStage: env.runtimeStage,
   });
   const academicSkillFilter: DashboardAcademicSkillFilter = normalizeAcademicSkillFilter(
     options?.skill,
@@ -2088,6 +2098,7 @@ export async function getDashboardKpiData(options?: {
       ? fetchLearnerAnalyticsData({
           executor: pool,
           range: filters.range,
+          dataOrigin: filters.dataOrigin,
           cutoff,
           prevCutoff,
           now,
@@ -2173,6 +2184,7 @@ export async function getDashboardKpiData(options?: {
           executor: pool,
           range: filters.range,
           standard: filters.standard,
+          dataOrigin: filters.dataOrigin,
           cutoff,
           prevCutoff,
           now,

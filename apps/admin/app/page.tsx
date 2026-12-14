@@ -17,6 +17,7 @@ export default async function AdminDashboardPage({
     standard?: string;
     skill?: string;
     examScope?: string;
+    dataOrigin?: string;
     tab?: string;
   }>;
 }) {
@@ -38,6 +39,7 @@ export default async function AdminDashboardPage({
       standard: resolvedParams.standard ?? null,
       skill: resolvedParams.skill ?? null,
       examScope: resolvedParams.examScope ?? null,
+      dataOrigin: resolvedParams.dataOrigin ?? null,
       actorRole: user.role,
     }),
   ]);

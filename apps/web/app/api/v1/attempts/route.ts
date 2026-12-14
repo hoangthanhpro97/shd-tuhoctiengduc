@@ -33,6 +33,7 @@ export async function POST(request: import('next/server').NextRequest) {
         userAgent: request.headers.get('user-agent'),
         payload: {
           module: 'online_test',
+          sessionId: `exam:${state.attemptId}`,
           skill: body.sectionFilter,
           examSlug: state.slug,
           slug: state.slug,

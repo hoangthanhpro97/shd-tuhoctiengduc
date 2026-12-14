@@ -338,9 +338,22 @@ async function main() {
       const up0045Sql = has0045
         ? fs.readFileSync(path.join(repoRoot, 'packages/db/drizzle/0045_p2_db_hotfixes.sql'), 'utf8')
         : null;
+      const has0046Res = await adminClient.query(
+        `SELECT checksum FROM "__shd_migrations" WHERE "name" = '0046_li_qa_01_analytics_integrity.sql'`,
+      );
+      const has0046 = (has0046Res.rowCount ?? 0) > 0;
+      const down0046Sql = has0046
+        ? fs.readFileSync(path.join(repoRoot, 'packages/db/drizzle/rollback/0046_li_qa_01_analytics_integrity.down.sql'), 'utf8')
+        : null;
+      const up0046Sql = has0046
+        ? fs.readFileSync(path.join(repoRoot, 'packages/db/drizzle/0046_li_qa_01_analytics_integrity.sql'), 'utf8')
+        : null;
 
       await adminClient.query('BEGIN');
       try {
+        if (down0046Sql) {
+          await adminClient.query(down0046Sql);
+        }
         if (down0045Sql) {
           await adminClient.query(down0045Sql);
         }
@@ -376,6 +389,17 @@ async function main() {
             [checksum0045],
           );
           console.log('✓ Re-applied 0045_p2_db_hotfixes.sql cleanly after 0044 round-trip.');
+        }
+        if (up0046Sql) {
+          for (const stmt of up0046Sql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
+            await adminClient.query(stmt);
+          }
+          const checksum0046 = crypto.createHash('sha256').update(up0046Sql, 'utf8').digest('hex');
+          await adminClient.query(
+            `INSERT INTO "__shd_migrations" ("name", "checksum", "execution_ms") VALUES ('0046_li_qa_01_analytics_integrity.sql', $1, 0) ON CONFLICT ("name") DO UPDATE SET "checksum" = EXCLUDED."checksum"`,
+            [checksum0046],
+          );
+          console.log('✓ Re-applied 0046_li_qa_01_analytics_integrity.sql cleanly after 0045 round-trip.');
         }
         await adminClient.query('COMMIT');
       } catch (err) {
