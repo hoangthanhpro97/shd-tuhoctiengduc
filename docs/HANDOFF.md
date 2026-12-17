@@ -1,27 +1,22 @@
-# SHD TỰ HỌC TIẾNG ĐỨC — SESSION HANDOFF
+# SHD TỰ HỌC TIẾNG ĐỨC — HANDOFF
 
-**Cập nhật:** 2026-12-17 | **Baseline Git:** `b117bde` (working tree chưa commit cho `LI-BIZ-01B`)
-**Trạng thái DB:**
-- **Docker `shd_test` (Local Test):** Đã áp dụng **Migration `0047`** (`53/53` bảng, `17/17` security views); đã test rollback `0047 → 0046` → re-apply `0047` và E2E `verify-li-biz-01b.mjs`.
-- **Neon DB (Demo / Staging):** Vẫn giữ nguyên ở **Migration `0046`** (chưa chạy `0047` lên Neon, chờ Product Owner duyệt).
-- **Kho học liệu:** 31 bộ đề / 1.678 câu hỏi / 32 bài học (không thay đổi).
+## 1. Mốc hiện tại
+- **Release mới nhất:** `LI-BIZ-01B` — Dual-Touch UTM Attribution, Sổ chi phí 3 tầng CPL & Bộ chấm điểm PQL.
+- **Commit code `LI-BIZ-01B`:** `15427df` (`main`, baseline trước đó: `b117bde`).
+- **Docker `shd_test`:** Đã áp dụng `0047_li_biz_01b_attribution_cost_pql.sql` (`53/53` bảng, `17/17` views, `verify-li-biz-01b.mjs` PASS).
+- **Neon DB (`shd_tuhoctiengduc`):** Đã nâng cấp từ `0046` lên `0047_li_biz_01b_attribution_cost_pql.sql` và vượt qua toàn bộ postflight (`verify-seed`: `31/1678/1678`, `check-drift --require-0046 --require-0047`: `53/53` bảng & `17/17` views, `shd_staff_api` đọc được `marketing_cost_ledger` + cột UTM mới trên `v_staff_*` và bị chặn `42501` trên `learning_events` / `visitors`).
+- **Kho học liệu:** 31 bộ đề / 1.678 câu hỏi / 1.678 đáp án / 32 bài học.
 
-## Gói vừa hoàn tất: `LI-BIZ-01B` (Migration `0047`)
-1. **DB (`packages/db`):**
-   - `0047_li_biz_01b_attribution_cost_pql.sql` + `rollback/0047_li_biz_01b_attribution_cost_pql.down.sql`.
-   - Thêm 12 cột Dual-Touch UTM / `channel_group` / `device_type` / `trigger_content_slug` / `data_origin` trên `visitors`, `leads` và mở rộng `v_staff_visitor_analytics`, `v_staff_learning_event_analytics` (`shd_analytics_owner`, Zero-PII).
-   - Tạo bảng `marketing_cost_ledger` (`INV-34` owner `shd_ledger_admin`, `shd_staff_api` chỉ `SELECT`) + RPC `upsert_marketing_cost_entry` / `delete_marketing_cost_entry` + audit actions.
-   - Đồng bộ `packages/db/src/schema/tables.ts` (53 bảng) và `scripts/check-drift.mjs` (`--require-0047`).
-2. **Web (`apps/web`, `packages/contracts`):**
-   - Giữ nguyên 100% 7 tệp phòng thi đóng băng (`exam-ui-freeze-guard.test.ts` `9/9 PASS`).
-   - Thêm `AttributionSnapshotSchema` trong `packages/contracts/src/lead.ts`, `attribution-shared.ts`, `attribution-client.ts`, `WebAttributionTracker.tsx` tại `RootLayout` (cookie Zero-PII `shd_attr_v1`, First-Touch bất biến, Last-Touch + `triggerContentSlug` + `pages_per_session` theo `sessionId` idle `30m`).
-   - Nối attribution vào `learning-events-service.ts`, `lead-gate-service.ts`, `LeadGateModal.tsx`, `StartExamButton.tsx` và các API route `/api/v1/events`, `/attempts`, `/submit`, `/lead-gate`.
-3. **Admin (`apps/admin`):**
-   - API Sổ chi phí `/api/v1/marketing/costs` & `/api/v1/marketing/costs/[id]` (`admin` CRUD + `admin_audit_logs`; `auditor` `GET` `200`, ghi `403`; `teacher` `403`).
-   - `growth-attribution-analytics.ts`, `pql-analytics-service.ts`, `pql-scoring.ts`, `content-lead-analytics.ts`.
-   - Giao diện `01. Tổng quan` (ô #6 CPL & Pipeline + tóm tắt PQL), `02. Tăng trưởng` (Tách đôi Tự nhiên vs Trả phí, Sổ chi phí & 3 tầng CPL, Pipeline *Ước tính nội bộ*, Campaign Scorecard), `03. Học viên` (Độ giàu 4 lớp & PQL 4 nhóm), `06. Học liệu` (KPI định dạng + Content-to-Lead Leaderboard Zero-PII cho `teacher`) và drill-down `/leads`, `/students`.
-   - Báo cáo kỹ thuật: `docs/admin/dashboard/LI_BIZ_01B_GROWTH_ENGINE_REPORT.md`.
+## 2. Phạm vi đã hoàn thành trong `LI-BIZ-01B`
+- **Database (`0047` + `.down.sql`):**
+  - Dual-Touch UTM (`first_utm_*`, `last_utm_*`, `trigger_content_slug`, `channel_group`, `device_type`, `data_origin`) trên `visitors`, `leads` và mở rộng Security Barrier Views `v_staff_visitor_analytics`, `v_staff_learning_event_analytics` (`shd_analytics_owner`).
+  - Bảng `marketing_cost_ledger` (`shd_ledger_admin`, `INV-34`) + 4 RPC `SECURITY DEFINER` (`create/update/delete` chỉ `admin` + ghi `admin_audit_logs`; `auditor` chỉ đọc; `teacher` chặn `403`).
+- **Web (`@shd/web`):**
+  - Thu thập dual-touch UTM, `referrer`, `device_type`, `first_landing_page`, `trigger_content_slug` và `pages_per_session` không PII; không chạm 7 tệp phòng thi đóng băng (`exam-ui-freeze-guard.test.ts` `9/9` PASS).
+- **Admin (`@shd/admin`):**
+  - Nối dữ liệu thật lên `01. Tổng quan`, `02. Tăng trưởng`, `03. Học viên`, `06. Học liệu`: tách đôi Organic/GEO vs Paid/Ads, Sổ chi phí & 3 tầng CPL (`Media CPL`, `Blended CPL`, `Fully-Loaded CPL`), Campaign Scorecard, Content-to-Lead Leaderboard, Độ giàu hồ sơ 4 lớp & PQL Rule Engine.
+- **Tài liệu chi tiết:** [LI_BIZ_01B_GROWTH_ENGINE_REPORT.md](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/docs/admin/dashboard/LI_BIZ_01B_GROWTH_ENGINE_REPORT.md).
 
-## Lưu ý vận hành & Bước tiếp theo (Chờ Product Owner duyệt)
-- Working tree sạch kiểm định CI (`lint`, `typecheck`, `check:deps`, `check:secrets`, `vitest`, `build`, `check-drift`, `verify-li-biz-01b.mjs`).
-- Khi được duyệt deploy: `node scripts/migrate.mjs` (lên Neon) → `node scripts/check-drift.mjs --require-0046 --require-0047` → `git commit` / `git push`.
+## 3. Bước tiếp theo
+- Smoke test 3 bước trên Vercel live sau khi deploy từ `main`.
+- Lưu ý cấu hình môi trường: file `.env` local có chuỗi `DATABASE_URL` dính liền `ALLOW_DEMO_AUTH` trên một dòng; giữ nguyên file `.env` khi vận hành.
