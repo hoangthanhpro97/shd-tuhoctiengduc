@@ -534,7 +534,7 @@ describe('P2-04 (Content), P2-05 (Growth) & P2-06 (System Operations)', () => {
     expect(growth.funnel[4]?.displayValue).toBe('N/A');
     expect(growth.lifecycleGroups.find((g) => g.key === 'unclassified')?.count).toBe(1);
     expect(growth.totalLeadSignalsCount).toBe(5);
-    expect(growth.blockedR2Metrics).toHaveLength(4);
+    expect(growth.blockedR2Metrics).toHaveLength(3);
 
     // P2-06 Operations assertions
     const ops = payload.operationsAnalytics!;

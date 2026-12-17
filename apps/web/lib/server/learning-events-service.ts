@@ -1,4 +1,5 @@
 import 'server-only';
+import type { AttributionSnapshot } from '@shd/contracts';
 import { getAppPool } from './db';
 import { getServerEnv } from './env';
 import {
@@ -9,6 +10,13 @@ import {
   type LearningEventOrigin,
   type ServerLearningEventName,
 } from '../learning-events-contract';
+import {
+  detectDeviceTypeFromUserAgent,
+  normalizeChannelGroup,
+  parseAttributionCookieHeader,
+  sanitizeAttributionSnapshot,
+  sanitizePagePath,
+} from '../attribution-shared';
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_EVENTS = 60;
@@ -149,10 +157,42 @@ export interface RecordEventResult {
   deduplicated?: boolean;
 }
 
+async function syncVisitorAttribution(input: {
+  tokenHash: string;
+  dataOrigin: LearningEventOrigin;
+  attribution: AttributionSnapshot;
+}): Promise<void> {
+  try {
+    await getAppPool().query(
+      `SELECT record_visitor_attribution($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        input.tokenHash,
+        input.dataOrigin,
+        input.attribution.firstUtmSource ?? null,
+        input.attribution.firstUtmMedium ?? null,
+        input.attribution.firstUtmCampaign ?? null,
+        input.attribution.firstUtmContent ?? null,
+        input.attribution.firstLandingPage ?? null,
+        input.attribution.lastUtmSource ?? null,
+        input.attribution.lastUtmMedium ?? null,
+        input.attribution.lastUtmCampaign ?? null,
+        input.attribution.triggerContentSlug ?? null,
+        input.attribution.channelGroup ?? 'direct',
+        input.attribution.deviceType ?? null,
+      ],
+    );
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    // Bỏ qua nhẹ nhàng nếu DB test chưa chạy migration 0047 hoặc mock query unit test
+    if (code === '42883' || code === '42703') return;
+  }
+}
+
 export async function recordClientLearningEvent(input: {
   tokenHash: string;
   rawBody: unknown;
   userAgent?: string | null;
+  cookieHeader?: string | null;
   nowMs?: number;
 }): Promise<
   | { status: 200; body: RecordEventResult }
@@ -179,8 +219,59 @@ export async function recordClientLearningEvent(input: {
   }
 
   const dataOrigin = resolveLearningEventOrigin();
+  const cookieAttribution = parseAttributionCookieHeader(input.cookieHeader);
+  const uaDevice = input.userAgent ? detectDeviceTypeFromUserAgent(input.userAgent) : undefined;
+  const resolvedAttribution = sanitizeAttributionSnapshot({
+    ...cookieAttribution,
+    firstUtmSource: parsed.data.payload.firstUtmSource ?? cookieAttribution.firstUtmSource ?? null,
+    firstUtmMedium: parsed.data.payload.firstUtmMedium ?? cookieAttribution.firstUtmMedium ?? null,
+    firstUtmCampaign: parsed.data.payload.firstUtmCampaign ?? cookieAttribution.firstUtmCampaign ?? null,
+    firstUtmContent: parsed.data.payload.firstUtmContent ?? cookieAttribution.firstUtmContent ?? null,
+    firstLandingPage:
+      parsed.data.payload.firstLandingPage ??
+      cookieAttribution.firstLandingPage ??
+      sanitizePagePath(parsed.data.payload.pagePath) ??
+      null,
+    lastUtmSource: parsed.data.payload.lastUtmSource ?? cookieAttribution.lastUtmSource ?? null,
+    lastUtmMedium: parsed.data.payload.lastUtmMedium ?? cookieAttribution.lastUtmMedium ?? null,
+    lastUtmCampaign: parsed.data.payload.lastUtmCampaign ?? cookieAttribution.lastUtmCampaign ?? null,
+    triggerContentSlug:
+      parsed.data.payload.triggerContentSlug ??
+      parsed.data.payload.examSlug ??
+      parsed.data.payload.lessonSlug ??
+      parsed.data.payload.slug ??
+      cookieAttribution.triggerContentSlug ??
+      null,
+    channelGroup: normalizeChannelGroup(
+      parsed.data.payload.channelGroup ?? cookieAttribution.channelGroup ?? 'direct'
+    ),
+    deviceType:
+      parsed.data.payload.deviceType ??
+      parsed.data.payload.deviceClass ??
+      cookieAttribution.deviceType ??
+      uaDevice ??
+      null,
+  });
+
+  const mergedPayload = {
+    ...parsed.data.payload,
+    ...(resolvedAttribution.firstUtmSource ? { firstUtmSource: resolvedAttribution.firstUtmSource } : {}),
+    ...(resolvedAttribution.firstUtmMedium ? { firstUtmMedium: resolvedAttribution.firstUtmMedium } : {}),
+    ...(resolvedAttribution.firstUtmCampaign ? { firstUtmCampaign: resolvedAttribution.firstUtmCampaign } : {}),
+    ...(resolvedAttribution.firstUtmContent ? { firstUtmContent: resolvedAttribution.firstUtmContent } : {}),
+    ...(resolvedAttribution.firstLandingPage ? { firstLandingPage: resolvedAttribution.firstLandingPage } : {}),
+    ...(resolvedAttribution.lastUtmSource ? { lastUtmSource: resolvedAttribution.lastUtmSource } : {}),
+    ...(resolvedAttribution.lastUtmMedium ? { lastUtmMedium: resolvedAttribution.lastUtmMedium } : {}),
+    ...(resolvedAttribution.lastUtmCampaign ? { lastUtmCampaign: resolvedAttribution.lastUtmCampaign } : {}),
+    ...(resolvedAttribution.triggerContentSlug
+      ? { triggerContentSlug: resolvedAttribution.triggerContentSlug }
+      : {}),
+    ...(resolvedAttribution.channelGroup ? { channelGroup: resolvedAttribution.channelGroup } : {}),
+    ...(resolvedAttribution.deviceType ? { deviceType: resolvedAttribution.deviceType } : {}),
+  };
+
   const storedPayload = sanitizeStoredEventPayload({
-    payload: parsed.data.payload,
+    payload: mergedPayload,
     dataOrigin,
   });
   const payloadBytes = Buffer.byteLength(JSON.stringify(storedPayload), 'utf8');
@@ -224,6 +315,12 @@ export async function recordClientLearningEvent(input: {
     return { status: 200, body: { ok: true, recorded: false } };
   }
 
+  await syncVisitorAttribution({
+    tokenHash: input.tokenHash,
+    dataOrigin,
+    attribution: resolvedAttribution,
+  });
+
   // Note: attemptId from untrusted client beacons is ignored for FK safety unless recorded server-side
   // (`exam_started` / `exam_submitted`); slug/module metadata captures client learning context cleanly.
   // Durable DB dedupe via `uq_learning_events_event_id` + `ON CONFLICT DO NOTHING` works across all
@@ -259,17 +356,55 @@ export async function recordServerLearningEvent(input: {
   eventName: ServerLearningEventName;
   payload: Record<string, unknown>;
   userAgent?: string | null;
+  cookieHeader?: string | null;
 }): Promise<boolean> {
   try {
     const forbidden = findForbiddenPayloadViolation(input.payload);
     if (forbidden) return false;
     const dataOrigin = resolveLearningEventOrigin();
+    const cookieAttribution = parseAttributionCookieHeader(input.cookieHeader);
+    const uaDevice = input.userAgent ? detectDeviceTypeFromUserAgent(input.userAgent) : undefined;
+    const payloadSlug =
+      typeof input.payload.examSlug === 'string'
+        ? input.payload.examSlug
+        : typeof input.payload.slug === 'string'
+          ? input.payload.slug
+          : null;
+    const resolvedAttribution = sanitizeAttributionSnapshot({
+      ...cookieAttribution,
+      triggerContentSlug:
+        (typeof input.payload.triggerContentSlug === 'string' ? input.payload.triggerContentSlug : null) ??
+        payloadSlug ??
+        cookieAttribution.triggerContentSlug ??
+        null,
+      channelGroup: cookieAttribution.channelGroup ?? 'direct',
+      deviceType: cookieAttribution.deviceType ?? uaDevice ?? null,
+    });
     const safePayload: Record<string, unknown> = {
       ...input.payload,
       data_origin: dataOrigin,
+      ...(resolvedAttribution.firstUtmSource ? { firstUtmSource: resolvedAttribution.firstUtmSource } : {}),
+      ...(resolvedAttribution.firstUtmMedium ? { firstUtmMedium: resolvedAttribution.firstUtmMedium } : {}),
+      ...(resolvedAttribution.firstUtmCampaign ? { firstUtmCampaign: resolvedAttribution.firstUtmCampaign } : {}),
+      ...(resolvedAttribution.firstUtmContent ? { firstUtmContent: resolvedAttribution.firstUtmContent } : {}),
+      ...(resolvedAttribution.firstLandingPage ? { firstLandingPage: resolvedAttribution.firstLandingPage } : {}),
+      ...(resolvedAttribution.lastUtmSource ? { lastUtmSource: resolvedAttribution.lastUtmSource } : {}),
+      ...(resolvedAttribution.lastUtmMedium ? { lastUtmMedium: resolvedAttribution.lastUtmMedium } : {}),
+      ...(resolvedAttribution.lastUtmCampaign ? { lastUtmCampaign: resolvedAttribution.lastUtmCampaign } : {}),
+      ...(resolvedAttribution.triggerContentSlug
+        ? { triggerContentSlug: resolvedAttribution.triggerContentSlug }
+        : {}),
+      ...(resolvedAttribution.channelGroup ? { channelGroup: resolvedAttribution.channelGroup } : {}),
+      ...(resolvedAttribution.deviceType ? { deviceType: resolvedAttribution.deviceType } : {}),
     };
     const visitorId = await resolveOrCreateVisitorUuid(input.tokenHash, input.userAgent ?? null);
     if (!visitorId) return false;
+
+    await syncVisitorAttribution({
+      tokenHash: input.tokenHash,
+      dataOrigin,
+      attribution: resolvedAttribution,
+    });
 
     const rawEventId =
       typeof input.payload.eventId === 'string' && input.payload.eventId.trim()

@@ -361,6 +361,134 @@ export function ContentIntelligenceTab({
         </div>
       </section>
 
+      {/* Tier 3.5 — KPI động theo Định dạng & Content-to-Lead Leaderboard */}
+      {analytics.formatAndLead && (
+        <section
+          aria-label="Hiệu quả định dạng học liệu và Content to Lead Leaderboard"
+          className="space-y-4 rounded-lg border border-[#E5E7EB] bg-white p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#111827]">
+                KPI động theo Định dạng (Thi Online · Diktat · Bài mẫu) &amp; Content-to-Lead
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6B7280]">
+                {analytics.formatAndLead.includeLeadAttribution
+                  ? 'Đo trực tiếp lượt học, tỷ lệ hoàn thành và số Lead quy đổi theo từng trigger_content_slug.'
+                  : 'Chế độ Giảng viên: hiển thị lượt tương tác & hoàn thành học thuật theo định dạng (ẩn hoàn toàn dữ liệu Lead/PII).'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {analytics.formatAndLead.formatBreakdown.map((fmt) => (
+              <div key={fmt.key} className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#111827]">{fmt.label}</p>
+                  <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-[#374151] ring-1 ring-[#E5E7EB] tabular-nums">
+                    {fmt.catalogCount} bài
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs tabular-nums">
+                  <div>
+                    <p className="text-[11px] text-[#6B7280]">Lượt học / thi</p>
+                    <p className="font-bold text-[#111827]">{fmt.interactionsCount.toLocaleString('vi-VN')}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#6B7280]">Hoàn thành</p>
+                    <p className="font-bold text-[#111827]">
+                      {fmt.completionRatePct !== null ? `${fmt.completionRatePct}%` : 'N/A'} ({fmt.completionsCount})
+                    </p>
+                  </div>
+                  {analytics.formatAndLead?.includeLeadAttribution && (
+                    <>
+                      <div>
+                        <p className="text-[11px] text-[#6B7280]">Lead mang về</p>
+                        <p className="font-bold text-[#DA2527]">{fmt.leadsCount ?? 0}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#6B7280]">Chuyển đổi Lead</p>
+                        <p className="font-bold text-emerald-700">
+                          {fmt.leadConversionPct !== null ? `${fmt.leadConversionPct}%` : 'N/A'}
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {analytics.formatAndLead.contentToLeadLeaderboard.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-[#E5E7EB]">
+              <table className="min-w-full divide-y divide-[#E5E7EB] text-left text-xs">
+                <thead className="bg-[#FAFAFA] text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
+                  <tr>
+                    <th className="px-3 py-2.5">Học liệu (`slug`)</th>
+                    <th className="px-3 py-2.5">Định dạng</th>
+                    <th className="px-3 py-2.5 text-right">Lượt học/thi</th>
+                    <th className="px-3 py-2.5 text-right">Hoàn thành</th>
+                    {analytics.formatAndLead.includeLeadAttribution && (
+                      <>
+                        <th className="px-3 py-2.5 text-right">Lead (`trigger_slug`)</th>
+                        <th className="px-3 py-2.5 text-right">Hot PQL</th>
+                        <th className="px-3 py-2.5 text-right">Tỷ lệ Lead</th>
+                      </>
+                    )}
+                    {analytics.formatAndLead.includeLeadAttribution && !isReadOnlyAuditor && (
+                      <th className="px-3 py-2.5 text-right">Drill-down</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB] bg-white">
+                  {analytics.formatAndLead.contentToLeadLeaderboard.map((row) => (
+                    <tr key={`${row.format}-${row.slug}`} className="hover:bg-[#FAFAFA]">
+                      <td className="px-3 py-2">
+                        <p className="font-semibold text-[#111827]">{row.title}</p>
+                        <p className="font-mono text-[11px] text-[#6B7280]">{row.slug}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <StatusBadge tone="neutral" label={row.formatLabel} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-[#111827] tabular-nums">
+                        {row.interactionsCount.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                        {row.completionRatePct !== null ? `${row.completionRatePct}%` : 'N/A'}
+                      </td>
+                      {analytics.formatAndLead?.includeLeadAttribution && (
+                        <>
+                          <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-[#DA2527] tabular-nums">
+                            {row.leadsCount ?? 0}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-emerald-700 tabular-nums">
+                            {row.hotPqlCount ?? 0}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                            {row.leadConversionPct !== null ? `${row.leadConversionPct}%` : 'N/A'}
+                          </td>
+                        </>
+                      )}
+                      {analytics.formatAndLead?.includeLeadAttribution && !isReadOnlyAuditor && (
+                        <td className="whitespace-nowrap px-3 py-2 text-right">
+                          <Link
+                            href={`/leads?triggerSlug=${encodeURIComponent(row.slug)}`}
+                            className="inline-flex items-center gap-1 font-semibold text-[#DA2527] hover:underline"
+                          >
+                            <span>Lead</span>
+                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                          </Link>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Tier 4 — Phase 3 Event Tracking & Audio Telemetry Transparency */}
       <section
         aria-label="Chỉ số học liệu chờ Phase 3"

@@ -84,6 +84,7 @@ export function StudentsClient({
     hasAttempts?: 'all' | 'with_attempts' | 'no_attempts';
     minScore?: number;
     goalScope?: 'all' | 'ausbildung_18b';
+    pqlSegment?: string;
   };
 }) {
   const [data, setData] = useState<ListStudentsResult>(initialData);
@@ -99,6 +100,9 @@ export function StudentsClient({
   );
   const [goalScopeFilter, setGoalScopeFilter] = useState<'all' | 'ausbildung_18b'>(
     initialFilters?.goalScope ?? 'all',
+  );
+  const [pqlSegmentFilter, setPqlSegmentFilter] = useState<string>(
+    initialFilters?.pqlSegment ?? 'all',
   );
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -128,6 +132,7 @@ export function StudentsClient({
         if (attemptsFilter !== 'all') sp.set('hasAttempts', attemptsFilter);
         if (minScoreFilter !== null && minScoreFilter > 0) sp.set('minScore', String(minScoreFilter));
         if (goalScopeFilter !== 'all') sp.set('goalScope', goalScopeFilter);
+        if (pqlSegmentFilter !== 'all') sp.set('pqlSegment', pqlSegmentFilter);
 
         if (typeof window !== 'undefined') {
           const url = new URL(window.location.href);
@@ -138,6 +143,7 @@ export function StudentsClient({
             ['hasAttempts', attemptsFilter !== 'all' ? attemptsFilter : ''],
             ['minScore', minScoreFilter !== null && minScoreFilter > 0 ? String(minScoreFilter) : ''],
             ['goalScope', goalScopeFilter !== 'all' ? goalScopeFilter : ''],
+            ['pqlSegment', pqlSegmentFilter !== 'all' ? pqlSegmentFilter : ''],
           ] as const;
           for (const [key, val] of syncKeys) {
             if (val) url.searchParams.set(key, val);
@@ -176,6 +182,7 @@ export function StudentsClient({
     attemptsFilter,
     minScoreFilter,
     goalScopeFilter,
+    pqlSegmentFilter,
     data.pageSize,
     reloadNonce,
   ]);
@@ -187,6 +194,7 @@ export function StudentsClient({
     setAttemptsFilter('all');
     setMinScoreFilter(null);
     setGoalScopeFilter('all');
+    setPqlSegmentFilter('all');
     setPage(1);
   }
 
@@ -270,6 +278,16 @@ export function StudentsClient({
               <span className="text-xs text-[#6B7280] tabular-nums">
                 N/A · {row.attemptsCount} lượt
               </span>
+            </div>
+          )}
+          {row.pqlSegmentLabel && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <StatusBadge label={row.pqlSegmentLabel} tone="info" />
+              {row.profileRichnessPercent !== undefined && (
+                <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
+                  Hồ sơ {row.profileRichnessPercent}%
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -409,6 +427,22 @@ export function StudentsClient({
               { value: 'ausbildung_18b_65', label: 'Tiềm năng Ausbildung / §18b (≥65%)' },
               { value: 'ausbildung_18b', label: 'Mục tiêu Ausbildung / §18b' },
               { value: 'score_65', label: 'Điểm thi ≥65%' },
+            ],
+          },
+          {
+            key: 'pqlSegment',
+            label: 'Nhóm hành vi PQL',
+            value: pqlSegmentFilter,
+            onChange: (val) => {
+              setPqlSegmentFilter(val);
+              setPage(1);
+            },
+            options: [
+              { value: 'all', label: 'Mọi phân nhóm PQL' },
+              { value: 'b1_ready_ausbildung_18b', label: 'Đạt >=65% B1 · Du học nghề/§18b' },
+              { value: 'skill_gap_intensive', label: 'Lệch kỹ năng · Cấp tốc' },
+              { value: 'urgent_sprint_prep', label: 'Học cấp tốc sát thi' },
+              { value: 'dropoff_teacher_guided', label: 'Rời bỏ · Cần GV kèm' },
             ],
           },
         ]}

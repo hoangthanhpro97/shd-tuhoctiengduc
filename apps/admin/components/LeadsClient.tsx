@@ -108,6 +108,10 @@ export interface LeadsInitialFilters {
   consentStatus?: string;
   guardianStatus?: string;
   crmStatus?: string;
+  pqlSegment?: string;
+  channel?: string;
+  utmCampaign?: string;
+  triggerSlug?: string;
   source?: 'live' | 'demo';
 }
 
@@ -128,6 +132,10 @@ export function LeadsClient({
   const [consentFilter, setConsentFilter] = useState(initialFilters?.consentStatus ?? 'all');
   const [guardianFilter, setGuardianFilter] = useState(initialFilters?.guardianStatus ?? 'all');
   const [crmFilter, setCrmFilter] = useState(initialFilters?.crmStatus ?? 'all');
+  const [pqlSegmentFilter, setPqlSegmentFilter] = useState(initialFilters?.pqlSegment ?? 'all');
+  const [channelFilter, setChannelFilter] = useState(initialFilters?.channel ?? 'all');
+  const [utmCampaignFilter, setUtmCampaignFilter] = useState(initialFilters?.utmCampaign ?? 'all');
+  const [triggerSlugFilter, setTriggerSlugFilter] = useState(initialFilters?.triggerSlug ?? 'all');
   const [sourceMode, setSourceMode] = useState<'live' | 'demo'>(
     initialFilters?.source ?? initialData.sourceMode,
   );
@@ -184,6 +192,10 @@ export function LeadsClient({
         if (consentFilter !== 'all') sp.set('consentStatus', consentFilter);
         if (guardianFilter !== 'all') sp.set('guardianStatus', guardianFilter);
         if (crmFilter !== 'all') sp.set('crmStatus', crmFilter);
+        if (pqlSegmentFilter !== 'all') sp.set('pqlSegment', pqlSegmentFilter);
+        if (channelFilter !== 'all') sp.set('channel', channelFilter);
+        if (utmCampaignFilter !== 'all') sp.set('utmCampaign', utmCampaignFilter);
+        if (triggerSlugFilter !== 'all') sp.set('triggerSlug', triggerSlugFilter);
 
         if (typeof window !== 'undefined') {
           const url = new URL(window.location.href);
@@ -194,6 +206,10 @@ export function LeadsClient({
             ['consentStatus', consentFilter !== 'all' ? consentFilter : ''],
             ['guardianStatus', guardianFilter !== 'all' ? guardianFilter : ''],
             ['crmStatus', crmFilter !== 'all' ? crmFilter : ''],
+            ['pqlSegment', pqlSegmentFilter !== 'all' ? pqlSegmentFilter : ''],
+            ['channel', channelFilter !== 'all' ? channelFilter : ''],
+            ['utmCampaign', utmCampaignFilter !== 'all' ? utmCampaignFilter : ''],
+            ['triggerSlug', triggerSlugFilter !== 'all' ? triggerSlugFilter : ''],
             ['source', sourceMode === 'demo' ? 'demo' : ''],
           ] as const;
           for (const [key, val] of syncKeys) {
@@ -233,6 +249,10 @@ export function LeadsClient({
     consentFilter,
     guardianFilter,
     crmFilter,
+    pqlSegmentFilter,
+    channelFilter,
+    utmCampaignFilter,
+    triggerSlugFilter,
     sourceMode,
     data.pageSize,
     reloadNonce,
@@ -245,6 +265,10 @@ export function LeadsClient({
     setConsentFilter('all');
     setGuardianFilter('all');
     setCrmFilter('all');
+    setPqlSegmentFilter('all');
+    setChannelFilter('all');
+    setUtmCampaignFilter('all');
+    setTriggerSlugFilter('all');
     setPage(1);
   }
 
@@ -462,10 +486,20 @@ export function LeadsClient({
                 label={lead.lifecycleGroupLabel}
                 tone={lead.lifecycleGroup === 'unclassified' ? 'neutral' : 'info'}
               />
+              {lead.pqlSegmentLabel && (
+                <StatusBadge
+                  label={`PQL ${lead.pqlScore ?? 0}: ${lead.pqlSegmentLabel}`}
+                  tone={lead.pqlScore && lead.pqlScore >= 70 ? 'danger' : 'neutral'}
+                />
+              )}
             </div>
             <p className="text-xs text-[#6B7280] tabular-nums">
               {lead.targetProgram} · {lead.examSlug}
               {lead.examVersionNumber ? ` (v${lead.examVersionNumber})` : ''} · L:{lead.lesenScore ?? '—'}/H:{lead.hoerenScore ?? '—'}
+              {lead.channelGroup ? ` · Kênh: ${lead.channelGroup}` : ''}
+              {lead.lastUtmCampaign || lead.firstUtmCampaign
+                ? ` · UTM: ${lead.lastUtmCampaign || lead.firstUtmCampaign}`
+                : ''}
             </p>
           </div>
         );
@@ -853,6 +887,39 @@ export function LeadsClient({
               { value: 'delivered', label: 'Đã đồng bộ thật' },
               { value: 'failed', label: 'Đồng bộ lỗi' },
               { value: 'blocked', label: 'Bị chặn Consent/PH' },
+            ],
+          },
+          {
+            key: 'pqlSegment',
+            label: 'Nhóm PQL (Rule-based)',
+            value: pqlSegmentFilter,
+            onChange: (v) => {
+              setPqlSegmentFilter(v);
+              setPage(1);
+            },
+            options: [
+              { value: 'all', label: 'Mọi nhóm PQL' },
+              { value: 'b1_ready_ausbildung_18b', label: 'Đạt >=65% B1 · Du học nghề/§18b' },
+              { value: 'skill_gap_intensive', label: 'Lệch kỹ năng · Cấp tốc' },
+              { value: 'urgent_sprint_prep', label: 'Sát thi · Ôn nước rút' },
+              { value: 'dropoff_teacher_guided', label: 'Rời bỏ · Có giáo viên' },
+            ],
+          },
+          {
+            key: 'channel',
+            label: 'Kênh Attribution',
+            value: channelFilter,
+            onChange: (v) => {
+              setChannelFilter(v);
+              setPage(1);
+            },
+            options: [
+              { value: 'all', label: 'Mọi kênh' },
+              { value: 'organic', label: 'Tự nhiên (Organic/GEO)' },
+              { value: 'paid', label: 'Trả phí (Paid/Ads)' },
+              { value: 'organic_seo', label: 'Organic SEO' },
+              { value: 'organic_geo', label: 'Organic GEO (AI)' },
+              { value: 'paid_ads', label: 'Paid Ads (UTM)' },
             ],
           },
         ]}

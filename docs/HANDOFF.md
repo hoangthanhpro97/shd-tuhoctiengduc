@@ -1,56 +1,27 @@
-# SHD TỰ HỌC TIẾNG ĐỨC — MASTER SESSION HANDOFF
+# SHD TỰ HỌC TIẾNG ĐỨC — SESSION HANDOFF
 
-> **Mục đích:** Tệp cầu nối ngữ cảnh duy nhất khi mở khung chat Antigravity mới (`1 Work Package = 1 Chat`).
-> **Cập nhật lần cuối:** 17/12/2026 · **Baseline Git:** `origin/main` @ `b117bde67a901295c167b6c6d78cb62899028403` (`LI-BIZ-01A`)
-> **Trạng thái tổng thể:** **`LI-QA-01` (`0046`)** đã chạy sạch trên cả Neon & Docker; đã hoàn tất & phát hành **`LI-BIZ-01A`** (chỉ trong `apps/admin/**`) lên `origin/main` — sẵn sàng cho **`LI-BIZ-01B`**.
+**Cập nhật:** 2026-12-17 | **Baseline Git:** `b117bde` (working tree chưa commit cho `LI-BIZ-01B`)
+**Trạng thái DB:**
+- **Docker `shd_test` (Local Test):** Đã áp dụng **Migration `0047`** (`53/53` bảng, `17/17` security views); đã test rollback `0047 → 0046` → re-apply `0047` và E2E `verify-li-biz-01b.mjs`.
+- **Neon DB (Demo / Staging):** Vẫn giữ nguyên ở **Migration `0046`** (chưa chạy `0047` lên Neon, chờ Product Owner duyệt).
+- **Kho học liệu:** 31 bộ đề / 1.678 câu hỏi / 32 bài học (không thay đổi).
 
----
+## Gói vừa hoàn tất: `LI-BIZ-01B` (Migration `0047`)
+1. **DB (`packages/db`):**
+   - `0047_li_biz_01b_attribution_cost_pql.sql` + `rollback/0047_li_biz_01b_attribution_cost_pql.down.sql`.
+   - Thêm 12 cột Dual-Touch UTM / `channel_group` / `device_type` / `trigger_content_slug` / `data_origin` trên `visitors`, `leads` và mở rộng `v_staff_visitor_analytics`, `v_staff_learning_event_analytics` (`shd_analytics_owner`, Zero-PII).
+   - Tạo bảng `marketing_cost_ledger` (`INV-34` owner `shd_ledger_admin`, `shd_staff_api` chỉ `SELECT`) + RPC `upsert_marketing_cost_entry` / `delete_marketing_cost_entry` + audit actions.
+   - Đồng bộ `packages/db/src/schema/tables.ts` (53 bảng) và `scripts/check-drift.mjs` (`--require-0047`).
+2. **Web (`apps/web`, `packages/contracts`):**
+   - Giữ nguyên 100% 7 tệp phòng thi đóng băng (`exam-ui-freeze-guard.test.ts` `9/9 PASS`).
+   - Thêm `AttributionSnapshotSchema` trong `packages/contracts/src/lead.ts`, `attribution-shared.ts`, `attribution-client.ts`, `WebAttributionTracker.tsx` tại `RootLayout` (cookie Zero-PII `shd_attr_v1`, First-Touch bất biến, Last-Touch + `triggerContentSlug` + `pages_per_session` theo `sessionId` idle `30m`).
+   - Nối attribution vào `learning-events-service.ts`, `lead-gate-service.ts`, `LeadGateModal.tsx`, `StartExamButton.tsx` và các API route `/api/v1/events`, `/attempts`, `/submit`, `/lead-gate`.
+3. **Admin (`apps/admin`):**
+   - API Sổ chi phí `/api/v1/marketing/costs` & `/api/v1/marketing/costs/[id]` (`admin` CRUD + `admin_audit_logs`; `auditor` `GET` `200`, ghi `403`; `teacher` `403`).
+   - `growth-attribution-analytics.ts`, `pql-analytics-service.ts`, `pql-scoring.ts`, `content-lead-analytics.ts`.
+   - Giao diện `01. Tổng quan` (ô #6 CPL & Pipeline + tóm tắt PQL), `02. Tăng trưởng` (Tách đôi Tự nhiên vs Trả phí, Sổ chi phí & 3 tầng CPL, Pipeline *Ước tính nội bộ*, Campaign Scorecard), `03. Học viên` (Độ giàu 4 lớp & PQL 4 nhóm), `06. Học liệu` (KPI định dạng + Content-to-Lead Leaderboard Zero-PII cho `teacher`) và drill-down `/leads`, `/students`.
+   - Báo cáo kỹ thuật: `docs/admin/dashboard/LI_BIZ_01B_GROWTH_ENGINE_REPORT.md`.
 
-## 1. Kiến Trúc & Hạ Tầng Thực Tế
-
-- **Monorepo (`pnpm`):**
-  - `apps/web` (`@shd/web`): Web học viên miễn phí 100% (`tuhoctiengduc.shdeducation.vn`, Vercel `shd-tuhoctiengduc`). **Không chạm trong `LI-BIZ-01A`.**
-  - `apps/admin` (`@shd/admin`): SHD Learning Operations Center (port `3001`, Vercel `shd-tuhoctiengduc-quantri`, `noindex, nofollow`).
-  - `apps/worker`, `packages/{contracts,core,db,adapters}`: Tuân thủ `.dependency-cruiser.cjs`. **Không chạm trong `LI-BIZ-01A`.**
-- **Hai môi trường Database đều ở Migration `0046`:**
-  - **Neon DB vận hành (Demo Stage):** `0046` (`52/52` bảng, `17/17` views, `31` đề / `1.678` câu hỏi / `1.678` đáp án / `32` bài học). Không thay đổi trong `LI-BIZ-01A`.
-  - **Docker Test DB (`127.0.0.1:5432/shd_test`):** `0046` (`baseline-8` + `staff_users`).
-
----
-
-## 2. Các Mốc Đã Hoàn Thành & Working Tree Hiện Tại
-
-| Mốc | Trạng thái | Tóm tắt xác minh |
-| :--- | :---: | :--- |
-| **Phase 1–3 + `LI-QA-01` (`0046`)** | `origin/main` (`79a0b26`) | `data_origin` isolation, `event_id` DB dedupe (`ON CONFLICT DO NOTHING`), `sessionId`, `lessonRunId`, Learning Active vs Platform, Cohort `GMT+7`. |
-| **`LI-BIZ-01A` (`apps/admin/**`)** | **`origin/main` (`b117bde`)** | Sắp 7 tab kinh doanh (`01. Tổng quan → 02. Tăng trưởng → ... → 07. Vận hành`); mặt tiền 4 tầng Executive (`Proposal V4.1` bar + 6 Business KPI Meta+Stripe + Trend switch + `Ưu tiên Kinh doanh hôm nay` + Cohort Funnel/Top Content); dời khối kỹ thuật/giáo vụ về `05/06/07`; drill-down URL `/leads` & `/students`; CSV UTF-8 BOM + Zero-PII `teacher`. |
-
----
-
-## 3. Bản Đồ Mã Nguồn Trọng Yếu (Gắn `@` Trực Tiếp Khi Sửa)
-
-- **Admin UI & Export (`apps/admin/`):** `lib/{dashboard-analytics,csv-export}.ts`, `lib/server/{kpi-service,dashboard-deep-analytics,leads-service,students-service}.ts`, `app/{leads,students}/page.tsx`, `app/api/v1/students/route.ts`, `components/{DashboardClient,LeadsClient,StudentsClient}.tsx`, `components/dashboard/{AdminOverviewWorkspace,ExecutiveKpiCard,DashboardPreviewTabs,TeacherAcademicWorkspace,AcademicAnalyticsTab,ContentIntelligenceTab,SystemOperationsTab}.tsx`.
-- **Web Tracking (`apps/web/`, đóng băng ở `79a0b26`):** `lib/learning-events-*.ts`, `components/analytics/LearningEventTracker.tsx`. **7 tệp phòng thi đóng băng:** bảo vệ bởi `exam-ui-freeze-guard.test.ts` (`9/9 PASS`).
-- **Báo cáo & Ảnh chụp `LI-BIZ-01A`:** `docs/admin/dashboard/LI_BIZ_01A_UI_FLOW_REPORT.md`, `screenshots/desktop/li-biz-01a-{admin,teacher,advisor}-overview.png`.
-
----
-
-## 4. Bộ Lệnh Kiểm Định & Kết Quả Gần Nhất (`17/12/2026`)
-
-- **Phạm vi khóa cứng:** `git diff HEAD --name-only -- apps/web packages` → **Rỗng `100%`**.
-- **Static, Build & Tests:** `pnpm lint`, `pnpm typecheck`, `pnpm check:deps`, `pnpm check:secrets`, `pnpm --filter @shd/admin build` → **PASS (`0` lỗi)**; `apps/admin/tests` (**21 files / 97 tests PASS**, gồm `li-biz-01a-executive-console.test.tsx`); `pnpm test` PASS toàn monorepo.
-- **Playwright Docker `shd_test`:** `admin`, `teacher`, `advisor` `1366×768` Full-Page PASS (`0` lỗi `42501`), **`0px` tràn ngang** trên `1440×900`, `768×1024`, `390×844`; verify download CSV UTF-8 BOM (`EF BB BF`) và drill-down `/leads?tier=hot`, `/students?minScore=65&goalScope=ausbildung_18b`.
-
----
-
-## 5. Bước Kế Tiếp
-
-1. **Duyệt phát hành `LI-BIZ-01A`:** Product Owner duyệt diff working tree → commit & push `main` để Vercel deploy `@shd/admin`.
-2. **Gói kế tiếp `LI-BIZ-01B`:** Thiết kế & triển khai UTM Dual-Touch (`First/Last Touch`), Sổ chi phí 3 tầng (`CPL/CAC/ROI`) và `PQL Scoring` thay thế trạng thái chờ trên Card 6.
-3. **Điểm chặn giữ riêng trước Go-Live:** DB Cutover sang `LOGIN` quyền tối thiểu, repo `Private` + tách `serverGradingKeys`, xử lý `117` Audio R2 thiếu byte size / `5` lượt nộp cũ, và Phase 4–7.
-
----
-
-## 6. Quy Trình Bắt Buộc Cho Mọi Khung Chat Mới
-1. **Đầu phiên:** Chỉ đọc `docs/HANDOFF.md` và các tệp gắn `@` — không quét toàn repo hay `content/exams/*.json`.
-2. **An toàn:** Không sửa 7 tệp phòng thi đóng băng hoặc migrations `0000`–`0046`; không tự ý `git commit`, `git push` hoặc chạm Neon khi chưa được duyệt.
+## Lưu ý vận hành & Bước tiếp theo (Chờ Product Owner duyệt)
+- Working tree sạch kiểm định CI (`lint`, `typecheck`, `check:deps`, `check:secrets`, `vitest`, `build`, `check-drift`, `verify-li-biz-01b.mjs`).
+- Khi được duyệt deploy: `node scripts/migrate.mjs` (lên Neon) → `node scripts/check-drift.mjs --require-0046 --require-0047` → `git commit` / `git push`.

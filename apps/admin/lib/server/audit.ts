@@ -39,7 +39,10 @@ export type AdminAuditAction =
   | 'UPDATE_GUARDIAN_STATUS'
   | 'REVEAL_PHONE_RATE_LIMITED'
   | 'CREATE_GIFT_CODE'
-  | 'UPDATE_GIFT_CODE';
+  | 'UPDATE_GIFT_CODE'
+  | 'CREATE_MARKETING_COST'
+  | 'UPDATE_MARKETING_COST'
+  | 'DELETE_MARKETING_COST';
 
 export interface AdminAuditRecord {
   id: string;

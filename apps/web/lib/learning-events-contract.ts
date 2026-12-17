@@ -95,6 +95,8 @@ export function findForbiddenPayloadViolation(
 const SafeShortSlug = z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9._:/-]+$/u);
 const SafeCodeString = z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9._-]+$/u);
 const SafeTrackingId = z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9._:-]+$/u);
+const SafeAttributionString = z.string().trim().min(1).max(128);
+const SafePathString = z.string().trim().min(1).max(255);
 
 export const LearningEventPayloadSchema = z
   .object({
@@ -118,6 +120,20 @@ export const LearningEventPayloadSchema = z
     slot: z.string().trim().min(1).max(48).optional(),
     contextMode: z.string().trim().min(1).max(48).optional(),
     deviceClass: z.enum(['desktop', 'tablet', 'mobile']).optional(),
+    deviceType: z.enum(['desktop', 'tablet', 'mobile']).nullable().optional(),
+    pagePath: SafePathString.nullable().optional(),
+    firstUtmSource: SafeAttributionString.nullable().optional(),
+    firstUtmMedium: SafeAttributionString.nullable().optional(),
+    firstUtmCampaign: SafeAttributionString.nullable().optional(),
+    firstUtmContent: SafeAttributionString.nullable().optional(),
+    firstLandingPage: SafePathString.nullable().optional(),
+    lastUtmSource: SafeAttributionString.nullable().optional(),
+    lastUtmMedium: SafeAttributionString.nullable().optional(),
+    lastUtmCampaign: SafeAttributionString.nullable().optional(),
+    triggerContentSlug: SafeAttributionString.nullable().optional(),
+    channelGroup: z
+      .enum(['organic_seo', 'organic_geo', 'paid_ads', 'social_organic', 'referral', 'direct'])
+      .optional(),
     durationSec: z.number().finite().min(0).max(86400).optional(),
     activeDurationSeconds: z.number().finite().min(0).max(86400).optional(),
     active_duration_seconds: z.number().finite().min(0).max(86400).optional(),
@@ -175,6 +191,18 @@ export function sanitizeStoredEventPayload(input: {
   if (payload.slot) stored.slot = payload.slot;
   if (payload.contextMode) stored.contextMode = payload.contextMode;
   if (payload.deviceClass) stored.deviceClass = payload.deviceClass;
+  if (payload.deviceType) stored.deviceType = payload.deviceType;
+  if (payload.pagePath) stored.pagePath = payload.pagePath;
+  if (payload.firstUtmSource) stored.firstUtmSource = payload.firstUtmSource;
+  if (payload.firstUtmMedium) stored.firstUtmMedium = payload.firstUtmMedium;
+  if (payload.firstUtmCampaign) stored.firstUtmCampaign = payload.firstUtmCampaign;
+  if (payload.firstUtmContent) stored.firstUtmContent = payload.firstUtmContent;
+  if (payload.firstLandingPage) stored.firstLandingPage = payload.firstLandingPage;
+  if (payload.lastUtmSource) stored.lastUtmSource = payload.lastUtmSource;
+  if (payload.lastUtmMedium) stored.lastUtmMedium = payload.lastUtmMedium;
+  if (payload.lastUtmCampaign) stored.lastUtmCampaign = payload.lastUtmCampaign;
+  if (payload.triggerContentSlug) stored.triggerContentSlug = payload.triggerContentSlug;
+  if (payload.channelGroup) stored.channelGroup = payload.channelGroup;
   if (normalizedDuration !== undefined) stored.durationSec = normalizedDuration;
   if (payload.replayCount !== undefined) stored.replayCount = payload.replayCount;
   if (payload.answeredCount !== undefined) stored.answeredCount = payload.answeredCount;

@@ -15,6 +15,10 @@ import { listAdminAuditLogs, recordAdminAuditLog, type AdminAuditRecord } from '
 import { getAdminPool } from './db';
 import { getAdminEnv } from './env';
 import {
+  evaluatePqlCandidate,
+  type PqlSegmentKey,
+} from '../pql-scoring';
+import {
   buildActiveCareerConsentSql,
   buildConfirmedRealCrmDeliverySql,
   buildCrmEligibleSql,
@@ -65,6 +69,18 @@ export interface AdminLeadItem {
   crmSyncedAt: string | null;
   tierUpdatedAt: string | null;
   createdAt: string;
+  channelGroup?: string | null;
+  firstUtmCampaign?: string | null;
+  lastUtmCampaign?: string | null;
+  triggerContentSlug?: string | null;
+  deviceType?: string | null;
+  dataOrigin?: string | null;
+  pqlScore?: number;
+  pqlSegment?: PqlSegmentKey;
+  pqlSegmentLabel?: string;
+  pqlRecommendedProgram?: string;
+  pqlReasons?: string[];
+  profileRichnessPercent?: number;
 }
 
 export interface ListLeadsQueryOptions {
@@ -75,6 +91,10 @@ export interface ListLeadsQueryOptions {
   crmStatus?: string;
   consentStatus?: string;
   guardianStatus?: string;
+  pqlSegment?: string;
+  channel?: string;
+  utmCampaign?: string;
+  triggerSlug?: string;
   source?: 'live' | 'demo';
   page?: number;
   pageSize?: number;
@@ -245,6 +265,19 @@ interface RawLeadRow {
   has_delivered_outbox?: boolean | null;
   tier_updated_at: Date | string | null;
   created_at: Date | string;
+  channel_group?: string | null;
+  first_utm_campaign?: string | null;
+  last_utm_campaign?: string | null;
+  trigger_content_slug?: string | null;
+  device_type?: string | null;
+  data_origin?: string | null;
+  exam_level_code?: string | null;
+  exam_score_pct?: string | number | null;
+  lesen_max_score?: string | number | null;
+  hoeren_max_score?: string | number | null;
+  exam_timeline?: string | null;
+  dropoff_attempts_count?: number | string | null;
+  learning_events_count?: number | string | null;
 }
 
 const EDUCATION_CONSENT_ACTION_EXPR = buildLatestConsentSubquery('lr.id', 'shd_education');
@@ -342,6 +375,29 @@ async function queryLiveLeads(
     );
   }
 
+  if (options.channel && options.channel !== 'all') {
+    if (options.channel === 'organic') {
+      whereClauses.push(`COALESCE(ld.channel_group, 'direct') <> 'paid_ads'`);
+    } else if (options.channel === 'paid') {
+      whereClauses.push(`ld.channel_group = 'paid_ads'`);
+    } else {
+      params.push(options.channel);
+      whereClauses.push(`ld.channel_group = $${params.length}`);
+    }
+  }
+
+  if (options.utmCampaign && options.utmCampaign !== 'all') {
+    params.push(options.utmCampaign);
+    const cIdx = params.length;
+    whereClauses.push(`(ld.last_utm_campaign = $${cIdx} OR ld.first_utm_campaign = $${cIdx})`);
+  }
+
+  if (options.triggerSlug && options.triggerSlug !== 'all') {
+    params.push(options.triggerSlug);
+    const sIdx = params.length;
+    whereClauses.push(`COALESCE(NULLIF(ld.trigger_content_slug, ''), e.slug) = $${sIdx}`);
+  }
+
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
   const sharedFrom = `
     FROM leads ld
@@ -351,8 +407,14 @@ async function queryLiveLeads(
     LEFT JOIN exam_attempts ea ON ea.id = ld.latest_attempt_id
     LEFT JOIN exam_versions ev ON ev.id = ea.version_id
     LEFT JOIN exams e ON e.id = ev.exam_id
+    LEFT JOIN levels lv_e ON lv_e.id = e.level_id
+    LEFT JOIN results res_e ON res_e.attempt_id = ea.id
     LEFT JOIN crm_links cl ON cl.learner_id = lr.id
   `;
+
+  const hasPqlFilter = Boolean(options.pqlSegment && options.pqlSegment !== 'all');
+  const queryLimit = hasPqlFilter ? 500 : pageSize;
+  const queryOffset = hasPqlFilter ? 0 : offset;
 
   const [countRes, listRes] = await Promise.all([
     pool.query<{ total: number | string }>(
@@ -377,27 +439,59 @@ async function queryLiveLeads(
          ld.lifecycle_group,
          ld.lifecycle_tier,
          ld.lead_temperature,
+         ld.exam_timeline,
          ld.expected_graduation_year,
          ld.has_relatives_in_germany,
          ld.total_attempts_count,
+         ld.channel_group,
+         ld.first_utm_campaign,
+         ld.last_utm_campaign,
+         ld.trigger_content_slug,
+         ld.device_type,
+         ld.data_origin,
          e.slug AS exam_slug,
          ev.version_number AS exam_version_number,
+         lv_e.code AS exam_level_code,
+         res_e.percentage AS exam_score_pct,
          (
            SELECT SUM(rss.score)
            FROM results r
            JOIN result_section_scores rss ON rss.result_id = r.id
            JOIN sections s ON s.id = rss.section_id
            JOIN skills sk ON sk.id = s.skill_id
-           WHERE r.attempt_id = ea.id AND sk.code = 'Lesen'
+           WHERE r.attempt_id = ea.id AND lower(sk.code) = 'lesen'
          ) AS lesen_score,
          (
+           SELECT SUM(rss.max_score)
+           FROM results r
+           JOIN result_section_scores rss ON rss.result_id = r.id
+           JOIN sections s ON s.id = rss.section_id
+           JOIN skills sk ON sk.id = s.skill_id
+           WHERE r.attempt_id = ea.id AND lower(sk.code) = 'lesen'
+         ) AS lesen_max_score,
+         (
            SELECT SUM(rss.score)
            FROM results r
            JOIN result_section_scores rss ON rss.result_id = r.id
            JOIN sections s ON s.id = rss.section_id
            JOIN skills sk ON sk.id = s.skill_id
-           WHERE r.attempt_id = ea.id AND sk.code = 'Hoeren'
+           WHERE r.attempt_id = ea.id AND lower(sk.code) = 'hoeren'
          ) AS hoeren_score,
+         (
+           SELECT SUM(rss.max_score)
+           FROM results r
+           JOIN result_section_scores rss ON rss.result_id = r.id
+           JOIN sections s ON s.id = rss.section_id
+           JOIN skills sk ON sk.id = s.skill_id
+           WHERE r.attempt_id = ea.id AND lower(sk.code) = 'hoeren'
+         ) AS hoeren_max_score,
+         (
+           SELECT COUNT(*)::int
+           FROM exam_attempts ea_d
+           WHERE ea_d.learner_id = lr.id
+             AND ea_d.status = 'in_progress'
+             AND ea_d.started_at < clock_timestamp() - interval '24 hours'
+         ) AS dropoff_attempts_count,
          cl.one_center_student_id,
          cl.synced_at AS crm_synced_at,
          ${LATEST_OUTBOX_STATUS_SQL} AS latest_outbox_status,
@@ -416,12 +510,12 @@ async function queryLiveLeads(
        ${whereSql}
        ORDER BY ld.created_at DESC, ld.id ASC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, pageSize, offset],
+      [...params, queryLimit, queryOffset],
     ),
   ]);
 
-  const total = Number(countRes.rows[0]?.total ?? 0);
-  const items: AdminLeadItem[] = listRes.rows.map((row) => {
+  let total = Number(countRes.rows[0]?.total ?? 0);
+  const mappedItems: AdminLeadItem[] = listRes.rows.map((row) => {
     const latestOutboxStatus =
       row.latest_outbox_status ?? (row.has_pending_outbox ? 'pending' : null);
     const phoneVerified =
@@ -445,6 +539,43 @@ async function queryLiveLeads(
     const lifecycleGroup = normalizeLifecycleGroup(row.lifecycle_group);
     const lifecycleTier = normalizeLifecycleTier(row.lifecycle_tier ?? row.lead_temperature);
     const studentCode = `HV-${row.learner_id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+
+    const lesenScoreNum = row.lesen_score !== null ? Number(row.lesen_score) : null;
+    const lesenMaxNum = row.lesen_max_score != null ? Number(row.lesen_max_score) : null;
+    const hoerenScoreNum = row.hoeren_score !== null ? Number(row.hoeren_score) : null;
+    const hoerenMaxNum = row.hoeren_max_score != null ? Number(row.hoeren_max_score) : null;
+    const lesenPct =
+      lesenScoreNum !== null && lesenMaxNum && lesenMaxNum > 0
+        ? Math.round((lesenScoreNum / lesenMaxNum) * 100)
+        : null;
+    const hoerenPct =
+      hoerenScoreNum !== null && hoerenMaxNum && hoerenMaxNum > 0
+        ? Math.round((hoerenScoreNum / hoerenMaxNum) * 100)
+        : null;
+    const latestPct = row.exam_score_pct != null ? Number(row.exam_score_pct) : null;
+
+    const pqlEval = evaluatePqlCandidate({
+      learnerId: row.learner_id,
+      ageGroup: row.age_group,
+      isUnder18: Boolean(row.is_under_18),
+      hasVerifiedPhone: phoneVerified,
+      lifecycleGroup,
+      leadTemperature: lifecycleTier,
+      learningGoalCode: row.goal_code,
+      examTimeline: row.exam_timeline,
+      expectedGraduationYear: row.expected_graduation_year ?? null,
+      hasRelativesInGermany:
+        row.has_relatives_in_germany === null ? null : Boolean(row.has_relatives_in_germany),
+      guardianStatus: evalResult.guardianStatus,
+      marketingOptIn: evalResult.marketingConsentStatus === 'granted',
+      totalAttemptsCount: Number(row.total_attempts_count ?? 1),
+      completedAttemptsCount: latestPct !== null ? 1 : 0,
+      dropoffAttemptsCount: Number(row.dropoff_attempts_count ?? 0),
+      latestLevelCode: row.exam_level_code ?? null,
+      latestScorePercent: latestPct,
+      lesenScorePercent: lesenPct,
+      hoerenScorePercent: hoerenPct,
+    });
 
     return {
       id: row.id,
@@ -484,17 +615,38 @@ async function queryLiveLeads(
       targetProgram: TARGET_PROGRAM_FROM_GOAL[row.goal_code] ?? 'Chứng chỉ B1/B2',
       examSlug: row.exam_slug ?? 'chua-gan-de',
       examVersionNumber: row.exam_version_number !== null ? Number(row.exam_version_number) : null,
-      lesenScore: row.lesen_score !== null ? Number(row.lesen_score) : null,
-      hoerenScore: row.hoeren_score !== null ? Number(row.hoeren_score) : null,
+      lesenScore: lesenScoreNum,
+      hoerenScore: hoerenScoreNum,
       totalAttemptsCount: Number(row.total_attempts_count ?? 1),
       crmSyncStatus: evalResult.crmSyncStatus,
       crmSyncedAt: evalResult.crmSyncedAtIso,
       tierUpdatedAt: toIsoOrNull(row.tier_updated_at),
       createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
+      channelGroup: row.channel_group ?? 'direct',
+      firstUtmCampaign: row.first_utm_campaign ?? null,
+      lastUtmCampaign: row.last_utm_campaign ?? null,
+      triggerContentSlug: row.trigger_content_slug ?? row.exam_slug ?? null,
+      deviceType: row.device_type ?? null,
+      dataOrigin: row.data_origin ?? null,
+      pqlScore: pqlEval.pqlScore,
+      pqlSegment: pqlEval.segment,
+      pqlSegmentLabel: pqlEval.segmentLabel,
+      pqlRecommendedProgram: pqlEval.recommendedProgram,
+      pqlReasons: pqlEval.reasons,
+      profileRichnessPercent: pqlEval.richness.richnessPercent,
     };
   });
 
-  return { items, total };
+  if (hasPqlFilter) {
+    const filtered = mappedItems.filter((item) => item.pqlSegment === options.pqlSegment);
+    total = filtered.length;
+    return {
+      items: filtered.slice(offset, offset + pageSize),
+      total,
+    };
+  }
+
+  return { items: mappedItems, total };
 }
 
 async function queryDemoLeadsOnly(

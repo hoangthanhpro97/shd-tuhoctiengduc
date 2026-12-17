@@ -14,6 +14,7 @@ import {
   type TrendPoint,
 } from '../ui/charts';
 import { ExecutiveKpiCard } from './ExecutiveKpiCard';
+import { LearnerPqlPanel } from './LearnerPqlPanel';
 
 export interface LearnerAnalyticsTabProps {
   analytics: LearnerAnalyticsData | null | undefined;
@@ -606,6 +607,14 @@ export function LearnerAnalyticsTab({
           )}
         </section>
       </div>
+
+      {/* Tier 4 — Độ giàu hồ sơ 4 lớp & Bộ chấm điểm PQL tự động */}
+      <LearnerPqlPanel
+        profileRichness={analytics.profileRichness}
+        pqlSummary={analytics.pqlSummary}
+        isTeacher={isTeacher}
+        isReadOnlyAuditor={isReadOnlyAuditor}
+      />
     </div>
   );
 }

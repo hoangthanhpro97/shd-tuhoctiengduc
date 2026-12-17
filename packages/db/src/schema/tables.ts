@@ -9,6 +9,7 @@ import {
   timestamp,
   jsonb,
   bigint,
+  date,
   check,
   index,
   unique,
@@ -418,14 +419,51 @@ export const explanations = pgTable('explanations', {
 // ==============================================================================
 
 // 18. visitors
-export const visitors = pgTable('visitors', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  visitorTokenHash: varchar('visitor_token_hash', { length: 64 }).notNull().unique(),
-  userAgent: text('user_agent'),
-  ipHash: varchar('ip_hash', { length: 64 }),
-  firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-  lastActiveAt: timestamp('last_active_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-});
+export const visitors = pgTable(
+  'visitors',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    visitorTokenHash: varchar('visitor_token_hash', { length: 64 }).notNull().unique(),
+    userAgent: text('user_agent'),
+    ipHash: varchar('ip_hash', { length: 64 }),
+    firstUtmSource: varchar('first_utm_source', { length: 128 }),
+    firstUtmMedium: varchar('first_utm_medium', { length: 128 }),
+    firstUtmCampaign: varchar('first_utm_campaign', { length: 128 }),
+    firstUtmContent: varchar('first_utm_content', { length: 128 }),
+    firstLandingPage: varchar('first_landing_page', { length: 255 }),
+    lastUtmSource: varchar('last_utm_source', { length: 128 }),
+    lastUtmMedium: varchar('last_utm_medium', { length: 128 }),
+    lastUtmCampaign: varchar('last_utm_campaign', { length: 128 }),
+    triggerContentSlug: varchar('trigger_content_slug', { length: 128 }),
+    channelGroup: varchar('channel_group', { length: 32 }).notNull().default('direct'),
+    deviceType: varchar('device_type', { length: 16 }),
+    dataOrigin: varchar('data_origin', { length: 24 }).notNull().default('legacy_unclassified'),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_visitors_channel_group',
+      sql`${table.channelGroup} IN ('organic_seo', 'organic_geo', 'paid_ads', 'social_organic', 'referral', 'direct')`
+    ),
+    check(
+      'chk_visitors_device_type',
+      sql`${table.deviceType} IS NULL OR ${table.deviceType} IN ('mobile', 'desktop', 'tablet')`
+    ),
+    check(
+      'chk_visitors_data_origin',
+      sql`${table.dataOrigin} IN ('production', 'demo', 'test', 'legacy_unclassified')`
+    ),
+    index('idx_visitors_origin_channel_first_seen').on(
+      table.dataOrigin,
+      table.channelGroup,
+      table.firstSeenAt
+    ),
+    index('idx_visitors_first_utm_campaign')
+      .on(table.firstUtmCampaign, table.dataOrigin)
+      .where(sql`${table.firstUtmCampaign} IS NOT NULL`),
+  ]
+);
 
 // 28. learners (định nghĩa sớm để exam_attempts tham chiếu)
 export const learners = pgTable(
@@ -810,6 +848,18 @@ export const leads = pgTable(
     }),
     tierUpdatedAt: timestamp('tier_updated_at', { withTimezone: true, mode: 'date' }),
     marketingOptOutAt: timestamp('marketing_opt_out_at', { withTimezone: true, mode: 'date' }),
+    firstUtmSource: varchar('first_utm_source', { length: 128 }),
+    firstUtmMedium: varchar('first_utm_medium', { length: 128 }),
+    firstUtmCampaign: varchar('first_utm_campaign', { length: 128 }),
+    firstUtmContent: varchar('first_utm_content', { length: 128 }),
+    firstLandingPage: varchar('first_landing_page', { length: 255 }),
+    lastUtmSource: varchar('last_utm_source', { length: 128 }),
+    lastUtmMedium: varchar('last_utm_medium', { length: 128 }),
+    lastUtmCampaign: varchar('last_utm_campaign', { length: 128 }),
+    triggerContentSlug: varchar('trigger_content_slug', { length: 128 }),
+    channelGroup: varchar('channel_group', { length: 32 }).notNull().default('direct'),
+    deviceType: varchar('device_type', { length: 16 }),
+    dataOrigin: varchar('data_origin', { length: 24 }).notNull().default('legacy_unclassified'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -835,6 +885,24 @@ export const leads = pgTable(
     ),
     index('idx_leads_lifecycle_filter').on(table.lifecycleTier, table.lifecycleGroup, table.createdAt),
     index('idx_leads_optout_created').on(table.marketingOptOutAt, table.createdAt),
+    check(
+      'chk_leads_channel_group',
+      sql`${table.channelGroup} IN ('organic_seo', 'organic_geo', 'paid_ads', 'social_organic', 'referral', 'direct')`
+    ),
+    check(
+      'chk_leads_device_type',
+      sql`${table.deviceType} IS NULL OR ${table.deviceType} IN ('mobile', 'desktop', 'tablet')`
+    ),
+    check(
+      'chk_leads_data_origin',
+      sql`${table.dataOrigin} IN ('production', 'demo', 'test', 'legacy_unclassified')`
+    ),
+    index('idx_leads_origin_channel_created').on(table.dataOrigin, table.channelGroup, table.createdAt),
+    index('idx_leads_campaign_trigger').on(
+      table.firstUtmCampaign,
+      table.lastUtmCampaign,
+      table.triggerContentSlug
+    ),
   ]
 );
 
@@ -1017,7 +1085,7 @@ export const adminAuditLogs = pgTable(
     ),
     check(
       'chk_admin_audit_logs_action',
-      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'VIEW_STUDENT_DETAIL', 'UPDATE_LEARNER_GOAL', 'UPDATE_LEAD_LIFECYCLE', 'REVOKE_LEAD_CONSENT', 'UPDATE_GUARDIAN_STATUS', 'REVEAL_PHONE_RATE_LIMITED', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE')`
+      sql`${table.action} IN ('VIEW_LEAD_PHONE', 'SYNC_LEAD_CRM', 'UPDATE_SITE_SETTING', 'ADMIN_LOGIN', 'STAFF_LOGOUT', 'CREATE_STAFF_USER', 'UPDATE_STAFF_USER', 'REVOKE_STAFF_SESSIONS', 'PRESIGN_MEDIA_UPLOAD', 'CONFIRM_MEDIA_UPLOAD', 'DELETE_MEDIA_ASSET', 'MARK_MEDIA_MISSING', 'CREATE_CATALOG_ITEM', 'UPDATE_CATALOG_ITEM', 'DELETE_CATALOG_ITEM', 'TAG_EXAM_TOPICS', 'CREATE_EXAM_DRAFT', 'UPDATE_EXAM_DRAFT', 'DELETE_EXAM_DRAFT', 'AI_CHECK_EXAM_DRAFT', 'APPROVE_EXAM_DRAFT', 'REJECT_EXAM_DRAFT', 'PUBLISH_EXAM_DRAFT', 'ROLLBACK_EXAM_VERSION', 'UNPUBLISH_EXAM_VERSION', 'CREATE_LESSON', 'UPDATE_LESSON', 'PUBLISH_LESSON', 'ARCHIVE_LESSON', 'REORDER_LESSONS', 'VIEW_STUDENT_DETAIL', 'UPDATE_LEARNER_GOAL', 'UPDATE_LEAD_LIFECYCLE', 'REVOKE_LEAD_CONSENT', 'UPDATE_GUARDIAN_STATUS', 'REVEAL_PHONE_RATE_LIMITED', 'CREATE_GIFT_CODE', 'UPDATE_GIFT_CODE', 'CREATE_MARKETING_COST', 'UPDATE_MARKETING_COST', 'DELETE_MARKETING_COST')`
     ),
   ]
 );
@@ -1155,5 +1223,56 @@ export const learningLessons = pgTable(
       table.displayOrder,
       table.updatedAt
     ),
+  ]
+);
+
+// 53. marketing_cost_ledger (LI-BIZ-01B: Sổ chi phí chiến dịch & vận hành 3 tầng CPL — INV-34)
+export const marketingCostLedger = pgTable(
+  'marketing_cost_ledger',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    periodMonth: varchar('period_month', { length: 7 }).notNull(),
+    periodStart: date('period_start', { mode: 'string' }).notNull(),
+    periodEnd: date('period_end', { mode: 'string' }).notNull(),
+    dataOrigin: varchar('data_origin', { length: 24 }).notNull().default('production'),
+    costCategory: varchar('cost_category', { length: 32 }).notNull(),
+    channelGroup: varchar('channel_group', { length: 32 }).notNull().default('paid_ads'),
+    utmCampaign: varchar('utm_campaign', { length: 128 }),
+    utmSource: varchar('utm_source', { length: 128 }),
+    title: varchar('title', { length: 180 }).notNull(),
+    amountVnd: bigint('amount_vnd', { mode: 'number' }).notNull(),
+    notes: text('notes'),
+    createdBy: varchar('created_by', { length: 160 }).notNull(),
+    updatedBy: varchar('updated_by', { length: 160 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_mcl_period_month',
+      sql`${table.periodMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`
+    ),
+    check('chk_mcl_period_dates', sql`${table.periodEnd} >= ${table.periodStart}`),
+    check(
+      'chk_mcl_data_origin',
+      sql`${table.dataOrigin} IN ('production', 'demo', 'test', 'legacy_unclassified')`
+    ),
+    check(
+      'chk_mcl_cost_category',
+      sql`${table.costCategory} IN ('media_ads', 'content_seo', 'infra_ops', 'staff_ops', 'other_fixed')`
+    ),
+    check(
+      'chk_mcl_channel_group',
+      sql`${table.channelGroup} IN ('organic_seo', 'organic_geo', 'paid_ads', 'social_organic', 'referral', 'direct', 'all_channels')`
+    ),
+    check('chk_mcl_amount_vnd', sql`${table.amountVnd} >= 0`),
+    index('idx_mcl_origin_period_category').on(
+      table.dataOrigin,
+      table.periodMonth,
+      table.costCategory
+    ),
+    index('idx_mcl_campaign_origin')
+      .on(table.utmCampaign, table.dataOrigin)
+      .where(sql`${table.utmCampaign} IS NOT NULL`),
   ]
 );

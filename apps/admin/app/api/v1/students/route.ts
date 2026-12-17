@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
     const goalScope: 'all' | 'ausbildung_18b' =
       rawGoalScope === 'ausbildung_18b' ? 'ausbildung_18b' : 'all';
 
+    const rawPqlSegment = sp.get('pqlSegment')?.trim();
     const result = await listStudents(
       {
         q: sp.get('q') ?? undefined,
@@ -37,6 +38,7 @@ export async function GET(request: NextRequest) {
         hasAttempts,
         ...(minScore !== undefined ? { minScore } : {}),
         ...(goalScope !== 'all' ? { goalScope } : {}),
+        ...(rawPqlSegment && rawPqlSegment !== 'all' ? { pqlSegment: rawPqlSegment } : {}),
         page: Number.isFinite(rawPage) ? rawPage : 1,
         pageSize: Number.isFinite(rawPageSize) ? rawPageSize : 20,
       },

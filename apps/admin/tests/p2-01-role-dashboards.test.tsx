@@ -394,7 +394,8 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     expect(adminHtml).toContain('Trung tâm điều hành');
     expect(adminHtml).toContain('min-h-[2.25rem]');
     expect(adminHtml).toContain('shrink-0 whitespace-nowrap');
-    expect(adminHtml).toContain('Chờ UTM &amp; Sổ chi phí · LI-BIZ-01B');
+    expect(adminHtml).toContain('Hiệu quả Chi phí &amp; Pipeline');
+    expect(adminHtml).toContain('Pipeline Ước tính nội bộ:');
     expect(adminHtml).not.toContain('>Not Configured<'); // One Center CRM localized cleanly
     expect(adminHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
     expect(adminHtml).not.toContain('Trạng thái hệ thống');

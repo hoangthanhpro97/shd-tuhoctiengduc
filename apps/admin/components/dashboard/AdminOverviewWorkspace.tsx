@@ -166,6 +166,31 @@ export function AdminOverviewWorkspace({
     triggerCsvDownload(`shd-trend-${trendMetric}-${range}-${dayTag}.csv`, csv);
   }
 
+  const cplData = data.executive.cplAndPipeline;
+  const formatCompactMoney = (val: number | null | undefined): string => {
+    if (val === null || val === undefined || !Number.isFinite(val)) return 'N/A';
+    if (val >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(2)} tỷ`;
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)} tr`;
+    if (val >= 1_000) return `${Math.round(val / 1_000).toLocaleString('vi-VN')}k đ`;
+    return `${Math.round(val).toLocaleString('vi-VN')} đ`;
+  };
+  const card6HasData = Boolean(
+    cplData &&
+      (cplData.fullyLoadedCplVnd !== null ||
+        cplData.totalCostVnd > 0 ||
+        (cplData.estimatedPipelineVnd ?? 0) > 0),
+  );
+  const card6Value = cplData
+    ? cplData.fullyLoadedCplVnd !== null
+      ? formatCompactMoney(cplData.fullyLoadedCplVnd)
+      : cplData.totalCostVnd > 0
+        ? formatCompactMoney(cplData.totalCostVnd)
+        : 'N/A'
+    : 'N/A';
+  const card6SubLabel = cplData
+    ? `Media CPL: ${formatCompactMoney(cplData.mediaCplVnd)} · Blended: ${formatCompactMoney(cplData.blendedCplVnd)} · Pipeline Ước tính nội bộ: ${formatCompactMoney(cplData.estimatedPipelineVnd)} (${cplData.organicLeadsCount} Tự nhiên / ${cplData.paidLeadsCount} Paid)`
+    : 'Chưa phát sinh dữ liệu Sổ chi phí · Mở tab 02. Tăng trưởng để nhập chi phí';
+
   return (
     <div className="space-y-5">
       {/* Tầng 0 — Compact 1-row Proposal V4.1 60-day Targets Bar + Global Export CSV */}
@@ -291,15 +316,56 @@ export function AdminOverviewWorkspace({
 
           <ExecutiveKpiCard
             title="Hiệu quả Chi phí & Pipeline"
-            value="N/A"
-            isNa={true}
-            subLabel="Chờ UTM & Sổ chi phí · LI-BIZ-01B"
+            value={card6Value}
+            isNa={!card6HasData}
+            subLabel={card6SubLabel}
             onDrillDown={onSelectTab ? () => onSelectTab('growth') : undefined}
-            drillDownLabel="Xem lộ trình UTM và Sổ chi phí ở tab 02. Tăng trưởng"
-            tooltipText="CPL/CAC/ROI theo kênh quảng cáo và doanh thu One Center CRM sẽ tự động kích hoạt sau gói LI-BIZ-01B (UTM Dual-Touch & Sổ chi phí 3 tầng)."
+            drillDownLabel="Mở Sổ chi phí 3 tầng CPL & Pipeline ở tab 02. Tăng trưởng"
+            tooltipText="Fully-Loaded CPL toàn phần, đối chiếu Media CPL / Blended CPL, tách Tự nhiên vs Paid và Giá trị Pipeline (Ước tính nội bộ, không đồng nhất doanh thu chốt One Center CRM)."
           />
         </div>
       </section>
+
+      {data.executive.pqlOverview && (
+        <section
+          aria-label="Tổng quan Tài sản Dữ liệu và PQL tự động"
+          className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-semibold text-[#111827]">
+                Tài sản Dữ liệu &amp; PQL tự động:
+              </span>
+              <span className="rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 font-semibold text-[#111827] tabular-nums">
+                Độ giàu 4 lớp TB: {data.executive.pqlOverview.avgRichnessPercent ?? 0}% (Đủ 4/4:{' '}
+                {data.executive.pqlOverview.full4LayerRatePct ?? 0}%)
+              </span>
+              <span className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 font-semibold text-[#DA2527] tabular-nums">
+                Hot PQL: {data.executive.pqlOverview.hotPqlCount}
+              </span>
+              {data.executive.pqlOverview.segments.map((seg) => (
+                <Link
+                  key={seg.key}
+                  href={`/leads?pqlSegment=${seg.key}`}
+                  className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-[11px] font-medium text-[#374151] hover:border-[#DA2527] hover:text-[#DA2527] tabular-nums"
+                >
+                  {seg.label}: <strong>{seg.count}</strong>
+                </Link>
+              ))}
+            </div>
+            {onSelectTab && (
+              <button
+                type="button"
+                onClick={() => onSelectTab('learners')}
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#DA2527] hover:underline"
+              >
+                <span>Phân tích 4 lớp &amp; PQL</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Tầng 2 (8 : 4) — Switchable TrendComparisonChart + Chart CSV (Left) & Ưu tiên Kinh doanh hôm nay (Right) */}
       <section

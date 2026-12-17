@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AttemptMode } from '@shd/contracts';
+import { captureAttributionFromLocation } from '../../lib/attribution-client';
 
 type StartExamButtonProps = {
   slug: string;
@@ -31,6 +32,7 @@ export function StartExamButton({ slug, mode = 'exam', sectionFilter = 'all', la
   async function start() {
     setBusy(true);
     setError(null);
+    captureAttributionFromLocation({ triggerContentSlug: slug });
     try {
       const response = await fetch('/api/v1/attempts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug, mode, sectionFilter }) });
       const payload = await response.json();

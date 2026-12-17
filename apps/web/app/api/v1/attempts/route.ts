@@ -31,6 +31,7 @@ export async function POST(request: import('next/server').NextRequest) {
         attemptId: state.attemptId,
         eventName: 'exam_started',
         userAgent: request.headers.get('user-agent'),
+        cookieHeader: request.headers.get('cookie'),
         payload: {
           module: 'online_test',
           sessionId: `exam:${state.attemptId}`,

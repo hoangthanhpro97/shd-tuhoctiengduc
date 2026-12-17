@@ -25,6 +25,7 @@ export type AdminPermission =
   | 'gift_codes:write'
   | 'settings:read'
   | 'settings:write'
+  | 'marketing:read'
   | 'marketing:manage'
   | 'staff:read'
   | 'staff:manage'
@@ -58,6 +59,7 @@ const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'gift_codes:write',
   'settings:read',
   'settings:write',
+  'marketing:read',
   'marketing:manage',
   'staff:read',
   'staff:manage',
@@ -95,6 +97,7 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'leads:reveal_phone',
     'leads:sync_crm',
     'gift_codes:read',
+    'marketing:read',
     'compliance:read',
   ],
   dpo: [
@@ -119,6 +122,7 @@ export const ROLE_PERMISSIONS: Record<StaffCanonicalRole, readonly AdminPermissi
     'leads:read',
     'gift_codes:read',
     'settings:read',
+    'marketing:read',
     'staff:read',
     'compliance:read',
     'audit:read',

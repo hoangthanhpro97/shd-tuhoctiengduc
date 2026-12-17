@@ -61,6 +61,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       attemptId: id,
       eventName: 'exam_submitted',
       userAgent: request.headers.get('user-agent'),
+      cookieHeader: request.headers.get('cookie'),
       payload: {
         module: 'online_test',
         sessionId: `exam:${id}`,

@@ -20,7 +20,8 @@ export async function GET(request: NextRequest) {
       actorRole: access.user.role,
     });
     return Response.json(data, { headers: { 'cache-control': 'no-store' } });
-  } catch {
+  } catch (err) {
+    console.error('dashboard GET error:', err instanceof Error ? err.message : 'unknown');
     return Response.json(
       { error: 'INTERNAL_ERROR', detail: 'Không thể tải dữ liệu KPI từ PostgreSQL.' },
       { status: 500, headers: { 'cache-control': 'no-store' } },

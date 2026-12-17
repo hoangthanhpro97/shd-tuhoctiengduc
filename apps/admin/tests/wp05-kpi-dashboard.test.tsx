@@ -327,7 +327,7 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     expect(adminHtml).toContain('Lead đủ ĐK &amp; Hot Lead');
     expect(adminHtml).toContain('Tài sản Consent ròng');
     expect(adminHtml).toContain('Hiệu quả Chi phí &amp; Pipeline');
-    expect(adminHtml).toContain('Chờ UTM &amp; Sổ chi phí · LI-BIZ-01B');
+    expect(adminHtml).toContain('Pipeline Ước tính nội bộ:');
     // Tier 2 & 3
     expect(adminHtml).toContain('Xu hướng Tăng trưởng &amp; Học tập');
     expect(adminHtml).toContain('Ưu tiên Kinh doanh hôm nay');

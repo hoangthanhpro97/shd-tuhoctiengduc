@@ -24,6 +24,10 @@ export default async function AdminLeadsPage({
     consentStatus?: string;
     guardianStatus?: string;
     crmStatus?: string;
+    pqlSegment?: string;
+    channel?: string;
+    utmCampaign?: string;
+    triggerSlug?: string;
     source?: string;
     page?: string;
   }>;
@@ -59,6 +63,16 @@ export default async function AdminLeadsPage({
     'blocked',
     'not_configured',
   ]);
+  const pqlSegment = pickAllowed(sp.pqlSegment, [
+    'b1_ready_ausbildung_18b',
+    'skill_gap_intensive',
+    'urgent_sprint_prep',
+    'dropoff_teacher_guided',
+    'general_nurture',
+  ]);
+  const channel = sp.channel?.trim() || 'all';
+  const utmCampaign = sp.utmCampaign?.trim() || 'all';
+  const triggerSlug = sp.triggerSlug?.trim() || 'all';
   const source: 'live' | 'demo' = sp.source === 'demo' ? 'demo' : 'live';
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
 
@@ -72,6 +86,10 @@ export default async function AdminLeadsPage({
     ...(consentStatus !== 'all' ? { consentStatus } : {}),
     ...(guardianStatus !== 'all' ? { guardianStatus } : {}),
     ...(crmStatus !== 'all' ? { crmStatus } : {}),
+    ...(pqlSegment !== 'all' ? { pqlSegment } : {}),
+    ...(channel !== 'all' ? { channel } : {}),
+    ...(utmCampaign !== 'all' ? { utmCampaign } : {}),
+    ...(triggerSlug !== 'all' ? { triggerSlug } : {}),
   });
 
   const initialFilters: LeadsInitialFilters = {
@@ -81,6 +99,10 @@ export default async function AdminLeadsPage({
     consentStatus,
     guardianStatus,
     crmStatus,
+    pqlSegment,
+    channel,
+    utmCampaign,
+    triggerSlug,
     source: leadsData.sourceMode,
   };
 

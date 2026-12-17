@@ -2,6 +2,7 @@ import 'server-only';
 import { OFFICIAL_CEFR_PENDING_LABEL, resolveExamOutcomeDisplay } from '@shd/contracts';
 import { parsePhoneEnvelope } from '@shd/db';
 import { z } from 'zod';
+import { evaluatePqlCandidate, type PqlSegmentKey } from '../pql-scoring';
 import { normalizeAdminRole, type AdminUser, type AnyAdminRole, type StaffCanonicalRole } from '../roles';
 import { recordAdminAuditLog, type AdminAuditRecord } from './audit';
 import { getAdminPool } from './db';
@@ -54,6 +55,12 @@ export interface StudentListItem {
   progressLabel: string;
   lastAttemptAt: string | null;
   createdAt: string;
+  pqlScore?: number;
+  pqlSegment?: PqlSegmentKey;
+  pqlSegmentLabel?: string;
+  pqlRecommendedProgram?: string;
+  pqlReasons?: string[];
+  profileRichnessPercent?: number;
 }
 
 export interface ListStudentsQueryOptions {
@@ -63,6 +70,7 @@ export interface ListStudentsQueryOptions {
   hasAttempts?: 'all' | 'with_attempts' | 'no_attempts';
   minScore?: number;
   goalScope?: 'all' | 'ausbildung_18b';
+  pqlSegment?: string;
   page?: number;
   pageSize?: number;
 }
@@ -279,6 +287,9 @@ interface RawLearnerRow {
   lead_temperature?: 'hot' | 'warm' | 'nurture' | null;
   attempts_count: number | string;
   graded_count: number | string;
+  completed_attempts_count?: number | string | null;
+  dropoff_attempts_count?: number | string | null;
+  recent_7d_attempts_count?: number | string | null;
   latest_exam_level_code?: string | null;
   latest_benchmark_status_code?: 'pass' | 'near_pass' | 'not_pass' | null;
   latest_passing_percentage?: string | number | null;
@@ -286,6 +297,10 @@ interface RawLearnerRow {
   latest_percentage: string | number | null;
   latest_score: string | number | null;
   latest_max_score: string | number | null;
+  lesen_pct?: string | number | null;
+  hoeren_pct?: string | number | null;
+  days_since_last_active?: number | string | null;
+  lifecycle_group?: string | null;
   last_attempt_at: Date | string | null;
   created_at: Date | string;
 }
@@ -359,6 +374,7 @@ function projectStudentPii(
 }
 
 function mapStudentListItem(row: RawLearnerRow, role: AnyAdminRole): StudentListItem {
+  const canonicalRole = normalizeAdminRole(role);
   const pii = projectStudentPii(row, role);
   const attemptsCount = Number(row.attempts_count ?? 0);
   const gradedCount = Number(row.graded_count ?? 0);
@@ -380,6 +396,26 @@ function mapStudentListItem(row: RawLearnerRow, role: AnyAdminRole): StudentList
   // Never emit A1/A2 for non-passing or unassessed attempts.
   const latestCefrEstimate =
     hasVerifiedScoreData && outcome?.benchmarkStatusCode === 'pass' ? outcome.examLevelCode : null;
+
+  const pqlEval = evaluatePqlCandidate({
+    learnerId: row.id,
+    ageGroup: row.age_group,
+    isUnder18: Boolean(row.is_under_18),
+    hasVerifiedPhone: Boolean(row.phone_verified_at),
+    lifecycleGroup: canonicalRole === 'teacher' ? null : row.lifecycle_group ?? null,
+    leadTemperature: canonicalRole === 'teacher' ? null : row.lead_temperature ?? null,
+    learningGoalCode: row.learning_goal_code,
+    examTimeline: row.exam_timeline,
+    totalAttemptsCount: attemptsCount,
+    completedAttemptsCount: Number(row.completed_attempts_count ?? gradedCount),
+    dropoffAttemptsCount: Number(row.dropoff_attempts_count ?? 0),
+    recent7dAttemptsCount: Number(row.recent_7d_attempts_count ?? 0),
+    latestLevelCode: outcome?.examLevelCode ?? row.latest_exam_level_code ?? null,
+    latestScorePercent: latestPercentage,
+    lesenScorePercent: toNumOrNull(row.lesen_pct),
+    hoerenScorePercent: toNumOrNull(row.hoeren_pct),
+    daysSinceLastActive: toNumOrNull(row.days_since_last_active),
+  });
 
   return {
     id: row.id,
@@ -408,6 +444,12 @@ function mapStudentListItem(row: RawLearnerRow, role: AnyAdminRole): StudentList
       : 'Chưa có dữ liệu',
     lastAttemptAt: toIsoOrNull(row.last_attempt_at),
     createdAt: toIsoOrNull(row.created_at) ?? new Date().toISOString(),
+    pqlScore: pqlEval.pqlScore,
+    pqlSegment: pqlEval.segment,
+    pqlSegmentLabel: pqlEval.segmentLabel,
+    pqlRecommendedProgram: pqlEval.recommendedProgram,
+    pqlReasons: pqlEval.reasons,
+    profileRichnessPercent: pqlEval.richness.richnessPercent,
   };
 }
 
@@ -511,6 +553,10 @@ export async function listStudents(
       SELECT
         count(ea.id)::int AS attempts_count,
         count(r.id)::int AS graded_count,
+        count(ea.id) FILTER (WHERE ea.status IN ('submitted', 'graded'))::int AS completed_attempts_count,
+        count(ea.id) FILTER (WHERE ea.status = 'in_progress' AND ea.started_at < clock_timestamp() - interval '24 hours')::int AS dropoff_attempts_count,
+        count(ea.id) FILTER (WHERE ea.started_at >= clock_timestamp() - interval '7 days')::int AS recent_7d_attempts_count,
+        GREATEST(0, EXTRACT(DAY FROM (clock_timestamp() - max(ea.started_at)))::int) AS days_since_last_active,
         max(ea.started_at) AS last_attempt_at
       FROM exam_attempts ea
       LEFT JOIN results r ON r.attempt_id = ea.id
@@ -524,7 +570,21 @@ export async function listStudents(
         r.cefr_estimate_code,
         r.percentage,
         r.total_score,
-        r.max_possible_score
+        r.max_possible_score,
+        (
+          SELECT MAX(CASE WHEN lower(sk.code) = 'lesen' AND rss.max_score > 0 THEN ROUND((rss.score::numeric / rss.max_score) * 100, 1) END)
+          FROM result_section_scores rss
+          JOIN sections sec ON sec.id = rss.section_id
+          JOIN skills sk ON sk.id = sec.skill_id
+          WHERE rss.result_id = r.id
+        ) AS lesen_pct,
+        (
+          SELECT MAX(CASE WHEN lower(sk.code) = 'hoeren' AND rss.max_score > 0 THEN ROUND((rss.score::numeric / rss.max_score) * 100, 1) END)
+          FROM result_section_scores rss
+          JOIN sections sec ON sec.id = rss.section_id
+          JOIN skills sk ON sk.id = sec.skill_id
+          WHERE rss.result_id = r.id
+        ) AS hoeren_pct
       FROM exam_attempts ea
       JOIN exam_versions ev_res ON ev_res.id = ea.version_id
       JOIN exams e_res ON e_res.id = ev_res.exam_id
@@ -535,6 +595,10 @@ export async function listStudents(
       LIMIT 1
     ) latest_res ON true
   `;
+
+  const hasPqlFilter = Boolean(options.pqlSegment && options.pqlSegment !== 'all');
+  const queryLimit = hasPqlFilter ? 500 : pageSize;
+  const queryOffset = hasPqlFilter ? 0 : offset;
 
   const [countRes, rowsRes, filterOpts] = await Promise.all([
     pool.query<{ total: string | number }>(
@@ -556,8 +620,14 @@ export async function listStudents(
          lr.target_level_code,
          lv.name AS target_level_name,
          ld.exam_timeline,
+         ld.lifecycle_group,
+         ld.lead_temperature,
          COALESCE(att_stats.attempts_count, 0) AS attempts_count,
          COALESCE(att_stats.graded_count, 0) AS graded_count,
+         COALESCE(att_stats.completed_attempts_count, 0) AS completed_attempts_count,
+         COALESCE(att_stats.dropoff_attempts_count, 0) AS dropoff_attempts_count,
+         COALESCE(att_stats.recent_7d_attempts_count, 0) AS recent_7d_attempts_count,
+         att_stats.days_since_last_active,
          latest_res.exam_level_code AS latest_exam_level_code,
          latest_res.benchmark_status_code AS latest_benchmark_status_code,
          latest_res.passing_percentage_snapshot AS latest_passing_percentage,
@@ -565,22 +635,40 @@ export async function listStudents(
          latest_res.percentage AS latest_percentage,
          latest_res.total_score AS latest_score,
          latest_res.max_possible_score AS latest_max_score,
+         latest_res.lesen_pct,
+         latest_res.hoeren_pct,
          att_stats.last_attempt_at,
          lr.created_at
        ${sharedFrom}
        ${whereSql}
        ORDER BY lr.created_at DESC, lr.id ASC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, pageSize, offset],
+      [...params, queryLimit, queryOffset],
     ),
     loadFilterOptions(pool),
   ]);
+
+  const mappedItems = rowsRes.rows.map((row) => mapStudentListItem(row, role));
+  if (hasPqlFilter) {
+    const filtered = mappedItems.filter((item) => item.pqlSegment === options.pqlSegment);
+    const total = filtered.length;
+    return {
+      items: filtered.slice(offset, offset + pageSize),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      piiPolicy: getStudentPiiPolicy(role),
+      goalOptions: filterOpts.goalOptions,
+      levelOptions: filterOpts.levelOptions,
+    };
+  }
 
   const total = Number(countRes.rows[0]?.total ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return {
-    items: rowsRes.rows.map((row) => mapStudentListItem(row, role)),
+    items: mappedItems,
     total,
     page,
     pageSize,

@@ -1,5 +1,12 @@
 import 'server-only';
 import {
+  detectDeviceTypeFromUserAgent,
+  normalizeChannelGroup,
+  parseAttributionCookieHeader,
+  sanitizeAttributionSnapshot,
+} from '../attribution-shared';
+import { resolveLearningEventOrigin } from './learning-events-service';
+import {
   getLearnerAgeAtYear,
   GranularConsentSchema,
   IssueOtpPayloadSchema,
@@ -19,7 +26,15 @@ function maskPhone(phone: string): string {
   return `${phone.slice(0, 3)}****${phone.slice(-3)}`;
 }
 
-export async function createLeadGate(tokenHash: string, attemptId: string, input: unknown) {
+export async function createLeadGate(
+  tokenHash: string,
+  attemptId: string,
+  input: unknown,
+  serverContext?: {
+    cookieHeader?: string | null;
+    userAgent?: string | null;
+  },
+) {
   const payload = LeadGatePayloadSchema.parse(input);
   const age = getLearnerAgeAtYear(payload.birthYear);
   const isUnder18 = age < MIN_ADULT_AGE || payload.ageGroup === 'student_under18';
@@ -33,15 +48,66 @@ export async function createLeadGate(tokenHash: string, attemptId: string, input
   const learnerId = learner.rows[0]?.create_learner;
   if (!learnerId) throw new Error('Unable to create learner');
   await getAppPool().query(`SELECT attach_learner_to_attempt($1, $2, $3)`, [tokenHash, attemptId, learnerId]);
-  await getAppPool().query(`SELECT upsert_learner_lead($1, $2, $3, $4, $5, $6, $7)`, [
-    tokenHash,
-    attemptId,
-    learnerId,
-    payload.learningTarget,
-    payload.birthYear,
-    payload.expectedGraduationYear ?? null,
-    payload.hasRelativesInGermany ?? null,
-  ]);
+  const leadUpsertResult = await getAppPool().query<{ upsert_learner_lead: string }>(
+    `SELECT upsert_learner_lead($1, $2, $3, $4, $5, $6, $7) AS upsert_learner_lead`,
+    [
+      tokenHash,
+      attemptId,
+      learnerId,
+      payload.learningTarget,
+      payload.birthYear,
+      payload.expectedGraduationYear ?? null,
+      payload.hasRelativesInGermany ?? null,
+    ],
+  );
+  const leadId = leadUpsertResult.rows[0]?.upsert_learner_lead;
+  if (leadId) {
+    const cookieAttribution = parseAttributionCookieHeader(serverContext?.cookieHeader);
+    const bodyAttribution = sanitizeAttributionSnapshot(payload.attribution);
+    const uaDevice = serverContext?.userAgent ? detectDeviceTypeFromUserAgent(serverContext.userAgent) : undefined;
+    const mergedAttribution = sanitizeAttributionSnapshot({
+      firstUtmSource: bodyAttribution.firstUtmSource ?? cookieAttribution.firstUtmSource ?? null,
+      firstUtmMedium: bodyAttribution.firstUtmMedium ?? cookieAttribution.firstUtmMedium ?? null,
+      firstUtmCampaign: bodyAttribution.firstUtmCampaign ?? cookieAttribution.firstUtmCampaign ?? null,
+      firstUtmContent: bodyAttribution.firstUtmContent ?? cookieAttribution.firstUtmContent ?? null,
+      firstLandingPage: bodyAttribution.firstLandingPage ?? cookieAttribution.firstLandingPage ?? null,
+      lastUtmSource: bodyAttribution.lastUtmSource ?? cookieAttribution.lastUtmSource ?? null,
+      lastUtmMedium: bodyAttribution.lastUtmMedium ?? cookieAttribution.lastUtmMedium ?? null,
+      lastUtmCampaign: bodyAttribution.lastUtmCampaign ?? cookieAttribution.lastUtmCampaign ?? null,
+      triggerContentSlug: bodyAttribution.triggerContentSlug ?? cookieAttribution.triggerContentSlug ?? null,
+      channelGroup: normalizeChannelGroup(
+        bodyAttribution.channelGroup ?? cookieAttribution.channelGroup ?? 'direct'
+      ),
+      deviceType: bodyAttribution.deviceType ?? cookieAttribution.deviceType ?? uaDevice ?? null,
+    });
+    const dataOrigin = resolveLearningEventOrigin();
+    try {
+      await getAppPool().query(
+        `SELECT record_lead_attribution($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [
+          tokenHash,
+          leadId,
+          dataOrigin,
+          mergedAttribution.firstUtmSource ?? null,
+          mergedAttribution.firstUtmMedium ?? null,
+          mergedAttribution.firstUtmCampaign ?? null,
+          mergedAttribution.firstUtmContent ?? null,
+          mergedAttribution.firstLandingPage ?? null,
+          mergedAttribution.lastUtmSource ?? null,
+          mergedAttribution.lastUtmMedium ?? null,
+          mergedAttribution.lastUtmCampaign ?? null,
+          mergedAttribution.triggerContentSlug ?? null,
+          mergedAttribution.channelGroup ?? 'direct',
+          mergedAttribution.deviceType ?? null,
+        ],
+      );
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code !== '42883' && code !== '42703') {
+        throw error;
+      }
+    }
+  }
   if (isUnder18 && payload.parentPhoneNumber) {
     await getAppPool().query(
       `SELECT create_guardian($1, $2, $3, $4, 'parent')`,

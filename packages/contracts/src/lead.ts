@@ -20,6 +20,42 @@ export function getLearnerAgeAtYear(
   return referenceYear - birthYear;
 }
 
+export const ATTRIBUTION_CHANNEL_GROUPS = [
+  'organic_seo',
+  'organic_geo',
+  'paid_ads',
+  'social_organic',
+  'referral',
+  'direct',
+] as const;
+
+export type AttributionChannelGroup = (typeof ATTRIBUTION_CHANNEL_GROUPS)[number];
+
+export const ATTRIBUTION_DEVICE_TYPES = ['mobile', 'desktop', 'tablet'] as const;
+
+export type AttributionDeviceType = (typeof ATTRIBUTION_DEVICE_TYPES)[number];
+
+export const AttributionChannelGroupSchema = z.enum(ATTRIBUTION_CHANNEL_GROUPS);
+export const AttributionDeviceTypeSchema = z.enum(ATTRIBUTION_DEVICE_TYPES);
+
+export const AttributionSnapshotSchema = z
+  .object({
+    firstUtmSource: z.string().trim().max(128).nullable().optional(),
+    firstUtmMedium: z.string().trim().max(128).nullable().optional(),
+    firstUtmCampaign: z.string().trim().max(128).nullable().optional(),
+    firstUtmContent: z.string().trim().max(128).nullable().optional(),
+    firstLandingPage: z.string().trim().max(255).nullable().optional(),
+    lastUtmSource: z.string().trim().max(128).nullable().optional(),
+    lastUtmMedium: z.string().trim().max(128).nullable().optional(),
+    lastUtmCampaign: z.string().trim().max(128).nullable().optional(),
+    triggerContentSlug: z.string().trim().max(128).nullable().optional(),
+    channelGroup: AttributionChannelGroupSchema.optional(),
+    deviceType: AttributionDeviceTypeSchema.nullable().optional(),
+  })
+  .strict();
+
+export type AttributionSnapshot = z.infer<typeof AttributionSnapshotSchema>;
+
 export const UnlockResultPayloadSchema = z
   .object({
     fullName: z.string().trim().min(1),
@@ -30,6 +66,7 @@ export const UnlockResultPayloadSchema = z
     parentPhoneNumber: OptionalVietnamesePhoneNumberSchema,
     expectedGraduationYear: z.number().int().min(1980).max(2100).optional(),
     hasRelativesInGermany: z.boolean().optional(),
+    attribution: AttributionSnapshotSchema.optional(),
   })
   .strict()
   .superRefine((payload, context) => {

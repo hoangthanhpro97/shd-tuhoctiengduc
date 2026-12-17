@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { AttemptReviewPayload } from '@shd/contracts';
+import { getClientAttributionSnapshot } from '../../lib/attribution-client';
 
 export function LeadGateModal({
   attemptId,
@@ -71,6 +72,7 @@ export function LeadGateModal({
       learningTarget: form.learningTarget,
       consentShdEducation: form.consentShdEducation,
       consentShdCareer: requiresGuardianPhone ? false : form.consentShdCareer,
+      attribution: getClientAttributionSnapshot(),
       ...(requiresGuardianPhone && trimmedParentPhone ? { parentPhoneNumber: trimmedParentPhone } : {}),
       ...(hasExpectedGradYear ? { expectedGraduationYear: gradYearNum } : {}),
       ...(form.hasRelativesInGermany === 'yes'

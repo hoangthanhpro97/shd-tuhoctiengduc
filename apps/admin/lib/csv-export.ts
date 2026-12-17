@@ -132,9 +132,11 @@ export function buildExecutiveConsoleCsv(data: DashboardKpiData, actorRole: AnyA
         {
           section: 'KPI Kinh doanh',
           metricKey: 'cost_pipeline_efficiency',
-          label: 'Hiệu quả Chi phí & Pipeline',
-          value: 'N/A',
-          detail: 'Chờ UTM & Sổ chi phí · LI-BIZ-01B',
+          label: 'Hiệu quả Chi phí & Pipeline (Ước tính nội bộ)',
+          value: data.executive.cplAndPipeline?.fullyLoadedCplVnd ?? 'N/A',
+          detail: data.executive.cplAndPipeline
+            ? `Media CPL: ${data.executive.cplAndPipeline.mediaCplVnd ?? 'N/A'} | Blended CPL: ${data.executive.cplAndPipeline.blendedCplVnd ?? 'N/A'} | Pipeline ước tính nội bộ: ${data.executive.cplAndPipeline.estimatedPipelineVnd ?? 'N/A'}`
+            : 'Chưa có sổ chi phí trong kỳ lọc',
         },
       );
 

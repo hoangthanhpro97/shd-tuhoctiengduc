@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
       tokenHash,
       rawBody: parsedJson,
       userAgent: request.headers.get('user-agent'),
+      cookieHeader: request.headers.get('cookie'),
     });
 
     if (outcome.status === 400) {

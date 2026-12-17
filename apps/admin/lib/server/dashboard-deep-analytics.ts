@@ -36,6 +36,20 @@ import {
   CRM_NOT_CONFIGURED_REASON,
   type AdminQueryExecutor,
 } from './lead-reconciliation';
+import {
+  fetchGrowthAttributionCostAndScorecard,
+  type GrowthAttributionAndCostBundle,
+} from './growth-attribution-analytics';
+import {
+  fetchPqlAndRichnessAnalytics,
+  type EstimatedPipelineSummary,
+  type PqlAndRichnessAnalyticsBundle,
+  type ProfileRichnessSummary,
+} from './pql-analytics-service';
+import {
+  fetchContentFormatAndLeadAnalytics,
+  type ContentFormatAndLeadBundle,
+} from './content-lead-analytics';
 
 export interface LearnerDistributionSlice {
   key: string;
@@ -112,6 +126,8 @@ export interface LearnerAnalyticsData {
   };
   retention?: CohortRetentionSummary | null;
   learnerRetention?: CohortRetentionSummary | null;
+  profileRichness?: ProfileRichnessSummary;
+  pqlSummary?: PqlAndRichnessAnalyticsBundle['pqlSummary'];
   pendingPhase3Metrics: PendingPhase3Metric[];
 }
 
@@ -336,6 +352,7 @@ export interface ContentIntelligenceData {
   highDropOffExams: ContentTopExamRow[];
   staleDrafts: ContentStaleDraftRow[];
   attentionItems: ContentAttentionItem[];
+  formatAndLead?: ContentFormatAndLeadBundle;
   pendingPhase3Metrics: PendingPhase3Metric[];
 }
 
@@ -420,6 +437,8 @@ export interface GrowthAnalyticsData {
   examTimelines: GrowthTimelineItem[];
   leadSignals: GrowthSignalItem[];
   totalLeadSignalsCount: number;
+  attributionAndCost?: GrowthAttributionAndCostBundle;
+  estimatedPipeline?: EstimatedPipelineSummary | null;
   blockedR2Metrics: GrowthBlockedMetric[];
 }
 
@@ -598,53 +617,67 @@ export async function fetchLearnerAnalyticsData(input: {
   let prevVisitorDaily: Array<{ day_vn: string; visitors: number }> = [];
 
   try {
-    const [vSumRes, vCurDailyRes, vPrevDailyRes] = await Promise.all([
-      executor.query<{
-        total_visitors_all_time: number;
-        visitors_in_period: number;
-        multi_day_visitors_in_period: number;
-        prev_visitors_in_period: number;
-      }>(
-        `SELECT
-           COUNT(*)::int AS total_visitors_all_time,
-           COUNT(*) FILTER (WHERE $1::timestamptz IS NULL OR first_seen_at >= $1)::int AS visitors_in_period,
-           COUNT(*) FILTER (
-             WHERE ($1::timestamptz IS NULL OR first_seen_at >= $1)
-               AND last_active_day_vn > first_seen_day_vn
-           )::int AS multi_day_visitors_in_period,
-           COUNT(*) FILTER (
-             WHERE $2::timestamptz IS NOT NULL
-               AND $1::timestamptz IS NOT NULL
-               AND first_seen_at >= $2
-               AND first_seen_at < $1
-           )::int AS prev_visitors_in_period
-         FROM v_staff_visitor_analytics`,
-        [cutoff, prevCutoff],
-      ),
-      executor.query<{ day_vn: string; visitors: number }>(
-        `SELECT
-           to_char(first_seen_day_vn, 'YYYY-MM-DD') AS day_vn,
-           COUNT(*)::int AS visitors
-         FROM v_staff_visitor_analytics
-         WHERE ($1::timestamptz IS NULL OR first_seen_at >= $1)
-         GROUP BY 1
-         ORDER BY 1 ASC`,
-        [cutoff],
-      ),
-      cutoff && prevCutoff
-        ? executor.query<{ day_vn: string; visitors: number }>(
-            `SELECT
-               to_char(first_seen_day_vn, 'YYYY-MM-DD') AS day_vn,
-               COUNT(*)::int AS visitors
-             FROM v_staff_visitor_analytics
-             WHERE first_seen_at >= $1
-               AND first_seen_at < $2
-             GROUP BY 1
-             ORDER BY 1 ASC`,
-            [prevCutoff, cutoff],
-          )
-        : Promise.resolve({ rows: [] as Array<{ day_vn: string; visitors: number }> }),
-    ]);
+    const queryVisitorMetricsWithOrigin = async (useOriginFilter: boolean) => {
+      return Promise.all([
+        executor.query<{
+          total_visitors_all_time: number;
+          visitors_in_period: number;
+          multi_day_visitors_in_period: number;
+          prev_visitors_in_period: number;
+        }>(
+          `SELECT
+             COUNT(*)::int AS total_visitors_all_time,
+             COUNT(*) FILTER (WHERE $1::timestamptz IS NULL OR first_seen_at >= $1)::int AS visitors_in_period,
+             COUNT(*) FILTER (
+               WHERE ($1::timestamptz IS NULL OR first_seen_at >= $1)
+                 AND last_active_day_vn > first_seen_day_vn
+             )::int AS multi_day_visitors_in_period,
+             COUNT(*) FILTER (
+               WHERE $2::timestamptz IS NOT NULL
+                 AND $1::timestamptz IS NOT NULL
+                 AND first_seen_at >= $2
+                 AND first_seen_at < $1
+             )::int AS prev_visitors_in_period
+           FROM v_staff_visitor_analytics
+           ${useOriginFilter ? 'WHERE data_origin = $3' : ''}`,
+          useOriginFilter ? [cutoff, prevCutoff, dataOrigin] : [cutoff, prevCutoff],
+        ),
+        executor.query<{ day_vn: string; visitors: number }>(
+          `SELECT
+             to_char(first_seen_day_vn, 'YYYY-MM-DD') AS day_vn,
+             COUNT(*)::int AS visitors
+           FROM v_staff_visitor_analytics
+           WHERE ($1::timestamptz IS NULL OR first_seen_at >= $1)
+             ${useOriginFilter ? 'AND data_origin = $2' : ''}
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+          useOriginFilter ? [cutoff, dataOrigin] : [cutoff],
+        ),
+        cutoff && prevCutoff
+          ? executor.query<{ day_vn: string; visitors: number }>(
+              `SELECT
+                 to_char(first_seen_day_vn, 'YYYY-MM-DD') AS day_vn,
+                 COUNT(*)::int AS visitors
+               FROM v_staff_visitor_analytics
+               WHERE first_seen_at >= $1
+                 AND first_seen_at < $2
+                 ${useOriginFilter ? 'AND data_origin = $3' : ''}
+               GROUP BY 1
+               ORDER BY 1 ASC`,
+              useOriginFilter ? [prevCutoff, cutoff, dataOrigin] : [prevCutoff, cutoff],
+            )
+          : Promise.resolve({ rows: [] as Array<{ day_vn: string; visitors: number }> }),
+      ]);
+    };
+
+    const [vSumRes, vCurDailyRes, vPrevDailyRes] = await queryVisitorMetricsWithOrigin(true).catch(
+      async (err) => {
+        if ((err as { code?: string })?.code === '42703') {
+          return queryVisitorMetricsWithOrigin(false);
+        }
+        throw err;
+      },
+    );
     visitorSummaryRow = vSumRes.rows[0] ?? null;
     currentVisitorDaily = vCurDailyRes.rows;
     prevVisitorDaily = vPrevDailyRes.rows;
@@ -655,6 +688,13 @@ export async function fetchLearnerAnalyticsData(input: {
       throw err;
     }
   }
+
+  const pqlAndRichnessPromise = fetchPqlAndRichnessAnalytics({
+    executor,
+    dataOrigin,
+    cutoff,
+    includeLeadsAndPipeline: includeOtpRate,
+  });
 
   // Zero-PII aggregate queries over v_staff_learners + exam_attempts
   const [
@@ -1127,6 +1167,10 @@ export async function fetchLearnerAnalyticsData(input: {
     },
     retention,
     learnerRetention,
+    ...(await pqlAndRichnessPromise.then((bundle) => ({
+      profileRichness: bundle.profileRichness,
+      pqlSummary: bundle.pqlSummary,
+    }))),
     pendingPhase3Metrics: hasPlatformEvents
       ? []
       : [
@@ -1607,6 +1651,8 @@ const LESSON_TYPE_LABEL_MAP: Record<string, string> = {
 export async function fetchContentIntelligenceData(input: {
   executor: AdminQueryExecutor;
   standard: DashboardExamStandard;
+  dataOrigin?: DashboardDataOriginFilter;
+  includeLeads?: boolean;
   cutoff: Date | null;
   buildStandardFilterSql: (paramIndex: number, standardAlias?: string, examAlias?: string) => string;
   draftPipeline: {
@@ -1618,9 +1664,26 @@ export async function fetchContentIntelligenceData(input: {
     stalePendingOver48h: number;
   } | null;
 }): Promise<ContentIntelligenceData> {
-  const { executor, standard, cutoff, buildStandardFilterSql, draftPipeline } = input;
+  const {
+    executor,
+    standard,
+    dataOrigin = 'demo',
+    includeLeads = false,
+    cutoff,
+    buildStandardFilterSql,
+    draftPipeline,
+  } = input;
   const standardFilter1 = buildStandardFilterSql(1, 'es', 'e');
   const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
+
+  const formatAndLeadPromise = fetchContentFormatAndLeadAnalytics({
+    executor,
+    standard,
+    dataOrigin,
+    cutoff,
+    includeLeads,
+    buildStandardFilterSql,
+  });
 
   const [
     examInvRes,
@@ -2052,6 +2115,7 @@ export async function fetchContentIntelligenceData(input: {
     highDropOffExams,
     staleDrafts,
     attentionItems,
+    formatAndLead: await formatAndLeadPromise,
     pendingPhase3Metrics: [
       {
         key: 'lesson-high-dropoff',
@@ -2116,6 +2180,7 @@ export async function fetchGrowthAnalyticsData(input: {
   executor: AdminQueryExecutor;
   range: DashboardDateRange;
   standard: DashboardExamStandard;
+  dataOrigin?: DashboardDataOriginFilter;
   cutoff: Date | null;
   prevCutoff: Date | null;
   now: Date;
@@ -2154,6 +2219,7 @@ export async function fetchGrowthAnalyticsData(input: {
     executor,
     range,
     standard,
+    dataOrigin = 'demo',
     cutoff,
     prevCutoff,
     now,
@@ -2165,6 +2231,22 @@ export async function fetchGrowthAnalyticsData(input: {
     leadTiers,
     lifecycleGroups,
   } = input;
+
+  const attributionAndCostPromise = fetchGrowthAttributionCostAndScorecard({
+    executor,
+    range,
+    standard,
+    dataOrigin,
+    cutoff,
+    now,
+    buildStandardFilterSql,
+  });
+  const pipelinePromise = fetchPqlAndRichnessAnalytics({
+    executor,
+    dataOrigin,
+    cutoff,
+    includeLeadsAndPipeline: true,
+  });
 
   const standardFilter2 = buildStandardFilterSql(2, 'es', 'e');
   const standardFilter3 = buildStandardFilterSql(3, 'es', 'e');
@@ -2332,6 +2414,11 @@ export async function fetchGrowthAnalyticsData(input: {
 
   const totalLeadSignalsCount = leadSignals.reduce((sum, s) => sum + s.count, 0);
 
+  const [attributionAndCost, pipelineBundle] = await Promise.all([
+    attributionAndCostPromise,
+    pipelinePromise,
+  ]);
+
   return {
     totalLeads: conversion.totalLeads,
     newLeadsInPeriod,
@@ -2384,34 +2471,29 @@ export async function fetchGrowthAnalyticsData(input: {
       }),
     leadSignals,
     totalLeadSignalsCount,
+    attributionAndCost,
+    estimatedPipeline: pipelineBundle.estimatedPipeline,
     blockedR2Metrics: [
       {
-        key: 'utm-ga4-attribution',
-        label: 'Nguồn truy cập / UTM / GA4 (SEO, Direct, Ads)',
+        key: 'google-search-console-impressions',
+        label: 'Hiển thị SEO Google Search Console (Impressions & Clicks)',
         valueLabel: 'N/A',
         statusLabel: 'Chờ tích hợp R2',
-        detail: 'Phân bổ phiên truy cập theo nguồn/kênh thuộc tích hợp Google Analytics 4 & Search Console ở R2.',
+        detail: 'Lượt hiển thị từ khóa và vị trí tìm kiếm trên Google Search Console cần OAuth R2 (hiện đã đo đủ Organic SEO/GEO sessions nội bộ).',
       },
       {
         key: 'one-center-1on1-contracts',
-        label: 'Chuyển đổi Test 1-1 & Hợp đồng Ausbildung / §18b',
+        label: 'Chuyển đổi Test 1-1 & Doanh thu hợp đồng thực tế (One Center CRM)',
         valueLabel: 'N/A',
         statusLabel: 'Chờ tích hợp R2',
-        detail: 'Sự kiện ghi danh chính thức và hợp đồng phụ thuộc kết nối One Center CRM hai chiều ở R2.',
+        detail: 'Hợp đồng chốt thực tế phụ thuộc webhook/đồng bộ hai chiều từ One Center CRM (hiện đã có Giá trị Pipeline ước tính nội bộ).',
       },
       {
-        key: 'cpl-cac-roi',
-        label: 'Chi phí & Hiệu quả tài chính (CPL / CAC / ROI)',
+        key: 'zns-oa-messaging',
+        label: 'Tỷ lệ tương tác Zalo ZNS / Chăm sóc tự động',
         valueLabel: 'N/A',
         statusLabel: 'Chờ tích hợp R2',
-        detail: 'Chỉ số chi phí quảng cáo và doanh thu chuyển đổi chưa có nguồn dữ liệu đầu vào trước R2.',
-      },
-      {
-        key: 'cta-campaign-tracking',
-        label: 'Hiệu quả CTA & Banner theo mã chiến dịch',
-        valueLabel: 'N/A',
-        statusLabel: 'Chờ Phase 3 · Event Tracking',
-        detail: 'Số lượt bấm CTA và tỷ lệ chuyển tiếp theo mã chiến dịch sẽ đo ở Phase 3.',
+        detail: 'Tín hiệu phản hồi Zalo OA Official Account & chiến dịch ZNS nằm ngoài phạm vi R1.',
       },
     ],
   };

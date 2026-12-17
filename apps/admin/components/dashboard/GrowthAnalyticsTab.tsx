@@ -3,7 +3,7 @@
 import { ArrowRight, Lock, ShieldAlert, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import type { DashboardDateRange } from '../../lib/dashboard-analytics';
+import type { DashboardDataOriginFilter, DashboardDateRange } from '../../lib/dashboard-analytics';
 import type { GrowthAnalyticsData } from '../../lib/server/kpi-service';
 import { EmptyState, StatusBadge } from '../ui';
 import {
@@ -12,13 +12,18 @@ import {
   TrendComparisonChart,
   type TrendPoint,
 } from '../ui/charts';
+import { CostLedgerSection } from './CostLedgerSection';
 import { ExecutiveKpiCard } from './ExecutiveKpiCard';
+import { GrowthAttributionPanels } from './GrowthAttributionPanels';
 
 export interface GrowthAnalyticsTabProps {
   analytics: GrowthAnalyticsData | null | undefined;
   range: DashboardDateRange;
+  dataOrigin?: DashboardDataOriginFilter;
   isTeacher: boolean;
   isReadOnlyAuditor?: boolean;
+  canManageCostLedger?: boolean;
+  onCostMutated?: () => void;
 }
 
 type GrowthTrendMode = 'new_leads' | 'eligible_leads';
@@ -42,8 +47,11 @@ const TIER_COLOR_MAP: Record<string, string> = {
 export function GrowthAnalyticsTab({
   analytics,
   range,
+  dataOrigin = 'demo',
   isTeacher,
   isReadOnlyAuditor = false,
+  canManageCostLedger = false,
+  onCostMutated,
 }: GrowthAnalyticsTabProps) {
   const [trendMode, setTrendMode] = useState<GrowthTrendMode>('new_leads');
 
@@ -381,6 +389,24 @@ export function GrowthAnalyticsTab({
           </div>
         </div>
       </section>
+
+      {/* Tier 2C — Dual-Touch Organic vs Paid + Campaign Scorecard + 3-Tier CPL & Cost Ledger */}
+      {analytics.attributionAndCost && (
+        <>
+          <GrowthAttributionPanels
+            bundle={analytics.attributionAndCost}
+            isReadOnlyAuditor={isReadOnlyAuditor}
+          />
+          <CostLedgerSection
+            attributionAndCost={analytics.attributionAndCost}
+            estimatedPipeline={analytics.estimatedPipeline ?? null}
+            dataOrigin={dataOrigin}
+            canManageCostLedger={canManageCostLedger}
+            isReadOnlyAuditor={isReadOnlyAuditor}
+            onMutated={onCostMutated}
+          />
+        </>
+      )}
 
       {/* Tier 3 — Blocked / R2 Growth Metrics */}
       <section

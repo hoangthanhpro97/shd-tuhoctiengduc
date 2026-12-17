@@ -3,6 +3,7 @@
 import type {
   DashboardAcademicScopeFilter,
   DashboardAcademicSkillFilter,
+  DashboardDataOriginFilter,
   DashboardDateRange,
   DashboardTabKey,
 } from '../../lib/dashboard-analytics';
@@ -18,15 +19,18 @@ export interface DashboardTabPanelProps {
   tab: Exclude<DashboardTabKey, 'overview'>;
   data: DashboardKpiData;
   range: DashboardDateRange;
+  dataOrigin?: DashboardDataOriginFilter;
   skill: DashboardAcademicSkillFilter;
   examScope: DashboardAcademicScopeFilter;
   isTeacher: boolean;
   isReadOnlyAuditor?: boolean;
+  canManageCostLedger?: boolean;
   canViewAcademicTab?: boolean;
   onAcademicFilterChange: (
     nextSkill: DashboardAcademicSkillFilter,
     nextExamScope: DashboardAcademicScopeFilter,
   ) => void;
+  onRefreshDashboard?: () => void;
   onOpenMissingResults: () => void;
 }
 
@@ -34,12 +38,15 @@ export function DashboardSecondaryTabPanel({
   tab,
   data,
   range,
+  dataOrigin = 'demo',
   skill,
   examScope,
   isTeacher,
   isReadOnlyAuditor = false,
+  canManageCostLedger = false,
   canViewAcademicTab = true,
   onAcademicFilterChange,
+  onRefreshDashboard,
   onOpenMissingResults,
 }: DashboardTabPanelProps) {
   if (tab === 'learners') {
@@ -93,8 +100,11 @@ export function DashboardSecondaryTabPanel({
       <GrowthAnalyticsTab
         analytics={data.growthAnalytics}
         range={range}
+        dataOrigin={dataOrigin}
         isTeacher={isTeacher}
         isReadOnlyAuditor={isReadOnlyAuditor}
+        canManageCostLedger={canManageCostLedger}
+        onCostMutated={onRefreshDashboard}
       />
     );
   }

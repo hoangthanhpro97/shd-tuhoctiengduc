@@ -403,13 +403,18 @@ export function DashboardClient({
           tab={safeActiveTab}
           data={data}
           range={range}
+          dataOrigin={dataOrigin}
           skill={skill}
           examScope={examScope}
           isTeacher={isTeacher}
           isReadOnlyAuditor={isReadOnlyAuditor}
+          canManageCostLedger={canonicalRole === 'admin'}
           canViewAcademicTab={canViewAcademicTab}
           onAcademicFilterChange={(nextSkill, nextScope) =>
             void fetchFilteredDashboard(range, standard, nextSkill, nextScope)
+          }
+          onRefreshDashboard={() =>
+            void fetchFilteredDashboard(range, standard, skill, examScope, dataOrigin)
           }
           onOpenMissingResults={() => setMissingDrawerOpen(true)}
         />

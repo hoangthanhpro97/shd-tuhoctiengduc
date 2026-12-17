@@ -519,7 +519,8 @@ describe('LI-BIZ-01A: Business Tab Order, 4-Tier Executive Growth Console, Drill
     expect(overviewHtml).toContain('+16');
     expect(overviewHtml).toContain('Cấp mới: +19 · Thu hồi: -3');
     expect(overviewHtml).toContain('Hiệu quả Chi phí &amp; Pipeline');
-    expect(overviewHtml).toContain('Chờ UTM &amp; Sổ chi phí · LI-BIZ-01B');
+    expect(overviewHtml).toContain('Media CPL:');
+    expect(overviewHtml).toContain('Pipeline Ước tính nội bộ:');
 
     // Tier 2: Trend switcher + Export CSV + Business Priorities ONLY (Zero IT/Metadata)
     expect(overviewHtml).toContain('Xuất CSV xu hướng');

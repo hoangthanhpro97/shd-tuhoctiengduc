@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
 import { FloatingSupportBar } from '../components/layout/FloatingSupportBar';
+import { WebAttributionTracker } from '../components/analytics/WebAttributionTracker';
 
 const montserrat = localFont({
   src: [
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi" className={montserrat.variable}>
-      <body className="font-sans antialiased bg-slate-50 text-slate-900">{children}<FloatingSupportBar /></body>
+      <body className="font-sans antialiased bg-slate-50 text-slate-900"><WebAttributionTracker />{children}<FloatingSupportBar /></body>
     </html>
   );
 }

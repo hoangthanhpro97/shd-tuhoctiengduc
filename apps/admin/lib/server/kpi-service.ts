@@ -426,6 +426,24 @@ export interface ExecutiveKpiBlock {
   trendGranularityNote: string;
   contentHealth: ExecutiveContentHealth;
   actionItems: ExecutiveActionItem[];
+  cplAndPipeline?: {
+    totalCostVnd: number;
+    mediaAdsCostVnd: number;
+    blendedCostVnd: number;
+    mediaCplVnd: number | null;
+    mediaCpqlVnd: number | null;
+    blendedCplVnd: number | null;
+    fullyLoadedCplVnd: number | null;
+    estimatedPipelineVnd: number | null;
+    organicLeadsCount: number;
+    paidLeadsCount: number;
+  } | null;
+  pqlOverview?: {
+    hotPqlCount: number;
+    avgRichnessPercent: number | null;
+    full4LayerRatePct: number | null;
+    segments: Array<{ key: string; label: string; count: number; hotCount: number }>;
+  } | null;
   dataReadiness: typeof DATA_READINESS_BREAKDOWN;
 }
 
@@ -2497,6 +2515,8 @@ export async function getDashboardKpiData(options?: {
       ? fetchContentIntelligenceData({
           executor: pool,
           standard: filters.standard,
+          dataOrigin: filters.dataOrigin,
+          includeLeads: canViewLeads,
           cutoff,
           buildStandardFilterSql,
           draftPipeline,
@@ -2507,6 +2527,7 @@ export async function getDashboardKpiData(options?: {
           executor: pool,
           range: filters.range,
           standard: filters.standard,
+          dataOrigin: filters.dataOrigin,
           cutoff,
           prevCutoff,
           now,
@@ -2895,6 +2916,39 @@ export async function getDashboardKpiData(options?: {
         : 'Theo ngày trong khung lọc (GMT+7 · Asia/Ho_Chi_Minh)',
     contentHealth,
     actionItems,
+    cplAndPipeline:
+      canViewLeads && growthAnalytics?.attributionAndCost?.cplSummary
+        ? {
+            totalCostVnd: growthAnalytics.attributionAndCost.cplSummary.totalCostVnd,
+            mediaAdsCostVnd: growthAnalytics.attributionAndCost.cplSummary.mediaAdsCostVnd,
+            blendedCostVnd:
+              growthAnalytics.attributionAndCost.cplSummary.mediaAdsCostVnd +
+              growthAnalytics.attributionAndCost.cplSummary.contentSeoCostVnd,
+            mediaCplVnd: growthAnalytics.attributionAndCost.cplSummary.mediaCplVnd,
+            mediaCpqlVnd: growthAnalytics.attributionAndCost.cplSummary.mediaCpqlVnd,
+            blendedCplVnd: growthAnalytics.attributionAndCost.cplSummary.blendedCplVnd,
+            fullyLoadedCplVnd: growthAnalytics.attributionAndCost.cplSummary.fullyLoadedCplVnd,
+            estimatedPipelineVnd: growthAnalytics.estimatedPipeline?.totalEstimatedPipelineVnd ?? null,
+            organicLeadsCount: growthAnalytics.attributionAndCost.cplSummary.organicLeadsCount,
+            paidLeadsCount: growthAnalytics.attributionAndCost.cplSummary.paidLeadsCount,
+          }
+        : null,
+    pqlOverview:
+      canViewLeads && learnerAnalytics?.pqlSummary
+        ? {
+            hotPqlCount: learnerAnalytics.pqlSummary.hotPqlCount,
+            avgRichnessPercent: learnerAnalytics.profileRichness?.avgRichnessPercent ?? null,
+            full4LayerRatePct: learnerAnalytics.profileRichness?.full4LayerRatePct ?? null,
+            segments: learnerAnalytics.pqlSummary.segments
+              .filter((s) => s.key !== 'general_nurture')
+              .map((s) => ({
+                key: s.key,
+                label: s.label,
+                count: s.count,
+                hotCount: s.hotCount,
+              })),
+          }
+        : null,
     dataReadiness: DATA_READINESS_BREAKDOWN,
   };
 

@@ -1,6 +1,8 @@
 'use client';
 
 import type { ClientEventRequestInput, ClientLearningEventName } from './learning-events-contract';
+import { getClientAttributionSnapshot } from './attribution-client';
+import { sanitizePagePath } from './attribution-shared';
 
 const IDLE_TIMEOUT_MS = 60_000;
 const TICK_INTERVAL_MS = 1_000;
@@ -191,6 +193,20 @@ export function trackLearningEvent(input: {
         ? lookupActiveLessonRunId(input.payload)
         : undefined);
 
+    const slug = input.payload.examSlug ?? input.payload.lessonSlug ?? input.payload.slug;
+    let attribution: ReturnType<typeof getClientAttributionSnapshot> = {};
+    try {
+      attribution = getClientAttributionSnapshot(slug);
+    } catch {
+      attribution = {};
+    }
+    const currentPagePath = sanitizePagePath(window.location?.pathname) ?? undefined;
+    const resolvedDevice =
+      input.payload.deviceType ??
+      attribution.deviceType ??
+      input.payload.deviceClass ??
+      detectDeviceClass();
+
     const body = JSON.stringify({
       eventName: input.eventName,
       payload: {
@@ -198,7 +214,21 @@ export function trackLearningEvent(input: {
         eventId: input.payload.eventId ?? generateClientEventId(),
         sessionId,
         ...(inheritedRunId ? { lessonRunId: inheritedRunId } : {}),
-        deviceClass: input.payload.deviceClass ?? detectDeviceClass(),
+        deviceClass: input.payload.deviceClass ?? resolvedDevice,
+        deviceType: resolvedDevice,
+        ...(currentPagePath && !input.payload.pagePath ? { pagePath: currentPagePath } : {}),
+        ...(attribution.firstUtmSource ? { firstUtmSource: attribution.firstUtmSource } : {}),
+        ...(attribution.firstUtmMedium ? { firstUtmMedium: attribution.firstUtmMedium } : {}),
+        ...(attribution.firstUtmCampaign ? { firstUtmCampaign: attribution.firstUtmCampaign } : {}),
+        ...(attribution.firstUtmContent ? { firstUtmContent: attribution.firstUtmContent } : {}),
+        ...(attribution.firstLandingPage ? { firstLandingPage: attribution.firstLandingPage } : {}),
+        ...(attribution.lastUtmSource ? { lastUtmSource: attribution.lastUtmSource } : {}),
+        ...(attribution.lastUtmMedium ? { lastUtmMedium: attribution.lastUtmMedium } : {}),
+        ...(attribution.lastUtmCampaign ? { lastUtmCampaign: attribution.lastUtmCampaign } : {}),
+        ...(attribution.triggerContentSlug ?? slug
+          ? { triggerContentSlug: input.payload.triggerContentSlug ?? attribution.triggerContentSlug ?? slug }
+          : {}),
+        ...(attribution.channelGroup ? { channelGroup: attribution.channelGroup } : {}),
       },
     });
 

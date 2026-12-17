@@ -56,6 +56,7 @@ export const EXPECTED_SCHEMA_TABLES = [
   'admin_exam_drafts',
   'gift_codes',
   'learning_lessons',
+  'marketing_cost_ledger',
 ];
 
 export const BASELINE_VIEWS = [
@@ -121,6 +122,7 @@ export const PROTECTED_TABLES = [
   'lead_signals',
   'content_reviews',
   'idempotency_keys',
+  'marketing_cost_ledger',
 ];
 
 export function extractSchemaTablesFromSource(rootDir = process.cwd()) {
@@ -164,6 +166,7 @@ export async function checkDrift() {
   const require0044 = process.argv.includes('--require-0044');
   const require0045 = process.argv.includes('--require-0045');
   const require0046 = process.argv.includes('--require-0046');
+  const require0047 = process.argv.includes('--require-0047');
   const isTestTarget = process.argv.includes('--test');
   const connectionString = isTestTarget
     ? (
@@ -214,10 +217,26 @@ export async function checkDrift() {
     `);
     const actualTables = tablesRes.rows.map((r) => r.table_name);
     const actualSet = new Set(actualTables);
-    const missingTables = EXPECTED_SCHEMA_TABLES.filter((t) => !actualSet.has(t));
-    const unexpectedTables = actualTables.filter((t) => !expectedSet.has(t));
+    const { rows: m0047AppliedRows } = await client
+      .query(
+        `
+      SELECT 1 FROM "__shd_migrations"
+      WHERE "name" = '0047_li_biz_01b_attribution_cost_pql.sql'
+      LIMIT 1
+    `,
+      )
+      .catch(() => ({ rows: [] }));
+    const effectiveExpectedTables =
+      require0047 || m0047AppliedRows.length > 0 || actualSet.has('marketing_cost_ledger')
+        ? EXPECTED_SCHEMA_TABLES
+        : EXPECTED_SCHEMA_TABLES.filter((t) => t !== 'marketing_cost_ledger');
+    const effectiveExpectedSet = new Set(effectiveExpectedTables);
+    const missingTables = effectiveExpectedTables.filter((t) => !actualSet.has(t));
+    const unexpectedTables = actualTables.filter((t) => !effectiveExpectedSet.has(t));
 
-    console.log(`✓ Đếm số bảng cơ sở dữ liệu: ${actualTables.length}/${EXPECTED_SCHEMA_TABLES.length} bảng.`);
+    console.log(
+      `✓ Đếm số bảng cơ sở dữ liệu: ${actualTables.length}/${effectiveExpectedTables.length} bảng.`,
+    );
     if (missingTables.length > 0 || unexpectedTables.length > 0) {
       throw new Error(
         `Số lượng/danh sách bảng không khớp (thiếu: ${missingTables.join(', ') || 'none'}; ngoài schema: ${unexpectedTables.join(', ') || 'none'})`,
@@ -408,6 +427,96 @@ export async function checkDrift() {
       console.log('✓ Bất biến LI-QA-01 (0046): learning_events.event_id UNIQUE, view v_staff_learning_event_analytics đủ 4 cột chuẩn hóa (data_origin, session_id, lesson_run_id, event_id), không lộ raw payload & bảo toàn shd_analytics_owner.');
     } else {
       console.log('ℹ️  Migration 0046 chưa áp dụng trên DB này; chạy với --require-0046 trên TEST_DATABASE_URL sau khi migrate 0046.');
+    }
+
+    const has0047Migration = m0047AppliedRows.length > 0;
+    if (require0047 && !has0047Migration) {
+      throw new Error('Drift detected: thiếu migration bắt buộc 0047_li_biz_01b_attribution_cost_pql.sql (--require-0047).');
+    }
+
+    if (has0047Migration || require0047) {
+      const { rows: mclOwnerRows } = await client.query(`
+        SELECT pg_get_userbyid(c.relowner) AS owner_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'marketing_cost_ledger' AND c.relkind = 'r'
+      `);
+      if (mclOwnerRows[0]?.owner_name !== 'shd_ledger_admin') {
+        throw new Error(`Drift detected: marketing_cost_ledger phải thuộc owner shd_ledger_admin (thực tế: ${mclOwnerRows[0]?.owner_name || 'none'}).`);
+      }
+
+      const { rows: attrColsRows } = await client.query(`
+        SELECT table_name, array_agg(column_name::text) AS cols
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name IN ('visitors', 'leads', 'v_staff_visitor_analytics', 'v_staff_learning_event_analytics')
+        GROUP BY table_name
+      `);
+      const colsByTable = new Map(attrColsRows.map((r) => [r.table_name, new Set(r.cols)]));
+      const requiredAttributionCols = [
+        'first_utm_source',
+        'first_utm_medium',
+        'first_utm_campaign',
+        'first_utm_content',
+        'first_landing_page',
+        'last_utm_source',
+        'last_utm_medium',
+        'last_utm_campaign',
+        'trigger_content_slug',
+        'channel_group',
+        'device_type',
+        'data_origin',
+      ];
+      for (const tbl of ['visitors', 'leads', 'v_staff_visitor_analytics', 'v_staff_learning_event_analytics']) {
+        const set = colsByTable.get(tbl);
+        const missing = requiredAttributionCols.filter((c) => !set?.has(c));
+        if (missing.length > 0) {
+          throw new Error(`Drift detected (0047): ${tbl} thiếu cột attribution: ${missing.join(', ')}`);
+        }
+      }
+
+      const { rows: viewSecRows } = await client.query(`
+        SELECT c.relname, pg_get_userbyid(c.relowner) AS owner_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname IN ('v_staff_visitor_analytics', 'v_staff_learning_event_analytics')
+      `);
+      for (const r of viewSecRows) {
+        if (r.owner_name !== 'shd_analytics_owner') {
+          throw new Error(`Drift detected (0047): view ${r.relname} không thuộc shd_analytics_owner.`);
+        }
+      }
+
+      const { rows: rpc0047Rows } = await client.query(`
+        SELECT p.proname, pg_get_userbyid(p.proowner) AS owner_name, p.prosecdef
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+            'record_visitor_attribution',
+            'record_lead_attribution',
+            'upsert_marketing_cost_entry',
+            'delete_marketing_cost_entry'
+          )
+      `);
+      const rpcMap = new Map(rpc0047Rows.map((r) => [r.proname, r]));
+      const expectedRpcOwners = {
+        record_visitor_attribution: 'shd_attempt_mgr',
+        record_lead_attribution: 'shd_auth_admin',
+        upsert_marketing_cost_entry: 'shd_ledger_admin',
+        delete_marketing_cost_entry: 'shd_ledger_admin',
+      };
+      for (const [fn, expectedOwner] of Object.entries(expectedRpcOwners)) {
+        const meta = rpcMap.get(fn);
+        if (!meta || !meta.prosecdef || meta.owner_name !== expectedOwner) {
+          throw new Error(`Drift detected (0047): RPC ${fn} thiếu hoặc sai SECURITY DEFINER/owner (${meta?.owner_name || 'missing'}).`);
+        }
+      }
+
+      console.log('✓ Bất biến LI-BIZ-01B (0047): marketing_cost_ledger (INV-34 shd_ledger_admin), Dual-Touch UTM + data_origin trên visitors/leads/views & 4 RPC SECURITY DEFINER đạt chuẩn.');
+    } else {
+      console.log('ℹ️  Migration 0047 chưa áp dụng trên DB này; chạy với --require-0047 trên TEST_DATABASE_URL sau khi migrate 0047.');
     }
 
     // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)
