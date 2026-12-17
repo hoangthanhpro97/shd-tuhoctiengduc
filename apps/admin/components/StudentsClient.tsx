@@ -82,6 +82,8 @@ export function StudentsClient({
     goal?: string;
     level?: string;
     hasAttempts?: 'all' | 'with_attempts' | 'no_attempts';
+    minScore?: number;
+    goalScope?: 'all' | 'ausbildung_18b';
   };
 }) {
   const [data, setData] = useState<ListStudentsResult>(initialData);
@@ -91,6 +93,12 @@ export function StudentsClient({
   const [levelFilter, setLevelFilter] = useState(initialFilters?.level ?? 'all');
   const [attemptsFilter, setAttemptsFilter] = useState<'all' | 'with_attempts' | 'no_attempts'>(
     initialFilters?.hasAttempts ?? 'all',
+  );
+  const [minScoreFilter, setMinScoreFilter] = useState<number | null>(
+    initialFilters?.minScore ?? null,
+  );
+  const [goalScopeFilter, setGoalScopeFilter] = useState<'all' | 'ausbildung_18b'>(
+    initialFilters?.goalScope ?? 'all',
   );
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -118,6 +126,25 @@ export function StudentsClient({
         if (goalFilter !== 'all') sp.set('goal', goalFilter);
         if (levelFilter !== 'all') sp.set('level', levelFilter);
         if (attemptsFilter !== 'all') sp.set('hasAttempts', attemptsFilter);
+        if (minScoreFilter !== null && minScoreFilter > 0) sp.set('minScore', String(minScoreFilter));
+        if (goalScopeFilter !== 'all') sp.set('goalScope', goalScopeFilter);
+
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          const syncKeys = [
+            ['q', search.trim()],
+            ['goal', goalFilter !== 'all' ? goalFilter : ''],
+            ['level', levelFilter !== 'all' ? levelFilter : ''],
+            ['hasAttempts', attemptsFilter !== 'all' ? attemptsFilter : ''],
+            ['minScore', minScoreFilter !== null && minScoreFilter > 0 ? String(minScoreFilter) : ''],
+            ['goalScope', goalScopeFilter !== 'all' ? goalScopeFilter : ''],
+          ] as const;
+          for (const [key, val] of syncKeys) {
+            if (val) url.searchParams.set(key, val);
+            else url.searchParams.delete(key);
+          }
+          window.history.replaceState(null, '', url.toString());
+        }
 
         const res = await fetch(`/api/v1/students?${sp.toString()}`, {
           cache: 'no-store',
@@ -141,13 +168,25 @@ export function StudentsClient({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [page, search, goalFilter, levelFilter, attemptsFilter, data.pageSize, reloadNonce]);
+  }, [
+    page,
+    search,
+    goalFilter,
+    levelFilter,
+    attemptsFilter,
+    minScoreFilter,
+    goalScopeFilter,
+    data.pageSize,
+    reloadNonce,
+  ]);
 
   function handleResetFilters() {
     setSearch('');
     setGoalFilter('all');
     setLevelFilter('all');
     setAttemptsFilter('all');
+    setMinScoreFilter(null);
+    setGoalScopeFilter('all');
     setPage(1);
   }
 
@@ -336,6 +375,40 @@ export function StudentsClient({
               { value: 'all', label: 'Tất cả lượt thi' },
               { value: 'with_attempts', label: 'Đã có bài thi' },
               { value: 'no_attempts', label: 'Chưa làm bài thi' },
+            ],
+          },
+          {
+            key: 'potential',
+            label: 'Tiềm năng chương trình',
+            value:
+              goalScopeFilter === 'ausbildung_18b' && minScoreFilter === 65
+                ? 'ausbildung_18b_65'
+                : goalScopeFilter === 'ausbildung_18b'
+                  ? 'ausbildung_18b'
+                  : minScoreFilter === 65
+                    ? 'score_65'
+                    : 'all',
+            onChange: (val) => {
+              if (val === 'ausbildung_18b_65') {
+                setGoalScopeFilter('ausbildung_18b');
+                setMinScoreFilter(65);
+              } else if (val === 'ausbildung_18b') {
+                setGoalScopeFilter('ausbildung_18b');
+                setMinScoreFilter(null);
+              } else if (val === 'score_65') {
+                setGoalScopeFilter('all');
+                setMinScoreFilter(65);
+              } else {
+                setGoalScopeFilter('all');
+                setMinScoreFilter(null);
+              }
+              setPage(1);
+            },
+            options: [
+              { value: 'all', label: 'Mọi mức tiềm năng' },
+              { value: 'ausbildung_18b_65', label: 'Tiềm năng Ausbildung / §18b (≥65%)' },
+              { value: 'ausbildung_18b', label: 'Mục tiêu Ausbildung / §18b' },
+              { value: 'score_65', label: 'Điểm thi ≥65%' },
             ],
           },
         ]}

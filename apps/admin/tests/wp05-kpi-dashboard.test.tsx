@@ -318,28 +318,41 @@ describe('@shd/admin WP05 SEC-07 Real-Only KPI & M01.01-M01.04 Dashboard', () =>
     );
     expect(adminHtml).toContain('Trung tâm điều hành');
     expect(adminHtml).toContain('Learning Intelligence · Toàn nền tảng SHD Tự Học Tiếng Đức');
-    // Tier 1 — 6 Executive KPI Cards
-    expect(adminHtml).toContain('Người bắt đầu thi');
-    expect(adminHtml).toContain('Lượt thi');
-    expect(adminHtml).toContain('Đã nộp bài');
-    expect(adminHtml).toContain('Đã chấm điểm');
-    expect(adminHtml).toContain('Lead đủ điều kiện');
-    expect(adminHtml).toContain('Đề đã xuất bản');
-    // Tier 2, 3, 4
-    expect(adminHtml).toContain('Xu hướng học tập');
-    expect(adminHtml).toContain('Lượt thi theo chứng chỉ');
-    expect(adminHtml).toContain('Phễu chuyển đổi người học');
-    expect(adminHtml).toContain('Công việc cần xử lý');
-    expect(adminHtml).toContain('Mức độ sẵn sàng dữ liệu');
-    expect(adminHtml).toContain('Trạng thái hệ thống');
+    // Tier 0, Tier 1 (6 Business KPI Cards), Tier 2, Tier 3 (Technical Readiness & System Status moved to 07. Vận hành)
+    expect(adminHtml).toContain('Mục tiêu Proposal V4.1 (60 ngày)');
+    expect(adminHtml).toContain('Xuất CSV');
+    expect(adminHtml).toContain('Khách truy cập duy nhất');
+    expect(adminHtml).toContain('Người học hoạt động (Learning Active)');
+    expect(adminHtml).toContain('Lead định danh');
+    expect(adminHtml).toContain('Lead đủ ĐK &amp; Hot Lead');
+    expect(adminHtml).toContain('Tài sản Consent ròng');
+    expect(adminHtml).toContain('Hiệu quả Chi phí &amp; Pipeline');
+    expect(adminHtml).toContain('Chờ UTM &amp; Sổ chi phí · LI-BIZ-01B');
+    // Tier 2 & 3
+    expect(adminHtml).toContain('Xu hướng Tăng trưởng &amp; Học tập');
+    expect(adminHtml).toContain('Ưu tiên Kinh doanh hôm nay');
+    expect(adminHtml).toContain('Phễu chuyển đổi Unique Cohort');
+    expect(adminHtml).toContain('Cơ cấu 5 nhóm Vòng đời');
+    expect(adminHtml).toContain('Top nội dung/đề thi kéo tương tác &amp; Lead');
+    expect(adminHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
+    expect(adminHtml).not.toContain('Trạng thái hệ thống');
     expect(adminHtml).not.toContain('M01.01');
     expect(adminHtml).not.toContain('M01.02');
     expect(adminHtml).not.toContain('M01.03');
-    expect(adminHtml).toContain('divide-x');
     expect(adminHtml).toContain('tabular-nums');
     expect(adminHtml).toContain('N/A');
     expect(adminHtml).toContain('href="/leads"');
     expect(adminHtml).toContain('items-start');
+    // Operations tab holds Tier 4 Readiness & System Status
+    const adminOpsHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={adminData}
+        user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
+        initialTab="operations"
+      />,
+    );
+    expect(adminOpsHtml).toContain('Mức độ sẵn sàng dữ liệu');
+    expect(adminOpsHtml).toContain('4 dịch vụ hạ tầng');
     // Top wrong questions table moved out of Overview into Academic tab
     expect(adminHtml).not.toContain('osd-b1-lesen-q03');
     // Q16: Unified Demo status bar lives in AdminShell; DashboardClient has zero duplicate SEC-07 box or DB jargon

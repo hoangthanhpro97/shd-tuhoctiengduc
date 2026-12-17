@@ -316,7 +316,11 @@ describe('QH-01 Data Accuracy & KPI Reconciliation (M01, M07, M08)', () => {
     expect(kpi.academic.completionRatePct).toBeNull(); // Denominator = 0 -> null (N/A)
 
     const html = renderToStaticMarkup(
-      <DashboardClient data={kpi} user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser} />,
+      <DashboardClient
+        data={kpi}
+        user={ADMIN_ROLE_DEFINITIONS.super_admin.defaultUser}
+        initialTab="growth"
+      />,
     );
     expect(html).toContain('Chưa kết nối CRM thật');
     expect(html).not.toContain('>100%<');

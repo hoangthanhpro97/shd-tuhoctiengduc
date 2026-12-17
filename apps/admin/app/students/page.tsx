@@ -16,6 +16,8 @@ export default async function AdminStudentsPage({
     goal?: string;
     level?: string;
     hasAttempts?: string;
+    minScore?: string;
+    goalScope?: string;
     page?: string;
   }>;
 }) {
@@ -38,6 +40,13 @@ export default async function AdminStudentsPage({
   const q = sp.q?.trim() ?? '';
   const goal = sp.goal?.trim() || 'all';
   const level = sp.level?.trim() || 'all';
+  const parsedMinScore = sp.minScore ? Number(sp.minScore) : undefined;
+  const minScore =
+    parsedMinScore !== undefined && Number.isFinite(parsedMinScore) && parsedMinScore > 0
+      ? Math.min(100, Math.max(0, parsedMinScore))
+      : undefined;
+  const goalScope: 'all' | 'ausbildung_18b' =
+    sp.goalScope === 'ausbildung_18b' ? 'ausbildung_18b' : 'all';
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
 
   const initialData = await listStudents(
@@ -48,6 +57,8 @@ export default async function AdminStudentsPage({
       ...(goal !== 'all' ? { goal } : {}),
       ...(level !== 'all' ? { level } : {}),
       hasAttempts,
+      ...(minScore !== undefined ? { minScore } : {}),
+      ...(goalScope !== 'all' ? { goalScope } : {}),
     },
     user.role,
   );
@@ -57,7 +68,7 @@ export default async function AdminStudentsPage({
       <StudentsClient
         initialData={initialData}
         userRole={user.role}
-        initialFilters={{ q, goal, level, hasAttempts }}
+        initialFilters={{ q, goal, level, hasAttempts, minScore, goalScope }}
       />
     </AdminShell>
   );

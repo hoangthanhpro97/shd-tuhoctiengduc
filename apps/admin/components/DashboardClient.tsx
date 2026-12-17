@@ -121,6 +121,9 @@ export function DashboardClient({
     canonicalRole === 'admin' || canonicalRole === 'teacher' || canonicalRole === 'auditor';
   const centerMeta = ROLE_CENTER_META[canonicalRole];
   const visibleTabs = useMemo(() => getVisibleDashboardTabs(user.role), [user.role]);
+  const safeActiveTab: DashboardTabKey = visibleTabs.some((t) => t.key === activeTab)
+    ? activeTab
+    : 'overview';
 
   async function fetchFilteredDashboard(
     nextRange: DashboardDateRange,
@@ -209,7 +212,8 @@ export function DashboardClient({
       <AdminOverviewWorkspace
         data={data}
         range={range}
-        onOpenMissingResults={() => setMissingDrawerOpen(true)}
+        userRole={user.role}
+        onSelectTab={handleTabChange}
       />
     );
   }
@@ -364,7 +368,7 @@ export function DashboardClient({
           className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB]"
         >
           {visibleTabs.map((tab) => {
-            const active = activeTab === tab.key;
+            const active = safeActiveTab === tab.key;
             return (
               <button
                 key={tab.key}
@@ -394,9 +398,9 @@ export function DashboardClient({
 
       {loading ? (
         <LoadingSkeleton lines={6} />
-      ) : activeTab !== 'overview' ? (
+      ) : safeActiveTab !== 'overview' ? (
         <DashboardSecondaryTabPanel
-          tab={activeTab}
+          tab={safeActiveTab}
           data={data}
           range={range}
           skill={skill}

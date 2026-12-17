@@ -1,6 +1,7 @@
+import { LIFECYCLE_GROUP_VALUES, LIFECYCLE_TIER_VALUES } from '@shd/contracts';
 import { AdminShell } from '../../components/AdminShell';
 import { ForbiddenScreen } from '../../components/ForbiddenScreen';
-import { LeadsClient } from '../../components/LeadsClient';
+import { LeadsClient, type LeadsInitialFilters } from '../../components/LeadsClient';
 import { requireAdminPageAccess } from '../../lib/server/auth';
 import { listAdminLeads } from '../../lib/server/leads-service';
 import { getAdminShellConfig } from '../../lib/server/shell-context';
@@ -8,7 +9,25 @@ import { getAdminShellConfig } from '../../lib/server/shell-context';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export default async function AdminLeadsPage() {
+function pickAllowed(value: string | undefined, allowed: readonly string[]): string {
+  const normalized = value?.trim() ?? '';
+  return allowed.includes(normalized) ? normalized : 'all';
+}
+
+export default async function AdminLeadsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{
+    q?: string;
+    tier?: string;
+    lifecycleGroup?: string;
+    consentStatus?: string;
+    guardianStatus?: string;
+    crmStatus?: string;
+    source?: string;
+    page?: string;
+  }>;
+}) {
   const { user, forbidden } = await requireAdminPageAccess('leads');
   const shellConfig = getAdminShellConfig();
 
@@ -20,11 +39,54 @@ export default async function AdminLeadsPage() {
     );
   }
 
-  const leadsData = await listAdminLeads(user, { page: 1, pageSize: 20, source: 'live' });
+  const sp = searchParams ? await searchParams : {};
+  const q = sp.q?.trim() ?? '';
+  const tier = pickAllowed(sp.tier, LIFECYCLE_TIER_VALUES);
+  const lifecycleGroup = pickAllowed(sp.lifecycleGroup, LIFECYCLE_GROUP_VALUES);
+  const consentStatus = pickAllowed(sp.consentStatus, ['granted', 'revoked', 'not_granted']);
+  const guardianStatus = pickAllowed(sp.guardianStatus, [
+    'approved',
+    'pending',
+    'rejected',
+    'not_required',
+  ]);
+  const crmStatus = pickAllowed(sp.crmStatus, [
+    'delivered',
+    'synced',
+    'queued',
+    'pending',
+    'failed',
+    'blocked',
+    'not_configured',
+  ]);
+  const source: 'live' | 'demo' = sp.source === 'demo' ? 'demo' : 'live';
+  const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
+
+  const leadsData = await listAdminLeads(user, {
+    page,
+    pageSize: 20,
+    source,
+    ...(q ? { q } : {}),
+    ...(tier !== 'all' ? { tier } : {}),
+    ...(lifecycleGroup !== 'all' ? { lifecycleGroup } : {}),
+    ...(consentStatus !== 'all' ? { consentStatus } : {}),
+    ...(guardianStatus !== 'all' ? { guardianStatus } : {}),
+    ...(crmStatus !== 'all' ? { crmStatus } : {}),
+  });
+
+  const initialFilters: LeadsInitialFilters = {
+    q,
+    tier,
+    lifecycleGroup,
+    consentStatus,
+    guardianStatus,
+    crmStatus,
+    source: leadsData.sourceMode,
+  };
 
   return (
     <AdminShell user={user} {...shellConfig}>
-      <LeadsClient initialData={leadsData} user={user} />
+      <LeadsClient initialData={leadsData} user={user} initialFilters={initialFilters} />
     </AdminShell>
   );
 }

@@ -663,13 +663,13 @@ describe('P2-04 (Content), P2-05 (Growth) & P2-06 (System Operations)', () => {
     ]);
     expect(getVisibleDashboardTabs('advisor').map((t) => t.key)).toEqual([
       'overview',
-      'learners',
       'growth',
+      'learners',
     ]);
     expect(getVisibleDashboardTabs('dpo').map((t) => t.key)).toEqual([
       'overview',
-      'learners',
       'growth',
+      'learners',
     ]);
     expect(getVisibleDashboardTabs('auditor')).toHaveLength(7);
 

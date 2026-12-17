@@ -61,6 +61,8 @@ export interface ListStudentsQueryOptions {
   goal?: string;
   level?: string;
   hasAttempts?: 'all' | 'with_attempts' | 'no_attempts';
+  minScore?: number;
+  goalScope?: 'all' | 'ausbildung_18b';
   page?: number;
   pageSize?: number;
 }
@@ -478,6 +480,24 @@ export async function listStudents(
     whereClauses.push(`COALESCE(att_stats.attempts_count, 0) > 0`);
   } else if (options.hasAttempts === 'no_attempts') {
     whereClauses.push(`COALESCE(att_stats.attempts_count, 0) = 0`);
+  }
+
+  if (options.goalScope === 'ausbildung_18b') {
+    whereClauses.push(
+      `(COALESCE(lr.learning_goal_code, ldg.code) IN ('ausbildung', 'career_18b') OR ld.lifecycle_group IN ('ausbildung_ready', 'university_18b', 'skilled_worker_18b'))`,
+    );
+  }
+
+  if (
+    typeof options.minScore === 'number' &&
+    Number.isFinite(options.minScore) &&
+    options.minScore > 0
+  ) {
+    params.push(Math.min(100, Math.max(0, options.minScore)));
+    const minScoreIdx = params.length;
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM exam_attempts ea_ms JOIN results r_ms ON r_ms.attempt_id = ea_ms.id WHERE ea_ms.learner_id = lr.id AND r_ms.percentage >= $${minScoreIdx})`,
+    );
   }
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';

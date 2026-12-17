@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   buildDailyTrendSeries,
+  buildExecutiveActivityDailySeries,
   computePeriodComparison,
   DATA_READINESS_BREAKDOWN,
   formatVnDateKey,
@@ -13,9 +14,11 @@ import {
   type DashboardDataOriginFilter,
   type DashboardDateRange,
   type DashboardExamStandard,
+  type ExecutiveActivityTrendPoint,
   type LearningTrendPoint,
   type PeriodComparisonDelta,
   type RawDailySeriesRow,
+  type RawExecutiveActivityDailyRow,
   type ScoreHistogramBucketKey,
 } from '../dashboard-analytics';
 import {
@@ -25,6 +28,7 @@ import {
   fetchLearnerAnalyticsData,
   fetchLearningEngagementData,
   fetchSystemOperationsData,
+  LEARNING_ACTIVITY_EVENT_NAMES,
   type AcademicAnalyticsData,
   type ContentIntelligenceData,
   type GrowthAnalyticsData,
@@ -85,6 +89,7 @@ export type {
   DashboardExamStandard,
   DashboardTabKey,
   EngagementTrendPoint,
+  ExecutiveActivityTrendPoint,
   GrowthTrendPoint,
   LearningTrendPoint,
   PeriodComparisonDelta,
@@ -258,8 +263,29 @@ export interface ExecutiveActionItem {
   detail: string;
   count: number;
   actionType: 'drawer_missing_results' | 'link';
-  actionHref?: '/exams' | '/exams/reviews' | '/lessons' | '/media' | '/leads' | '/students';
+  actionHref?: string;
   actionLabel: string;
+}
+
+export interface ExecutiveProposalBenchmark {
+  key: 'visits' | 'eligible_leads' | 'published_exams';
+  label: string;
+  current: number | null;
+  target: number;
+  pct: number;
+  status: 'on_track' | 'needs_push';
+  statusLabel: 'Đạt chuẩn' | 'Cần đẩy mạnh';
+}
+
+export interface TopEngagingContentItem {
+  key: string;
+  title: string;
+  slug: string;
+  contentType: 'exam' | 'lesson';
+  categoryLabel: string;
+  interactionsCount: number;
+  leadsCount: number | null;
+  conversionRatePct: number | null;
 }
 
 export interface TeacherSkillScoreItem {
@@ -367,6 +393,25 @@ export interface ExecutiveContentHealth {
 export interface ExecutiveKpiBlock {
   uniqueStarters: number;
   uniqueStartersComparison: PeriodComparisonDelta;
+  uniqueVisitors: number | null;
+  uniqueVisitorsComparison: PeriodComparisonDelta | null;
+  learningActiveUsers: number | null;
+  newLearningUsers: number | null;
+  returningLearningUsers: number | null;
+  learningActiveComparison: PeriodComparisonDelta | null;
+  learningActiveTrend: ExecutiveActivityTrendPoint[];
+  hasPreviousLearningActiveTrendData: boolean;
+  totalLeadsComparison: PeriodComparisonDelta | null;
+  learnToLeadRatePct: number | null;
+  hotUnprocessedLeads: number;
+  eligiblePendingCount: number;
+  highPotentialAusbildung18bCount: number;
+  consentGrantedInRange: number;
+  consentRevokedInRange: number;
+  netConsentAsset: number;
+  netConsentComparison: PeriodComparisonDelta | null;
+  proposalBenchmarks: ExecutiveProposalBenchmark[];
+  topEngagingContent: TopEngagingContentItem[];
   attemptsComparison: PeriodComparisonDelta;
   submittedComparison: PeriodComparisonDelta;
   completionRateComparison: PeriodComparisonDelta;
@@ -502,6 +547,435 @@ function buildStandardFilterSql(paramIndex: number, standardAlias = 'es', examAl
 function toPctOrNull(numerator: number, denominator: number): number | null {
   if (denominator <= 0) return null;
   return Math.min(100, Math.round((numerator / denominator) * 100));
+}
+
+function isMissingAnalyticsSchemaError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  return code === '42P01' || code === '42703';
+}
+
+interface ExecutiveLearningActiveStats {
+  viewAvailable: boolean;
+  learningActiveUsers: number | null;
+  newLearningUsers: number | null;
+  returningLearningUsers: number | null;
+  prevLearningActiveUsers: number | null;
+  curDailyRows: Array<{ day_vn: string; learning_active_users: number }>;
+  prevDailyRows: Array<{ day_vn: string; learning_active_users: number }>;
+}
+
+/**
+ * Fetches Learning Active Users (`New` / `Returning`) and daily trend filtered by `data_origin`.
+ */
+async function fetchExecutiveLearningActiveStats(input: {
+  executor: AdminQueryExecutor;
+  dataOrigin: DashboardDataOriginFilter;
+  cutoff: Date | null;
+  prevCutoff: Date | null;
+}): Promise<ExecutiveLearningActiveStats> {
+  const { executor, dataOrigin, cutoff, prevCutoff } = input;
+  const learningEvents = [...LEARNING_ACTIVITY_EVENT_NAMES];
+  try {
+    const [sumRes, curDailyRes, prevDailyRes] = await Promise.all([
+      executor.query<{
+        learning_active_users: number;
+        new_learning_users: number;
+        prev_learning_active_users: number;
+      }>(
+        `WITH actor_first AS (
+           SELECT
+             ex_ev.visitor_id,
+             MIN(ex_ev.created_at) AS first_learning_at,
+             COUNT(DISTINCT to_char((ex_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'))::int AS active_days_all
+           FROM v_staff_learning_event_analytics ex_ev
+           WHERE ex_ev.visitor_id IS NOT NULL
+             AND ex_ev.data_origin = $1
+             AND ex_ev.event_name = ANY($2::text[])
+           GROUP BY ex_ev.visitor_id
+         ),
+         period_actors AS (
+           SELECT DISTINCT ex_ev.visitor_id
+           FROM v_staff_learning_event_analytics ex_ev
+           WHERE ex_ev.visitor_id IS NOT NULL
+             AND ex_ev.data_origin = $1
+             AND ex_ev.event_name = ANY($2::text[])
+             AND ($3::timestamptz IS NULL OR ex_ev.created_at >= $3)
+         ),
+         prev_actors AS (
+           SELECT DISTINCT ex_ev.visitor_id
+           FROM v_staff_learning_event_analytics ex_ev
+           WHERE ex_ev.visitor_id IS NOT NULL
+             AND ex_ev.data_origin = $1
+             AND ex_ev.event_name = ANY($2::text[])
+             AND $3::timestamptz IS NOT NULL
+             AND $4::timestamptz IS NOT NULL
+             AND ex_ev.created_at >= $4
+             AND ex_ev.created_at < $3
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM period_actors) AS learning_active_users,
+           (SELECT COUNT(*)::int
+            FROM period_actors pa
+            JOIN actor_first af ON af.visitor_id = pa.visitor_id
+            WHERE ($3::timestamptz IS NOT NULL AND af.first_learning_at >= $3)
+               OR ($3::timestamptz IS NULL AND af.active_days_all <= 1)) AS new_learning_users,
+           (SELECT COUNT(*)::int FROM prev_actors) AS prev_learning_active_users`,
+        [dataOrigin, learningEvents, cutoff, prevCutoff],
+      ),
+      executor.query<{ day_vn: string; learning_active_users: number }>(
+        `SELECT
+           to_char((ex_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+           COUNT(DISTINCT ex_ev.visitor_id)::int AS learning_active_users
+         FROM v_staff_learning_event_analytics ex_ev
+         WHERE ex_ev.visitor_id IS NOT NULL
+           AND ex_ev.data_origin = $1
+           AND ex_ev.event_name = ANY($2::text[])
+           AND ($3::timestamptz IS NULL OR ex_ev.created_at >= $3)
+         GROUP BY 1
+         ORDER BY 1 ASC`,
+        [dataOrigin, learningEvents, cutoff],
+      ),
+      cutoff && prevCutoff
+        ? executor.query<{ day_vn: string; learning_active_users: number }>(
+            `SELECT
+               to_char((ex_ev.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+               COUNT(DISTINCT ex_ev.visitor_id)::int AS learning_active_users
+             FROM v_staff_learning_event_analytics ex_ev
+             WHERE ex_ev.visitor_id IS NOT NULL
+               AND ex_ev.data_origin = $1
+               AND ex_ev.event_name = ANY($2::text[])
+               AND ex_ev.created_at >= $3
+               AND ex_ev.created_at < $4
+             GROUP BY 1
+             ORDER BY 1 ASC`,
+            [dataOrigin, learningEvents, prevCutoff, cutoff],
+          )
+        : Promise.resolve({
+            rows: [] as Array<{ day_vn: string; learning_active_users: number }>,
+          }),
+    ]);
+    const row = sumRes.rows[0];
+    const active = Number(row?.learning_active_users ?? 0);
+    const newUsers = Math.min(active, Number(row?.new_learning_users ?? 0));
+    const returningUsers = Math.max(0, active - newUsers);
+    return {
+      viewAvailable: true,
+      learningActiveUsers: active,
+      newLearningUsers: newUsers,
+      returningLearningUsers: returningUsers,
+      prevLearningActiveUsers: cutoff && prevCutoff ? Number(row?.prev_learning_active_users ?? 0) : null,
+      curDailyRows: curDailyRes.rows,
+      prevDailyRows: prevDailyRes.rows,
+    };
+  } catch (err) {
+    if (!isMissingAnalyticsSchemaError(err)) throw err;
+    return {
+      viewAvailable: false,
+      learningActiveUsers: null,
+      newLearningUsers: null,
+      returningLearningUsers: null,
+      prevLearningActiveUsers: null,
+      curDailyRows: [],
+      prevDailyRows: [],
+    };
+  }
+}
+
+interface ExecutiveConsentAndPotentialStats {
+  consentGrantedInRange: number;
+  consentRevokedInRange: number;
+  prevConsentGrantedInRange: number | null;
+  prevConsentRevokedInRange: number | null;
+  highPotentialAusbildung18bCount: number;
+  curConsentDailyRows: Array<{ day_vn: string; consent_net: number }>;
+  prevConsentDailyRows: Array<{ day_vn: string; consent_net: number }>;
+}
+
+/**
+ * Fetches net Consent asset (`shd_career` grants minus revocations/opt-outs) and >=65% high-potential Ausbildung/§18b learners.
+ */
+async function fetchExecutiveConsentAndPotential(input: {
+  executor: AdminQueryExecutor;
+  standard: DashboardExamStandard;
+  cutoff: Date | null;
+  prevCutoff: Date | null;
+}): Promise<ExecutiveConsentAndPotentialStats> {
+  const { executor, standard, cutoff, prevCutoff } = input;
+  const standardFilterSql2 = buildStandardFilterSql(2, 'es', 'e');
+
+  const [consentSumRes, potentialRes, curConsentDailyRes, prevConsentDailyRes] = await Promise.all([
+    executor.query<{
+      granted_in_range: number;
+      revoked_in_range: number;
+      prev_granted_in_range: number;
+      prev_revoked_in_range: number;
+    }>(
+      `WITH career_consents AS (
+         SELECT
+           ex_mc.learner_id,
+           ex_mc.action,
+           ex_mc.recorded_at
+         FROM v_masked_consents ex_mc
+         JOIN consent_texts ct ON ct.id = ex_mc.consent_text_id
+         JOIN consent_purposes cp ON cp.id = ct.purpose_id
+         WHERE cp.code = 'shd_career'
+       ),
+       lead_optouts AS (
+         SELECT
+           ex_ld.learner_id,
+           ex_ld.marketing_opt_out_at AS ts
+         FROM leads ex_ld
+         WHERE ex_ld.marketing_opt_out_at IS NOT NULL
+       ),
+       revoke_events AS (
+         SELECT cc.learner_id, cc.recorded_at AS ts FROM career_consents cc WHERE cc.action = 'revoked'
+         UNION ALL
+         SELECT lo.learner_id, lo.ts FROM lead_optouts lo
+       )
+       SELECT
+         (SELECT COUNT(DISTINCT cc.learner_id)::int FROM career_consents cc
+          WHERE cc.action = 'granted' AND ($1::timestamptz IS NULL OR cc.recorded_at >= $1)) AS granted_in_range,
+         (SELECT COUNT(DISTINCT re.learner_id)::int FROM revoke_events re
+          WHERE $1::timestamptz IS NULL OR re.ts >= $1) AS revoked_in_range,
+         (SELECT COUNT(DISTINCT cc.learner_id)::int FROM career_consents cc
+          WHERE cc.action = 'granted' AND $1::timestamptz IS NOT NULL AND $2::timestamptz IS NOT NULL
+            AND cc.recorded_at >= $2 AND cc.recorded_at < $1) AS prev_granted_in_range,
+         (SELECT COUNT(DISTINCT re.learner_id)::int FROM revoke_events re
+          WHERE $1::timestamptz IS NOT NULL AND $2::timestamptz IS NOT NULL
+            AND re.ts >= $2 AND re.ts < $1) AS prev_revoked_in_range`,
+      [cutoff, prevCutoff],
+    ),
+    executor.query<{ high_potential_cnt: number }>(
+      `SELECT COUNT(DISTINCT hp_lr.id)::int AS high_potential_cnt
+       FROM v_staff_learners hp_lr
+       LEFT JOIN leads hp_ld ON hp_ld.learner_id = hp_lr.id
+       LEFT JOIN learning_goals hp_ldg ON hp_ldg.id = hp_ld.learning_goal_id
+       WHERE hp_lr.anonymized_at IS NULL
+         AND (
+           COALESCE(hp_lr.learning_goal_code, hp_ldg.code) IN ('ausbildung', 'career_18b')
+           OR hp_ld.lifecycle_group IN ('ausbildung_ready', 'university_18b', 'skilled_worker_18b')
+         )
+         AND EXISTS (
+           SELECT 1
+           FROM exam_attempts ea
+           JOIN results r ON r.attempt_id = ea.id
+           JOIN exam_versions ev ON ev.id = ea.version_id
+           JOIN exams e ON e.id = ev.exam_id
+           JOIN exam_standards es ON es.id = e.standard_id
+           WHERE ea.learner_id = hp_lr.id
+             AND r.percentage >= 65
+             AND ($1::timestamptz IS NULL OR COALESCE(r.graded_at, ea.started_at) >= $1)
+             AND ${standardFilterSql2}
+         )`,
+      [cutoff, standard],
+    ),
+    executor.query<{ day_vn: string; consent_net: number }>(
+      `WITH events AS (
+         SELECT
+           to_char((ex_mc.recorded_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+           CASE WHEN ex_mc.action = 'granted' THEN 1 WHEN ex_mc.action = 'revoked' THEN -1 ELSE 0 END AS delta
+         FROM v_masked_consents ex_mc
+         JOIN consent_texts ct ON ct.id = ex_mc.consent_text_id
+         JOIN consent_purposes cp ON cp.id = ct.purpose_id
+         WHERE cp.code = 'shd_career'
+           AND ($1::timestamptz IS NULL OR ex_mc.recorded_at >= $1)
+       )
+       SELECT day_vn, COALESCE(SUM(delta), 0)::int AS consent_net
+       FROM events
+       GROUP BY day_vn
+       ORDER BY day_vn ASC`,
+      [cutoff],
+    ),
+    cutoff && prevCutoff
+      ? executor.query<{ day_vn: string; consent_net: number }>(
+          `WITH events AS (
+             SELECT
+               to_char((ex_mc.recorded_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day_vn,
+               CASE WHEN ex_mc.action = 'granted' THEN 1 WHEN ex_mc.action = 'revoked' THEN -1 ELSE 0 END AS delta
+             FROM v_masked_consents ex_mc
+             JOIN consent_texts ct ON ct.id = ex_mc.consent_text_id
+             JOIN consent_purposes cp ON cp.id = ct.purpose_id
+             WHERE cp.code = 'shd_career'
+               AND ex_mc.recorded_at >= $1
+               AND ex_mc.recorded_at < $2
+           )
+           SELECT day_vn, COALESCE(SUM(delta), 0)::int AS consent_net
+           FROM events
+           GROUP BY day_vn
+           ORDER BY day_vn ASC`,
+          [prevCutoff, cutoff],
+        )
+      : Promise.resolve({ rows: [] as Array<{ day_vn: string; consent_net: number }> }),
+  ]);
+
+  const cRow = consentSumRes.rows[0];
+  return {
+    consentGrantedInRange: Number(cRow?.granted_in_range ?? 0),
+    consentRevokedInRange: Number(cRow?.revoked_in_range ?? 0),
+    prevConsentGrantedInRange: cutoff && prevCutoff ? Number(cRow?.prev_granted_in_range ?? 0) : null,
+    prevConsentRevokedInRange: cutoff && prevCutoff ? Number(cRow?.prev_revoked_in_range ?? 0) : null,
+    highPotentialAusbildung18bCount: Number(potentialRes.rows[0]?.high_potential_cnt ?? 0),
+    curConsentDailyRows: curConsentDailyRes.rows,
+    prevConsentDailyRows: prevConsentDailyRes.rows,
+  };
+}
+
+/**
+ * Ranks top published exams and tracked learning lessons by interactions and attributed Lead volume.
+ * Respects Zero-PII strictly (`leadsCount` and Lead join omitted when `includeLeads === false`).
+ */
+async function fetchTopEngagingContent(input: {
+  executor: AdminQueryExecutor;
+  standard: DashboardExamStandard;
+  dataOrigin: DashboardDataOriginFilter;
+  cutoff: Date | null;
+  includeLeads: boolean;
+}): Promise<TopEngagingContentItem[]> {
+  const { executor, standard, dataOrigin, cutoff, includeLeads } = input;
+  const standardFilterSql2 = buildStandardFilterSql(2, 'es', 'top_ex');
+  const learningEvents = [...LEARNING_ACTIVITY_EVENT_NAMES];
+
+  const examsRes = await executor.query<{
+    slug: string;
+    title: string;
+    category_label: string;
+    interactions_cnt: number;
+    leads_cnt: number | null;
+  }>(
+    includeLeads
+      ? `SELECT
+           top_ex.slug,
+           top_ex.title,
+           (es.name || ' ' || lv.code) AS category_label,
+           COUNT(DISTINCT ea.id)::int AS interactions_cnt,
+           COUNT(DISTINCT top_ld.id)::int AS leads_cnt
+         FROM exams top_ex
+         JOIN exam_standards es ON es.id = top_ex.standard_id
+         JOIN levels lv ON lv.id = top_ex.level_id
+         JOIN exam_versions ev ON ev.exam_id = top_ex.id AND ev.status = 'published'
+         LEFT JOIN exam_attempts ea
+           ON ea.version_id = ev.id
+           AND ($1::timestamptz IS NULL OR ea.started_at >= $1)
+         LEFT JOIN leads top_ld
+           ON (top_ld.latest_attempt_id = ea.id OR (ea.learner_id IS NOT NULL AND top_ld.learner_id = ea.learner_id))
+         WHERE top_ex.is_active = true
+           AND ${standardFilterSql2}
+         GROUP BY top_ex.id, top_ex.slug, top_ex.title, es.name, lv.code
+         HAVING COUNT(DISTINCT ea.id) > 0
+         ORDER BY COUNT(DISTINCT top_ld.id) DESC, COUNT(DISTINCT ea.id) DESC, top_ex.title ASC
+         LIMIT 6`
+      : `SELECT
+           top_ex.slug,
+           top_ex.title,
+           (es.name || ' ' || lv.code) AS category_label,
+           COUNT(DISTINCT ea.id)::int AS interactions_cnt,
+           NULL::int AS leads_cnt
+         FROM exams top_ex
+         JOIN exam_standards es ON es.id = top_ex.standard_id
+         JOIN levels lv ON lv.id = top_ex.level_id
+         JOIN exam_versions ev ON ev.exam_id = top_ex.id AND ev.status = 'published'
+         LEFT JOIN exam_attempts ea
+           ON ea.version_id = ev.id
+           AND ($1::timestamptz IS NULL OR ea.started_at >= $1)
+         WHERE top_ex.is_active = true
+           AND ${standardFilterSql2}
+         GROUP BY top_ex.id, top_ex.slug, top_ex.title, es.name, lv.code
+         HAVING COUNT(DISTINCT ea.id) > 0
+         ORDER BY COUNT(DISTINCT ea.id) DESC, top_ex.title ASC
+         LIMIT 6`,
+    [cutoff, standard],
+  );
+
+  let lessonRows: Array<{
+    slug: string;
+    title: string | null;
+    category_label: string;
+    interactions_cnt: number;
+  }> = [];
+
+  try {
+    const lessonEvRes = await executor.query<{
+      slug: string;
+      title: string | null;
+      category_label: string;
+      interactions_cnt: number;
+    }>(
+      `SELECT
+         top_ev.exam_slug AS slug,
+         MAX(top_ll.title) AS title,
+         COALESCE(MAX(top_ev.lesson_type), MAX(top_ev.module_key), 'Tự học') AS category_label,
+         COUNT(*)::int AS interactions_cnt
+       FROM v_staff_learning_event_analytics top_ev
+       LEFT JOIN learning_lessons top_ll ON top_ll.slug = top_ev.exam_slug
+       WHERE top_ev.data_origin = $1
+         AND top_ev.exam_slug IS NOT NULL
+         AND top_ev.event_name = ANY($2::text[])
+         AND ($3::timestamptz IS NULL OR top_ev.created_at >= $3)
+       GROUP BY top_ev.exam_slug
+       ORDER BY COUNT(*) DESC, top_ev.exam_slug ASC
+       LIMIT 6`,
+      [dataOrigin, learningEvents, cutoff],
+    );
+    lessonRows = lessonEvRes.rows;
+  } catch (err) {
+    if (!isMissingAnalyticsSchemaError(err)) throw err;
+  }
+
+  const combined = new Map<string, TopEngagingContentItem>();
+
+  for (const row of examsRes.rows) {
+    if (!row?.slug) continue;
+    const interactionsCount = Number(row.interactions_cnt ?? 0);
+    const leadsCount = includeLeads && row.leads_cnt !== null ? Number(row.leads_cnt) : null;
+    combined.set(row.slug, {
+      key: `exam:${row.slug}`,
+      title: row.title,
+      slug: row.slug,
+      contentType: 'exam',
+      categoryLabel: `Đề thi · ${row.category_label}`,
+      interactionsCount,
+      leadsCount,
+      conversionRatePct:
+        leadsCount !== null ? toPctOrNull(leadsCount, interactionsCount) : null,
+    });
+  }
+
+  for (const row of lessonRows) {
+    if (!row?.slug) continue;
+    const interactionsCount = Number(row.interactions_cnt ?? 0);
+    const existing = combined.get(row.slug);
+    if (existing) {
+      const mergedInteractions = existing.interactionsCount + interactionsCount;
+      combined.set(row.slug, {
+        ...existing,
+        interactionsCount: mergedInteractions,
+        conversionRatePct:
+          existing.leadsCount !== null
+            ? toPctOrNull(existing.leadsCount, mergedInteractions)
+            : null,
+      });
+    } else {
+      combined.set(row.slug, {
+        key: `lesson:${row.slug}`,
+        title: row.title ?? row.slug,
+        slug: row.slug,
+        contentType: 'lesson',
+        categoryLabel: `Bài học · ${row.category_label}`,
+        interactionsCount,
+        leadsCount: includeLeads ? 0 : null,
+        conversionRatePct: includeLeads ? 0 : null,
+      });
+    }
+  }
+
+  return [...combined.values()]
+    .sort((a, b) => {
+      const scoreA = a.interactionsCount + (a.leadsCount ?? 0) * 5;
+      const scoreB = b.interactionsCount + (b.leadsCount ?? 0) * 5;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.title.localeCompare(b.title);
+    })
+    .slice(0, 6);
 }
 
 export async function getDashboardKpiData(options?: {
@@ -780,6 +1254,7 @@ export async function getDashboardKpiData(options?: {
           eligible_for_crm_count: number;
           crm_confirmed_count: number;
           hot_leads: number;
+          hot_unprocessed_leads: number;
           under18_pending_guardian: number;
         }>(
           `SELECT
@@ -793,6 +1268,10 @@ export async function getDashboardKpiData(options?: {
              COUNT(DISTINCT ld.id) FILTER (
                WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'hot'
              )::int AS hot_leads,
+             COUNT(DISTINCT ld.id) FILTER (
+               WHERE COALESCE(ld.lifecycle_tier, ld.lead_temperature) = 'hot'
+                 AND NOT ($3::boolean = true AND ${confirmedRealCrmSql})
+             )::int AS hot_unprocessed_leads,
              COUNT(DISTINCT ld.id) FILTER (
                WHERE (COALESCE(lr.is_under_18, false) = true OR lr.age_group = 'student_under18')
                  AND COALESCE(g.verification_status, 'pending') <> 'approved'
@@ -1327,6 +1806,7 @@ export async function getDashboardKpiData(options?: {
 
   let conversion: ConversionKpiBlock | null = null;
   let under18PendingGuardian = 0;
+  let hotUnprocessedLeads = 0;
   if (canViewLeads) {
     const fRow = cohortFunnelRes.rows[0];
     const cRow = leadComplianceRes.rows[0];
@@ -1346,6 +1826,7 @@ export async function getDashboardKpiData(options?: {
     const eligibleForCrmCount = cRow?.eligible_for_crm_count ?? 0;
     const crmConfirmedCount = crmConfigured ? (cRow?.crm_confirmed_count ?? 0) : null;
     const hotProgramLeads = cRow?.hot_leads ?? 0;
+    hotUnprocessedLeads = cRow?.hot_unprocessed_leads ?? hotProgramLeads;
     under18PendingGuardian = cRow?.under18_pending_guardian ?? 0;
 
     const crmSyncRatePct =
@@ -1556,6 +2037,21 @@ export async function getDashboardKpiData(options?: {
   });
   const hasPreviousTrendData = learningTrend.some((p) => (p.previousAttempts ?? 0) > 0);
 
+  const uniqueStartersComparison = computePeriodComparison({
+    current: uniqueStarters,
+    previous: prevUniqueStarters,
+    range: filters.range,
+    unit: 'count',
+  });
+  const eligibleLeadsComparison = conversion
+    ? computePeriodComparison({
+        current: conversion.eligibleForCrmCount,
+        previous: prevEligibleLeads,
+        range: filters.range,
+        unit: 'count',
+      })
+    : null;
+
   const contentRow = contentInventoryRes.rows[0];
   const pendingDraftsCount = draftPipeline
     ? draftPipeline.draft + draftPipeline.aiChecked + draftPipeline.approved
@@ -1570,131 +2066,6 @@ export async function getDashboardKpiData(options?: {
     lessonsMissingAudioFkCount: contentRow?.lessons_missing_audio_fk_cnt ?? 0,
     pendingDrafts: pendingDraftsCount,
     stalePendingOver48h: draftPipeline?.stalePendingOver48h ?? 0,
-  };
-
-  // RBAC-filtered Phase 1 Action Center items (zero PII / Lead leaks to teacher)
-  const candidateActionItems: Array<
-    ExecutiveActionItem & { requiredPermissions: readonly AdminPermission[] }
-  > = [
-    {
-      id: 'submitted-missing-results',
-      tone: 'danger',
-      title: 'Bài thi thiếu kết quả',
-      detail:
-        openSubmittedMissingResultCount > 0
-          ? `${openSubmittedMissingResultCount} lượt đã nộp chưa có bản ghi điểm để đối soát.`
-          : 'Tất cả lượt nộp bài đều đã có bản ghi kết quả chấm.',
-      count: openSubmittedMissingResultCount,
-      actionType: 'drawer_missing_results',
-      actionLabel: 'Mở danh sách đối soát',
-      requiredPermissions: ['exams:read', 'exams:approve', 'students:read', 'system:read'],
-    },
-    {
-      id: 'drafts-pending-approval',
-      tone: 'warning',
-      title: 'Đề thi chờ xử lý',
-      detail:
-        pendingDraftsCount > 0
-          ? `${draftPipeline?.draft ?? 0} bản nháp · ${draftPipeline?.aiChecked ?? 0} chờ duyệt GV · ${draftPipeline?.approved ?? 0} chờ xuất bản${
-              contentHealth.stalePendingOver48h > 0
-                ? ` (${contentHealth.stalePendingOver48h} quá 48h)`
-                : ''
-            }.`
-          : 'Không có bản nháp đề thi tồn đọng.',
-      count: pendingDraftsCount,
-      actionType: 'link',
-      actionHref: '/exams/reviews',
-      actionLabel: 'Kiểm duyệt đề',
-      requiredPermissions: ['exams:read', 'exams:approve', 'exams:publish'],
-    },
-    {
-      id: 'audio-missing-metadata',
-      tone: 'info',
-      title: 'Audio cần bổ sung metadata',
-      detail:
-        contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
-          ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học âm thanh chưa gắn liên kết tài nguyên (trên tổng ${contentHealth.publishedLessons} bài xuất bản).`
-          : 'Tất cả tài nguyên audio và bài học đã đầy đủ metadata.',
-      count: contentHealth.audioMissingSizeCount,
-      actionType: 'link',
-      actionHref: '/media',
-      actionLabel: 'Mở kho tài nguyên',
-      requiredPermissions: ['media:read', 'exams:read'],
-    },
-    {
-      id: 'leads-eligible-counseling',
-      tone: 'success',
-      title: 'Lead đủ điều kiện tư vấn',
-      detail: conversion
-        ? conversion.eligibleForCrmCount > 0
-          ? `${conversion.eligibleForCrmCount} Lead đủ ĐK SĐT + đồng ý tư vấn + phụ huynh <18.`
-          : `0/${conversion.totalLeads} Lead đủ toàn bộ ĐK (chờ đồng ý tư vấn hoặc xác nhận <18).`
-        : '',
-      count: conversion?.eligibleForCrmCount ?? 0,
-      actionType: 'link',
-      actionHref: '/leads',
-      actionLabel: 'Mở Lead CRM',
-      requiredPermissions: ['leads:read'],
-    },
-  ];
-
-  const actionItems: ExecutiveActionItem[] = candidateActionItems
-    .filter((item) => hasAnyPermission(actorRole, item.requiredPermissions))
-    .map(({ requiredPermissions: _ignored, ...publicItem }) => publicItem);
-
-  const executive: ExecutiveKpiBlock = {
-    uniqueStarters,
-    uniqueStartersComparison: computePeriodComparison({
-      current: uniqueStarters,
-      previous: prevUniqueStarters,
-      range: filters.range,
-      unit: 'count',
-    }),
-    attemptsComparison: computePeriodComparison({
-      current: totalAttempts,
-      previous: prevAttempts,
-      range: filters.range,
-      unit: 'count',
-    }),
-    submittedComparison: computePeriodComparison({
-      current: completedAttempts,
-      previous: prevSubmitted,
-      range: filters.range,
-      unit: 'count',
-    }),
-    completionRateComparison: computePeriodComparison({
-      current: completionRatePct,
-      previous: prevCompletionRatePct,
-      range: filters.range,
-      unit: 'pct',
-    }),
-    gradedComparison: computePeriodComparison({
-      current: gradedCount,
-      previous: prevGraded,
-      range: filters.range,
-      unit: 'count',
-    }),
-    eligibleLeadsComparison: conversion
-      ? computePeriodComparison({
-          current: conversion.eligibleForCrmCount,
-          previous: prevEligibleLeads,
-          range: filters.range,
-          unit: 'count',
-        })
-      : null,
-    publishedExamsCount,
-    submittedMissingResultCountInRange,
-    openSubmittedMissingResultCount,
-    missingResultAttempts,
-    learningTrend,
-    hasPreviousTrendData,
-    trendGranularityNote:
-      filters.range === 'all'
-        ? 'Theo ngày thực tế phát sinh (GMT+7 · Asia/Ho_Chi_Minh)'
-        : 'Theo ngày trong khung lọc (GMT+7 · Asia/Ho_Chi_Minh)',
-    contentHealth,
-    actionItems,
-    dataReadiness: DATA_READINESS_BREAKDOWN,
   };
 
   // M01.04 Legacy Actionable Alerts — preserved for API compatibility & RBAC verification
@@ -2093,6 +2464,9 @@ export async function getDashboardKpiData(options?: {
     growthAnalytics,
     operationsAnalytics,
     engagementAnalytics,
+    executiveLearningActive,
+    executiveConsentPotential,
+    topEngagingContent,
   ] = await Promise.all([
     canViewLearnersTab
       ? fetchLearnerAnalyticsData({
@@ -2103,7 +2477,7 @@ export async function getDashboardKpiData(options?: {
           prevCutoff,
           now,
           uniqueExamStartersInPeriod: uniqueStarters,
-          uniqueExamStartersComparison: executive.uniqueStartersComparison,
+          uniqueExamStartersComparison: uniqueStartersComparison,
           includeOtpRate: canViewLearnersTab,
         })
       : Promise.resolve(null),
@@ -2141,7 +2515,7 @@ export async function getDashboardKpiData(options?: {
           newLeadsInPeriod: sharedNewLeadsInRange,
           newLeadsComparison: sharedNewLeadsComparison,
           eligibleLeadsComparison:
-            executive.eligibleLeadsComparison ??
+            eligibleLeadsComparison ??
             computePeriodComparison({
               current: conversion.eligibleForCrmCount,
               previous: null,
@@ -2191,7 +2565,338 @@ export async function getDashboardKpiData(options?: {
           buildStandardFilterSql,
         })
       : Promise.resolve(null),
+    fetchExecutiveLearningActiveStats({
+      executor: pool,
+      dataOrigin: filters.dataOrigin,
+      cutoff,
+      prevCutoff,
+    }),
+    canViewLeads
+      ? fetchExecutiveConsentAndPotential({
+          executor: pool,
+          standard: filters.standard,
+          cutoff,
+          prevCutoff,
+        })
+      : Promise.resolve<ExecutiveConsentAndPotentialStats | null>(null),
+    fetchTopEngagingContent({
+      executor: pool,
+      standard: filters.standard,
+      dataOrigin: filters.dataOrigin,
+      cutoff,
+      includeLeads: canViewLeads,
+    }),
   ]);
+
+  const uniqueVisitors = canViewLearnersTab ? (learnerAnalytics?.visitorsInPeriod ?? null) : null;
+  const uniqueVisitorsComparison = canViewLearnersTab
+    ? (learnerAnalytics?.visitorsComparison ?? null)
+    : null;
+
+  const currentActivityMap = new Map<string, RawExecutiveActivityDailyRow>();
+  for (const row of executiveLearningActive.curDailyRows) {
+    if (!row?.day_vn) continue;
+    currentActivityMap.set(row.day_vn, {
+      day_vn: row.day_vn,
+      learning_active_users: Number(row.learning_active_users ?? 0),
+      consent_net: 0,
+    });
+  }
+  for (const row of executiveConsentPotential?.curConsentDailyRows ?? []) {
+    if (!row?.day_vn) continue;
+    const prev = currentActivityMap.get(row.day_vn);
+    if (prev) {
+      prev.consent_net = Number(row.consent_net ?? 0);
+    } else {
+      currentActivityMap.set(row.day_vn, {
+        day_vn: row.day_vn,
+        learning_active_users: 0,
+        consent_net: Number(row.consent_net ?? 0),
+      });
+    }
+  }
+
+  const prevActivityMap = new Map<string, RawExecutiveActivityDailyRow>();
+  for (const row of executiveLearningActive.prevDailyRows) {
+    if (!row?.day_vn) continue;
+    prevActivityMap.set(row.day_vn, {
+      day_vn: row.day_vn,
+      learning_active_users: Number(row.learning_active_users ?? 0),
+      consent_net: 0,
+    });
+  }
+  for (const row of executiveConsentPotential?.prevConsentDailyRows ?? []) {
+    if (!row?.day_vn) continue;
+    const prev = prevActivityMap.get(row.day_vn);
+    if (prev) {
+      prev.consent_net = Number(row.consent_net ?? 0);
+    } else {
+      prevActivityMap.set(row.day_vn, {
+        day_vn: row.day_vn,
+        learning_active_users: 0,
+        consent_net: Number(row.consent_net ?? 0),
+      });
+    }
+  }
+
+  const learningActiveTrend = buildExecutiveActivityDailySeries({
+    range: filters.range,
+    currentRows: [...currentActivityMap.values()].sort((a, b) => a.day_vn.localeCompare(b.day_vn)),
+    previousRows: [...prevActivityMap.values()].sort((a, b) => a.day_vn.localeCompare(b.day_vn)),
+    now,
+  });
+  const hasPreviousLearningActiveTrendData =
+    filters.range !== 'all' &&
+    learningActiveTrend.some((p) => (p.previousLearningActiveUsers ?? 0) > 0);
+
+  const learningActiveUsers = executiveLearningActive.learningActiveUsers;
+  const learningActiveComparison = executiveLearningActive.viewAvailable
+    ? computePeriodComparison({
+        current: learningActiveUsers,
+        previous: executiveLearningActive.prevLearningActiveUsers,
+        range: filters.range,
+        unit: 'count',
+      })
+    : null;
+
+  const learnToLeadDenom = Math.max(
+    learningActiveUsers ?? 0,
+    conversion?.cohortUniqueStartedLearners ?? 0,
+    conversion?.totalLeads ?? 0,
+  );
+  const learnToLeadRatePct =
+    canViewLeads && conversion && learnToLeadDenom > 0
+      ? toPctOrNull(conversion.totalLeads, learnToLeadDenom)
+      : null;
+
+  const consentGrantedInRange = canViewLeads
+    ? (executiveConsentPotential?.consentGrantedInRange ?? 0)
+    : 0;
+  const consentRevokedInRange = canViewLeads
+    ? (executiveConsentPotential?.consentRevokedInRange ?? 0)
+    : 0;
+  const netConsentAsset = consentGrantedInRange - consentRevokedInRange;
+  const prevNetConsentAsset =
+    canViewLeads &&
+    executiveConsentPotential?.prevConsentGrantedInRange !== null &&
+    executiveConsentPotential?.prevConsentGrantedInRange !== undefined &&
+    executiveConsentPotential?.prevConsentRevokedInRange !== null &&
+    executiveConsentPotential?.prevConsentRevokedInRange !== undefined
+      ? executiveConsentPotential.prevConsentGrantedInRange -
+        executiveConsentPotential.prevConsentRevokedInRange
+      : null;
+
+  const netConsentComparison = canViewLeads
+    ? prevNetConsentAsset === 0 && netConsentAsset < 0
+      ? {
+          current: netConsentAsset,
+          previous: 0,
+          status: 'down' as const,
+          deltaValue: netConsentAsset,
+          deltaPct: null,
+          displayLabel: `${netConsentAsset} vs kỳ trước`,
+        }
+      : computePeriodComparison({
+          current: netConsentAsset,
+          previous: prevNetConsentAsset,
+          range: filters.range,
+          unit: 'count',
+        })
+    : null;
+
+  const eligiblePendingCount = conversion
+    ? Math.max(0, conversion.eligibleForCrmCount - (conversion.crmConfirmedCount ?? 0))
+    : 0;
+  const highPotentialAusbildung18bCount = canViewLeads
+    ? (executiveConsentPotential?.highPotentialAusbildung18bCount ?? 0)
+    : 0;
+
+  const buildBenchmark = (
+    key: ExecutiveProposalBenchmark['key'],
+    label: string,
+    current: number | null,
+    target: number,
+  ): ExecutiveProposalBenchmark => {
+    const pct = current !== null && target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
+    const onTrack = current !== null && current >= target;
+    return {
+      key,
+      label,
+      current,
+      target,
+      pct,
+      status: onTrack ? 'on_track' : 'needs_push',
+      statusLabel: onTrack ? 'Đạt chuẩn' : 'Cần đẩy mạnh',
+    };
+  };
+
+  const proposalBenchmarks: ExecutiveProposalBenchmark[] = [
+    buildBenchmark('visits', 'Visits / 2.000', uniqueVisitors, 2000),
+    buildBenchmark(
+      'eligible_leads',
+      'Lead đủ ĐK / 160',
+      canViewLeads ? (conversion?.eligibleForCrmCount ?? 0) : null,
+      160,
+    ),
+    buildBenchmark(
+      'published_exams',
+      'Đề xuất bản',
+      publishedExamsCount,
+      contentHealth.targetExamsProposal,
+    ),
+  ];
+
+  // Executive Action Center:
+  // - Business & compliance roles (`canViewLeads`): strictly money-making / compliance priorities (zero IT/metadata!)
+  // - Academic `teacher` (!canViewLeads): strictly zero-PII academic workflow items
+  const actionItems: ExecutiveActionItem[] = canViewLeads
+    ? [
+        {
+          id: 'hot-leads-unprocessed',
+          tone: hotUnprocessedLeads > 0 ? 'danger' : 'success',
+          title: 'Hot Lead chưa xử lý',
+          detail:
+            hotUnprocessedLeads > 0
+              ? `${hotUnprocessedLeads} Hot Lead cần ưu tiên liên hệ tư vấn và theo dõi đồng bộ CRM.`
+              : 'Không có Hot Lead tồn đọng chưa xử lý.',
+          count: hotUnprocessedLeads,
+          actionType: 'link',
+          actionHref: '/leads?tier=hot',
+          actionLabel: 'Mở Hot Lead',
+        },
+        {
+          id: 'under18-guardian-pending',
+          tone: under18PendingGuardian > 0 ? 'warning' : 'success',
+          title: 'Lead <18 chờ phụ huynh',
+          detail:
+            under18PendingGuardian > 0
+              ? `${under18PendingGuardian} hồ sơ vị thành niên <18 tuổi đang chờ xác nhận phụ huynh hợp lệ.`
+              : 'Không có hồ sơ <18 chờ xác nhận phụ huynh.',
+          count: under18PendingGuardian,
+          actionType: 'link',
+          actionHref: '/leads?guardianStatus=pending',
+          actionLabel: 'Duyệt hồ sơ <18',
+        },
+        {
+          id: 'ausbildung-18b-potential',
+          tone: highPotentialAusbildung18bCount > 0 ? 'info' : 'success',
+          title: 'Học viên đạt ≥65% tiềm năng Ausbildung/§18b',
+          detail:
+            highPotentialAusbildung18bCount > 0
+              ? `${highPotentialAusbildung18bCount} học viên đạt ngưỡng điểm ≥65% thuộc nhóm mục tiêu Du học nghề / §18b.`
+              : 'Chưa có học viên đạt ngưỡng ≥65% nhóm Ausbildung/§18b trong kỳ lọc.',
+          count: highPotentialAusbildung18bCount,
+          actionType: 'link',
+          actionHref: '/students?minScore=65&goalScope=ausbildung_18b',
+          actionLabel: 'Xem học viên tiềm năng',
+        },
+      ]
+    : [
+        {
+          id: 'submitted-missing-results',
+          tone: 'danger',
+          title: 'Bài thi thiếu kết quả',
+          detail:
+            openSubmittedMissingResultCount > 0
+              ? `${openSubmittedMissingResultCount} lượt đã nộp chưa có bản ghi điểm để đối soát.`
+              : 'Tất cả lượt nộp bài đều đã có bản ghi kết quả chấm.',
+          count: openSubmittedMissingResultCount,
+          actionType: 'drawer_missing_results',
+          actionLabel: 'Mở danh sách đối soát',
+        },
+        {
+          id: 'drafts-pending-approval',
+          tone: 'warning',
+          title: 'Đề thi chờ xử lý',
+          detail:
+            pendingDraftsCount > 0
+              ? `${draftPipeline?.draft ?? 0} bản nháp · ${draftPipeline?.aiChecked ?? 0} chờ duyệt GV · ${draftPipeline?.approved ?? 0} chờ xuất bản${
+                  contentHealth.stalePendingOver48h > 0
+                    ? ` (${contentHealth.stalePendingOver48h} quá 48h)`
+                    : ''
+                }.`
+              : 'Không có bản nháp đề thi tồn đọng.',
+          count: pendingDraftsCount,
+          actionType: 'link',
+          actionHref: '/exams/reviews',
+          actionLabel: 'Kiểm duyệt đề',
+        },
+        {
+          id: 'audio-missing-metadata',
+          tone: 'info',
+          title: 'Audio cần bổ sung metadata',
+          detail:
+            contentHealth.audioMissingSizeCount > 0 || contentHealth.lessonsMissingAudioFkCount > 0
+              ? `${contentHealth.audioMissingSizeCount} tệp audio thiếu dung lượng · ${contentHealth.lessonsMissingAudioFkCount} bài học âm thanh chưa gắn liên kết tài nguyên (trên tổng ${contentHealth.publishedLessons} bài xuất bản).`
+              : 'Tất cả tài nguyên audio và bài học đã đầy đủ metadata.',
+          count: contentHealth.audioMissingSizeCount,
+          actionType: 'link',
+          actionHref: '/media',
+          actionLabel: 'Mở kho tài nguyên',
+        },
+      ];
+
+  const executive: ExecutiveKpiBlock = {
+    uniqueStarters,
+    uniqueStartersComparison,
+    uniqueVisitors,
+    uniqueVisitorsComparison,
+    learningActiveUsers,
+    newLearningUsers: executiveLearningActive.newLearningUsers,
+    returningLearningUsers: executiveLearningActive.returningLearningUsers,
+    learningActiveComparison,
+    learningActiveTrend,
+    hasPreviousLearningActiveTrendData,
+    totalLeadsComparison: canViewLeads ? sharedNewLeadsComparison : null,
+    learnToLeadRatePct,
+    hotUnprocessedLeads,
+    eligiblePendingCount,
+    highPotentialAusbildung18bCount,
+    consentGrantedInRange,
+    consentRevokedInRange,
+    netConsentAsset,
+    netConsentComparison,
+    proposalBenchmarks,
+    topEngagingContent,
+    attemptsComparison: computePeriodComparison({
+      current: totalAttempts,
+      previous: prevAttempts,
+      range: filters.range,
+      unit: 'count',
+    }),
+    submittedComparison: computePeriodComparison({
+      current: completedAttempts,
+      previous: prevSubmitted,
+      range: filters.range,
+      unit: 'count',
+    }),
+    completionRateComparison: computePeriodComparison({
+      current: completionRatePct,
+      previous: prevCompletionRatePct,
+      range: filters.range,
+      unit: 'pct',
+    }),
+    gradedComparison: computePeriodComparison({
+      current: gradedCount,
+      previous: prevGraded,
+      range: filters.range,
+      unit: 'count',
+    }),
+    eligibleLeadsComparison,
+    publishedExamsCount,
+    submittedMissingResultCountInRange,
+    openSubmittedMissingResultCount,
+    missingResultAttempts,
+    learningTrend,
+    hasPreviousTrendData,
+    trendGranularityNote:
+      filters.range === 'all'
+        ? 'Theo ngày thực tế phát sinh (GMT+7 · Asia/Ho_Chi_Minh)'
+        : 'Theo ngày trong khung lọc (GMT+7 · Asia/Ho_Chi_Minh)',
+    contentHealth,
+    actionItems,
+    dataReadiness: DATA_READINESS_BREAKDOWN,
+  };
 
   return {
     filters,

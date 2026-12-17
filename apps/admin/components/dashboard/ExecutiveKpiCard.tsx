@@ -1,6 +1,7 @@
 'use client';
 
-import { HelpCircle, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { ChevronRight, HelpCircle, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import type { PeriodComparisonDelta } from '../../lib/dashboard-analytics';
 import { Sparkline } from '../ui/charts';
@@ -14,6 +15,9 @@ export interface ExecutiveKpiCardProps {
   sparklineValues?: readonly number[];
   warningActionLabel?: string | null;
   onWarningAction?: () => void;
+  drillDownHref?: string;
+  onDrillDown?: () => void;
+  drillDownLabel?: string;
   isNa?: boolean;
 }
 
@@ -26,6 +30,9 @@ export function ExecutiveKpiCard({
   sparklineValues,
   warningActionLabel,
   onWarningAction,
+  drillDownHref,
+  onDrillDown,
+  drillDownLabel,
   isNa = false,
 }: ExecutiveKpiCardProps) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -43,7 +50,7 @@ export function ExecutiveKpiCard({
     <article className="relative flex flex-col justify-between rounded-lg border border-[#E5E7EB] bg-white p-4">
       <div>
         <div className="flex min-h-[2.25rem] items-start justify-between gap-2">
-          <p className="line-clamp-2 text-xs font-medium leading-[1.125rem] text-[#6B7280]">{title}</p>
+          <p className="text-xs font-medium leading-[1.125rem] text-[#6B7280]">{title}</p>
 
           <button
             type="button"
@@ -106,7 +113,30 @@ export function ExecutiveKpiCard({
           </p>
         )}
 
-        <p className="text-[11px] leading-snug text-[#6B7280] tabular-nums">{subLabel}</p>
+        <div className="flex items-end justify-between gap-2">
+          <p className="min-w-0 text-[11px] leading-snug text-[#6B7280] tabular-nums">{subLabel}</p>
+
+          {drillDownHref ? (
+            <Link
+              href={drillDownHref}
+              aria-label={drillDownLabel ?? `Xem chi tiết ${title}`}
+              title={drillDownLabel ?? `Xem chi tiết ${title}`}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#E5E7EB] bg-[#FAFAFA] text-[#6B7280] transition-colors hover:border-[#DA2527] hover:text-[#DA2527]"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          ) : onDrillDown ? (
+            <button
+              type="button"
+              onClick={onDrillDown}
+              aria-label={drillDownLabel ?? `Xem chi tiết ${title}`}
+              title={drillDownLabel ?? `Xem chi tiết ${title}`}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#E5E7EB] bg-[#FAFAFA] text-[#6B7280] transition-colors hover:border-[#DA2527] hover:text-[#DA2527]"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
 
         {warningActionLabel && (
           <div>

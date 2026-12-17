@@ -444,50 +444,68 @@ describe('SHD Learning Intelligence Phase 1 (Executive Overview, SVG Charts & Ac
     const auditorPayload = (await auditorRes.json()) as Awaited<ReturnType<typeof getDashboardKpiData>>;
 
     expect(adminPayload.executive.actionItems.map((i) => i.id)).toEqual([
-      'submitted-missing-results',
-      'drafts-pending-approval',
-      'audio-missing-metadata',
-      'leads-eligible-counseling',
+      'hot-leads-unprocessed',
+      'under18-guardian-pending',
+      'ausbildung-18b-potential',
     ]);
     expect(advisorPayload.conversion).not.toBeNull();
     expect(advisorPayload.operations.draftPipeline).toBeNull();
     expect(advisorPayload.executive.actionItems.map((i) => i.id)).toEqual([
-      'submitted-missing-results',
-      'leads-eligible-counseling',
+      'hot-leads-unprocessed',
+      'under18-guardian-pending',
+      'ausbildung-18b-potential',
     ]);
     expect(dpoPayload.conversion).not.toBeNull();
     expect(dpoPayload.operations.draftPipeline).not.toBeNull();
     expect(dpoPayload.executive.actionItems.map((i) => i.id)).toEqual([
-      'submitted-missing-results',
-      'leads-eligible-counseling',
+      'hot-leads-unprocessed',
+      'under18-guardian-pending',
+      'ausbildung-18b-potential',
     ]);
     expect(auditorPayload.conversion).not.toBeNull();
     expect(auditorPayload.operations.draftPipeline).not.toBeNull();
-    expect(auditorPayload.executive.actionItems).toHaveLength(4);
+    expect(auditorPayload.executive.actionItems).toHaveLength(3);
 
-    // Tab visibility by canonical role
-    expect(getVisibleDashboardTabs('admin').map((t) => t.key)).toHaveLength(7);
+    // Tab visibility & business order by canonical role
+    expect(getVisibleDashboardTabs('admin').map((t) => t.key)).toEqual([
+      'overview',
+      'growth',
+      'learners',
+      'engagement',
+      'academic',
+      'content',
+      'operations',
+    ]);
     expect(getVisibleDashboardTabs('auditor').map((t) => t.key)).toHaveLength(7);
     expect(getVisibleDashboardTabs('advisor').map((t) => t.key)).toEqual([
       'overview',
-      'learners',
       'growth',
+      'learners',
     ]);
     expect(getVisibleDashboardTabs('dpo').map((t) => t.key)).toEqual([
       'overview',
-      'learners',
       'growth',
+      'learners',
     ]);
 
-    // Data Readiness audit provenance snapshot rendered in UI for admin/auditor, hidden for DPO/teacher/advisor
-    const adminUiHtml = renderToStaticMarkup(
+    // Data Readiness audit provenance snapshot moved to 07. Vận hành (`operations`), hidden on `01. Tổng quan` & DPO
+    const adminOverviewHtml = renderToStaticMarkup(
       <DashboardClient
         data={adminPayload}
         user={{ email: 'admin@shd.edu.vn', name: 'Admin', role: 'admin' }}
       />,
     );
-    expect(adminUiHtml).toContain('Snapshot sau Phase 3 · LI-QA-01');
-    expect(adminUiHtml).toContain('40 đã có dữ liệu · 12 đã triển khai chờ chu kỳ');
+    expect(adminOverviewHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
+
+    const adminOpsUiHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={adminPayload}
+        user={{ email: 'admin@shd.edu.vn', name: 'Admin', role: 'admin' }}
+        initialTab="operations"
+      />,
+    );
+    expect(adminOpsUiHtml).toContain('Snapshot sau Phase 3 · LI-QA-01');
+    expect(adminOpsUiHtml).toContain('40 chỉ số đã có dữ liệu đầy đủ');
 
     const dpoUiHtml = renderToStaticMarkup(
       <DashboardClient

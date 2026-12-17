@@ -384,7 +384,7 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     expect(dpoData.teacherWorkspace).toBeNull();
     expect(dpoData.dpoWorkspace).not.toBeNull();
 
-    // Admin UI + 6 UI fixes verification
+    // Admin UI (`01. Tổng quan` Executive Growth Console + technical/CRM panels isolated to tabs)
     const adminHtml = renderToStaticMarkup(
       <DashboardClient
         data={adminData}
@@ -394,14 +394,31 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     expect(adminHtml).toContain('Trung tâm điều hành');
     expect(adminHtml).toContain('min-h-[2.25rem]');
     expect(adminHtml).toContain('shrink-0 whitespace-nowrap');
-    expect(adminHtml).toContain('Chưa kết nối');
+    expect(adminHtml).toContain('Chờ UTM &amp; Sổ chi phí · LI-BIZ-01B');
     expect(adminHtml).not.toContain('>Not Configured<'); // One Center CRM localized cleanly
-    expect(adminHtml).toContain('40 đã có dữ liệu · 12 đã triển khai chờ chu kỳ');
-    expect(adminHtml).toContain('Mức độ sẵn sàng dữ liệu');
-    expect(adminHtml).toContain('Trạng thái hệ thống');
-    expect(adminHtml).toContain(
-      '22 bài học âm thanh chưa gắn liên kết tài nguyên (trên tổng 32 bài xuất bản)',
+    expect(adminHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
+    expect(adminHtml).not.toContain('Trạng thái hệ thống');
+
+    const adminOpsHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={adminData}
+        user={{ email: 'admin@shd.edu.vn', name: 'Nguyễn Quản Trị (Admin)', role: 'admin' }}
+        initialTab="operations"
+      />,
     );
+    expect(adminOpsHtml).toContain('40 chỉ số đã có dữ liệu đầy đủ');
+    expect(adminOpsHtml).toContain('Mức độ sẵn sàng dữ liệu');
+    expect(adminOpsHtml).toContain('Chưa kết nối');
+
+    const adminContentHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={adminData}
+        user={{ email: 'admin@shd.edu.vn', name: 'Nguyễn Quản Trị (Admin)', role: 'admin' }}
+        initialTab="content"
+      />,
+    );
+    expect(adminContentHtml).toContain('Tài nguyên Audio R2 đã xác minh');
+    expect(adminContentHtml).toContain('Bản nháp chờ xử lý');
 
     // Teacher UI ("Trung tâm học thuật" — Zero-PII, hides Tier 4 infra panels)
     const teacherHtml = renderToStaticMarkup(
@@ -411,6 +428,7 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
       />,
     );
     expect(teacherHtml).toContain('Trung tâm học thuật');
+    expect(teacherHtml).toContain('22/32 bài âm thanh thiếu tài nguyên');
     expect(teacherHtml).toContain('Đề chờ kiểm duyệt');
     expect(teacherHtml).toContain('Bài học xuất bản');
     expect(teacherHtml).toContain('Phân bố điểm thi (thang 100)');
@@ -463,7 +481,7 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     expect(dpoHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
     expect(dpoHtml).not.toContain('Trạng thái hệ thống');
 
-    // Auditor UI (Read-only executive overview INCLUDING Tier 4 infra)
+    // Auditor UI (Read-only executive overview; technical readiness & system health on 07. Vận hành)
     const auditorHtml = renderToStaticMarkup(
       <DashboardClient
         data={auditorData}
@@ -472,9 +490,19 @@ describe('P2-01 Role-Based Dashboard Foundation, UI Fixes & Extended SVG Charts'
     );
     expect(auditorHtml).toContain('Trung tâm điều hành · Giám sát');
     expect(auditorHtml).toContain('Chế độ kiểm toán chỉ đọc');
-    expect(auditorHtml).toContain('Mức độ sẵn sàng dữ liệu');
-    expect(auditorHtml).toContain('Trạng thái hệ thống');
+    expect(auditorHtml).not.toContain('Mức độ sẵn sàng dữ liệu');
+    expect(auditorHtml).not.toContain('Trạng thái hệ thống');
     expect(auditorHtml).not.toContain('bg-[#DA2527] px-3.5');
+
+    const auditorOpsHtml = renderToStaticMarkup(
+      <DashboardClient
+        data={auditorData}
+        user={{ email: 'auditor@shd.edu.vn', name: 'Kiểm toán viên', role: 'auditor' }}
+        initialTab="operations"
+      />,
+    );
+    expect(auditorOpsHtml).toContain('Mức độ sẵn sàng dữ liệu');
+    expect(auditorOpsHtml).toContain('PostgreSQL Database');
   });
 
   it('ScoreHistogramChart enforces continuous non-overlapping decimal intervals (0, 20, 20.5, 40.1, 60, 80, 80.5, 100)', () => {

@@ -1,20 +1,20 @@
 # SHD TỰ HỌC TIẾNG ĐỨC — MASTER SESSION HANDOFF
 
 > **Mục đích:** Tệp cầu nối ngữ cảnh duy nhất khi mở khung chat Antigravity mới (`1 Work Package = 1 Chat`).
-> **Cập nhật lần cuối:** 13/12/2026 · **Baseline Git:** `origin/main` @ `798b596e341393345240782c2aed844be6d4dd37` + **Working Tree `LI-QA-01` (chưa commit)**
-> **Trạng thái tổng thể:** Đã hoàn tất mã nguồn & kiểm định **`LI-QA-01`** trên **Docker `shd_test` (`0046`)**; đang giữ ở working tree chờ Product Owner duyệt commit/push và chạy `0046` lên Neon. Chưa đạt Commercial Production Ready (hoãn Cutover DB & Phase 4–7 tới trước Go-Live).
+> **Cập nhật lần cuối:** 17/12/2026 · **Baseline Git:** `origin/main` @ `b117bde67a901295c167b6c6d78cb62899028403` (`LI-BIZ-01A`)
+> **Trạng thái tổng thể:** **`LI-QA-01` (`0046`)** đã chạy sạch trên cả Neon & Docker; đã hoàn tất & phát hành **`LI-BIZ-01A`** (chỉ trong `apps/admin/**`) lên `origin/main` — sẵn sàng cho **`LI-BIZ-01B`**.
 
 ---
 
 ## 1. Kiến Trúc & Hạ Tầng Thực Tế
 
 - **Monorepo (`pnpm`):**
-  - `apps/web` (`@shd/web`): Web học viên miễn phí 100% (`tuhoctiengduc.shdeducation.vn`, Vercel `shd-tuhoctiengduc`).
+  - `apps/web` (`@shd/web`): Web học viên miễn phí 100% (`tuhoctiengduc.shdeducation.vn`, Vercel `shd-tuhoctiengduc`). **Không chạm trong `LI-BIZ-01A`.**
   - `apps/admin` (`@shd/admin`): SHD Learning Operations Center (port `3001`, Vercel `shd-tuhoctiengduc-quantri`, `noindex, nofollow`).
-  - `apps/worker`, `packages/{contracts,core,db,adapters}`: Tuân thủ `.dependency-cruiser.cjs`.
-- **Hai môi trường Database tách biệt:**
-  - **Docker Test DB (`127.0.0.1:5432/shd_test`):** Đã nâng cấp & kiểm thử sạch tại **Migration `0046`** (kèm rollback `0046 → 0045`).
-  - **Neon DB vận hành (Demo Stage):** Vẫn giữ nguyên tại **Migration `0045`** (`52/52` bảng, `17/17` views, `31` đề / `1.678` câu hỏi / `1.678` đáp án / `32` bài học). **Chưa chạy `0046` lên Neon.**
+  - `apps/worker`, `packages/{contracts,core,db,adapters}`: Tuân thủ `.dependency-cruiser.cjs`. **Không chạm trong `LI-BIZ-01A`.**
+- **Hai môi trường Database đều ở Migration `0046`:**
+  - **Neon DB vận hành (Demo Stage):** `0046` (`52/52` bảng, `17/17` views, `31` đề / `1.678` câu hỏi / `1.678` đáp án / `32` bài học). Không thay đổi trong `LI-BIZ-01A`.
+  - **Docker Test DB (`127.0.0.1:5432/shd_test`):** `0046` (`baseline-8` + `staff_users`).
 
 ---
 
@@ -22,36 +22,35 @@
 
 | Mốc | Trạng thái | Tóm tắt xác minh |
 | :--- | :---: | :--- |
-| **Phase 1–2 (`P2-01..06`, `0044`–`0045`)** | `origin/main` (`5cac960`) | 5 role workspaces, 7 tab Dashboard, 6 Security Barrier Views (`shd_analytics_owner`), hotfix `0045`. |
-| **Phase 3 (Event Tracking)** | `origin/main` (`798b596`) | `POST /api/v1/events` (`10` sự kiện), `LearningEventTracker`, Tab `03. Hành vi học`, Cohort Retention. |
-| **`LI-QA-01` (`0046`)** | **Working Tree (Đã test Docker)** | Cô lập `data_origin` (`production\|demo\|test\|legacy_unclassified`), dedupe DB `UNIQUE (event_id)` + `ON CONFLICT DO NOTHING` bảo toàn retry, chuẩn hóa `sessionId` (idle `>30m`), `lessonRunId` ghép cặp qua ngày, tách `Learning Active` vs `Platform Active`, loại ngày hôm nay chưa kết thúc (`GMT+7`) khỏi Retention + 2 phạm vi Visitor/Learner, cập nhật `DATA_READINESS_BREAKDOWN` (`40/12/8/5`). |
+| **Phase 1–3 + `LI-QA-01` (`0046`)** | `origin/main` (`79a0b26`) | `data_origin` isolation, `event_id` DB dedupe (`ON CONFLICT DO NOTHING`), `sessionId`, `lessonRunId`, Learning Active vs Platform, Cohort `GMT+7`. |
+| **`LI-BIZ-01A` (`apps/admin/**`)** | **`origin/main` (`b117bde`)** | Sắp 7 tab kinh doanh (`01. Tổng quan → 02. Tăng trưởng → ... → 07. Vận hành`); mặt tiền 4 tầng Executive (`Proposal V4.1` bar + 6 Business KPI Meta+Stripe + Trend switch + `Ưu tiên Kinh doanh hôm nay` + Cohort Funnel/Top Content); dời khối kỹ thuật/giáo vụ về `05/06/07`; drill-down URL `/leads` & `/students`; CSV UTF-8 BOM + Zero-PII `teacher`. |
 
 ---
 
 ## 3. Bản Đồ Mã Nguồn Trọng Yếu (Gắn `@` Trực Tiếp Khi Sửa)
 
-- **Database (`packages/db/`):** `src/schema/tables.ts`, `drizzle/0044..0046*.sql`, `drizzle/rollback/0044..0046*.down.sql`, `scripts/{check-drift,verify-p2-db-views,verify-p2-runtime-flows}.mjs`.
-- **Web Tracking (`apps/web/`):** `lib/learning-events-contract.ts`, `lib/learning-events-client.ts`, `lib/server/learning-events-service.ts`, `components/analytics/LearningEventTracker.tsx`, `app/api/v1/{events,attempts}/route.ts`. **7 tệp phòng thi đóng băng:** bảo vệ bởi `exam-ui-freeze-guard.test.ts` (`9/9 PASS`, cấm sửa).
-- **Admin Analytics (`apps/admin/`):** `lib/dashboard-analytics.ts`, `lib/server/{kpi-service,dashboard-deep-analytics}.ts`, `app/api/v1/dashboard/route.ts`, `components/{DashboardClient,dashboard/{AdminOverviewWorkspace,LearnerAnalyticsTab,LearningEngagementTab,SystemOperationsTab}}.tsx`.
-- **Báo cáo chi tiết:** `docs/admin/dashboard/LI_QA_01_IMPLEMENTATION_REPORT.md`.
+- **Admin UI & Export (`apps/admin/`):** `lib/{dashboard-analytics,csv-export}.ts`, `lib/server/{kpi-service,dashboard-deep-analytics,leads-service,students-service}.ts`, `app/{leads,students}/page.tsx`, `app/api/v1/students/route.ts`, `components/{DashboardClient,LeadsClient,StudentsClient}.tsx`, `components/dashboard/{AdminOverviewWorkspace,ExecutiveKpiCard,DashboardPreviewTabs,TeacherAcademicWorkspace,AcademicAnalyticsTab,ContentIntelligenceTab,SystemOperationsTab}.tsx`.
+- **Web Tracking (`apps/web/`, đóng băng ở `79a0b26`):** `lib/learning-events-*.ts`, `components/analytics/LearningEventTracker.tsx`. **7 tệp phòng thi đóng băng:** bảo vệ bởi `exam-ui-freeze-guard.test.ts` (`9/9 PASS`).
+- **Báo cáo & Ảnh chụp `LI-BIZ-01A`:** `docs/admin/dashboard/LI_BIZ_01A_UI_FLOW_REPORT.md`, `screenshots/desktop/li-biz-01a-{admin,teacher,advisor}-overview.png`.
 
 ---
 
-## 4. Bộ Lệnh Kiểm Định & Kết Quả Gần Nhất (`13/12/2026`)
+## 4. Bộ Lệnh Kiểm Định & Kết Quả Gần Nhất (`17/12/2026`)
 
-- **Static & Build:** `pnpm lint`, `pnpm typecheck`, `pnpm check:deps`, `pnpm check:secrets`, `pnpm --filter @shd/web build`, `pnpm --filter @shd/admin build` → **PASS (`0` lỗi)**.
-- **Tests:** `pnpm test` (`51` passed / `1` skipped DB integration offline; `290` tests PASS), `exam-ui-freeze-guard.test.ts` **`9/9 PASS`**.
-- **Docker `shd_test` (`0046`):** `check-drift.mjs --test --require-0044 --require-0045 --require-0046` **PASS**, Rollback `0046 → 0045` → Re-apply `0046` **PASS**, `verify-p2-db-views.mjs --with-rollback-reapply` **PASS**, `SHD_RUN_DB_INTEGRATION=1` **`2/2 PASS`**, `verify-p2-runtime-flows.mjs` **PASS**, Synthetic 4-origin + 3-session + overnight + dedupe E2E (`shd_app` + `shd_staff_api LOGIN`) **PASS (`0` lỗi `42501`)**.
+- **Phạm vi khóa cứng:** `git diff HEAD --name-only -- apps/web packages` → **Rỗng `100%`**.
+- **Static, Build & Tests:** `pnpm lint`, `pnpm typecheck`, `pnpm check:deps`, `pnpm check:secrets`, `pnpm --filter @shd/admin build` → **PASS (`0` lỗi)**; `apps/admin/tests` (**21 files / 97 tests PASS**, gồm `li-biz-01a-executive-console.test.tsx`); `pnpm test` PASS toàn monorepo.
+- **Playwright Docker `shd_test`:** `admin`, `teacher`, `advisor` `1366×768` Full-Page PASS (`0` lỗi `42501`), **`0px` tràn ngang** trên `1440×900`, `768×1024`, `390×844`; verify download CSV UTF-8 BOM (`EF BB BF`) và drill-down `/leads?tier=hot`, `/students?minScore=65&goalScope=ausbildung_18b`.
 
 ---
 
-## 5. Bước Kế Tiếp & Điểm Chặn Giữ Riêng Trước Go-Live
+## 5. Bước Kế Tiếp
 
-1. **Chờ duyệt phát hành `LI-QA-01`:** Product Owner duyệt working tree → áp dụng `0046` lên Neon (`pnpm db:migrate` + `check-drift.mjs`) → commit/push → UAT live trên Vercel theo checklist trong `LI_QA_01_IMPLEMENTATION_REPORT.md`.
-2. **Giữ riêng cho tiền Go-Live (ngoài `LI-QA-01`):** DB Cutover sang `LOGIN` quyền tối thiểu, chuyển repo GitHub `Private` + tách `serverGradingKeys`, xử lý `117` Audio thiếu byte size / `5` bài nộp rỗng cũ, và triển khai Phase 4–7 (One Center CRM thật, GA4/UTM, giám sát Uptime/Backup).
+1. **Duyệt phát hành `LI-BIZ-01A`:** Product Owner duyệt diff working tree → commit & push `main` để Vercel deploy `@shd/admin`.
+2. **Gói kế tiếp `LI-BIZ-01B`:** Thiết kế & triển khai UTM Dual-Touch (`First/Last Touch`), Sổ chi phí 3 tầng (`CPL/CAC/ROI`) và `PQL Scoring` thay thế trạng thái chờ trên Card 6.
+3. **Điểm chặn giữ riêng trước Go-Live:** DB Cutover sang `LOGIN` quyền tối thiểu, repo `Private` + tách `serverGradingKeys`, xử lý `117` Audio R2 thiếu byte size / `5` lượt nộp cũ, và Phase 4–7.
 
 ---
 
 ## 6. Quy Trình Bắt Buộc Cho Mọi Khung Chat Mới
 1. **Đầu phiên:** Chỉ đọc `docs/HANDOFF.md` và các tệp gắn `@` — không quét toàn repo hay `content/exams/*.json`.
-2. **An toàn:** Không sửa 7 tệp phòng thi đóng băng hoặc migrations `0000`–`0045`; mọi migration mới thử trên Docker `shd_test` trước; không tự ý `git commit`, `git push` hoặc migrate Neon khi chưa được duyệt.
+2. **An toàn:** Không sửa 7 tệp phòng thi đóng băng hoặc migrations `0000`–`0046`; không tự ý `git commit`, `git push` hoặc chạm Neon khi chưa được duyệt.

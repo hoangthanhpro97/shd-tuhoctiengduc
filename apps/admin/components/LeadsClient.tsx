@@ -101,22 +101,36 @@ function formatDateTime(value: string | null): string {
   return parsed.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 }
 
+export interface LeadsInitialFilters {
+  q?: string;
+  tier?: string;
+  lifecycleGroup?: string;
+  consentStatus?: string;
+  guardianStatus?: string;
+  crmStatus?: string;
+  source?: 'live' | 'demo';
+}
+
 export function LeadsClient({
   initialData,
   user,
+  initialFilters,
 }: {
   initialData: LeadsListResult;
   user: AdminUser;
+  initialFilters?: LeadsInitialFilters;
 }) {
   const [data, setData] = useState<LeadsListResult>(initialData);
   const [page, setPage] = useState(initialData.page);
-  const [query, setQuery] = useState('');
-  const [tierFilter, setTierFilter] = useState('all');
-  const [groupFilter, setGroupFilter] = useState('all');
-  const [consentFilter, setConsentFilter] = useState('all');
-  const [guardianFilter, setGuardianFilter] = useState('all');
-  const [crmFilter, setCrmFilter] = useState('all');
-  const [sourceMode, setSourceMode] = useState<'live' | 'demo'>(initialData.sourceMode);
+  const [query, setQuery] = useState(initialFilters?.q ?? '');
+  const [tierFilter, setTierFilter] = useState(initialFilters?.tier ?? 'all');
+  const [groupFilter, setGroupFilter] = useState(initialFilters?.lifecycleGroup ?? 'all');
+  const [consentFilter, setConsentFilter] = useState(initialFilters?.consentStatus ?? 'all');
+  const [guardianFilter, setGuardianFilter] = useState(initialFilters?.guardianStatus ?? 'all');
+  const [crmFilter, setCrmFilter] = useState(initialFilters?.crmStatus ?? 'all');
+  const [sourceMode, setSourceMode] = useState<'live' | 'demo'>(
+    initialFilters?.source ?? initialData.sourceMode,
+  );
 
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -170,6 +184,24 @@ export function LeadsClient({
         if (consentFilter !== 'all') sp.set('consentStatus', consentFilter);
         if (guardianFilter !== 'all') sp.set('guardianStatus', guardianFilter);
         if (crmFilter !== 'all') sp.set('crmStatus', crmFilter);
+
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          const syncKeys = [
+            ['q', query.trim()],
+            ['tier', tierFilter !== 'all' ? tierFilter : ''],
+            ['lifecycleGroup', groupFilter !== 'all' ? groupFilter : ''],
+            ['consentStatus', consentFilter !== 'all' ? consentFilter : ''],
+            ['guardianStatus', guardianFilter !== 'all' ? guardianFilter : ''],
+            ['crmStatus', crmFilter !== 'all' ? crmFilter : ''],
+            ['source', sourceMode === 'demo' ? 'demo' : ''],
+          ] as const;
+          for (const [key, val] of syncKeys) {
+            if (val) url.searchParams.set(key, val);
+            else url.searchParams.delete(key);
+          }
+          window.history.replaceState(null, '', url.toString());
+        }
 
         const res = await fetch(`/api/v1/leads?${sp.toString()}`, {
           cache: 'no-store',

@@ -18,6 +18,16 @@ export async function GET(request: NextRequest) {
       rawHasAttempts === 'with_attempts' || rawHasAttempts === 'no_attempts'
         ? rawHasAttempts
         : 'all';
+    const rawMinScore = sp.get('minScore');
+    const parsedMinScore =
+      rawMinScore !== null && rawMinScore.trim() !== '' ? Number(rawMinScore) : undefined;
+    const minScore =
+      parsedMinScore !== undefined && Number.isFinite(parsedMinScore) && parsedMinScore > 0
+        ? Math.min(100, Math.max(0, parsedMinScore))
+        : undefined;
+    const rawGoalScope = sp.get('goalScope');
+    const goalScope: 'all' | 'ausbildung_18b' =
+      rawGoalScope === 'ausbildung_18b' ? 'ausbildung_18b' : 'all';
 
     const result = await listStudents(
       {
@@ -25,6 +35,8 @@ export async function GET(request: NextRequest) {
         goal: sp.get('goal') ?? 'all',
         level: sp.get('level') ?? 'all',
         hasAttempts,
+        ...(minScore !== undefined ? { minScore } : {}),
+        ...(goalScope !== 'all' ? { goalScope } : {}),
         page: Number.isFinite(rawPage) ? rawPage : 1,
         pageSize: Number.isFinite(rawPageSize) ? rawPageSize : 20,
       },

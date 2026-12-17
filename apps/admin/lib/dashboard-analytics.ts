@@ -59,13 +59,13 @@ export interface DashboardTabDefinition {
 }
 
 export const ALL_DASHBOARD_TABS: readonly DashboardTabDefinition[] = [
-  { key: 'overview', label: 'Tổng quan', phaseNote: 'Phase 1 · Sẵn sàng' },
-  { key: 'learners', label: 'Học viên', phaseNote: 'Phase 2 · Dự kiến' },
-  { key: 'engagement', label: 'Hành vi học', phaseNote: 'Phase 3 · Event Tracking' },
-  { key: 'academic', label: 'Học thuật', phaseNote: 'Phase 1–2 · Top câu sai + chuẩn' },
-  { key: 'content', label: 'Học liệu', phaseNote: 'Phase 2 · Dự kiến' },
-  { key: 'growth', label: 'Tăng trưởng', phaseNote: 'Phase 2 · Phễu & Consent' },
-  { key: 'operations', label: 'Vận hành', phaseNote: 'Phase 2 · Hệ thống & Audit' },
+  { key: 'overview', label: '01. Tổng quan', phaseNote: 'Executive Growth Console' },
+  { key: 'growth', label: '02. Tăng trưởng', phaseNote: 'Phễu · Consent · Vòng đời' },
+  { key: 'learners', label: '03. Học viên', phaseNote: 'Visitor · Active Users · Cohort' },
+  { key: 'engagement', label: '04. Hành vi học', phaseNote: 'Event Tracking · Phiên học' },
+  { key: 'academic', label: '05. Học thuật', phaseNote: 'Điểm số · Top câu sai · Đối soát' },
+  { key: 'content', label: '06. Học liệu', phaseNote: 'Đề thi · Bài học · R2 Audio' },
+  { key: 'operations', label: '07. Vận hành', phaseNote: 'Hệ thống · Data Readiness · Audit' },
 ];
 
 export const DATA_READINESS_BREAKDOWN = {
@@ -301,6 +301,22 @@ export interface EngagementTrendPoint {
   activeMinutes: number;
   previousSessions: number | null;
   previousActiveMinutes: number | null;
+}
+
+export interface RawExecutiveActivityDailyRow {
+  day_vn: string;
+  learning_active_users: number;
+  consent_net: number;
+}
+
+export interface ExecutiveActivityTrendPoint {
+  dateKey: string;
+  label: string;
+  fullLabel: string;
+  learningActiveUsers: number;
+  consentNet: number;
+  previousLearningActiveUsers: number | null;
+  previousConsentNet: number | null;
 }
 
 export interface CohortRetentionBucket {
@@ -559,6 +575,30 @@ export function buildEngagementDailySeries(input: {
     activeMinutes: p.secondary,
     previousSessions: p.previousPrimary,
     previousActiveMinutes: p.previousSecondary,
+  }));
+}
+
+/**
+ * Builds daily Learning Active Users and Net Consent series in `Asia/Ho_Chi_Minh`.
+ */
+export function buildExecutiveActivityDailySeries(input: {
+  range: DashboardDateRange;
+  currentRows: readonly RawExecutiveActivityDailyRow[];
+  previousRows?: readonly RawExecutiveActivityDailyRow[];
+  now?: Date;
+}): ExecutiveActivityTrendPoint[] {
+  return buildPairedDailySeries({
+    ...input,
+    getPrimary: (r) => r?.learning_active_users ?? 0,
+    getSecondary: (r) => r?.consent_net ?? 0,
+  }).map((p) => ({
+    dateKey: p.dateKey,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    learningActiveUsers: p.primary,
+    consentNet: p.secondary,
+    previousLearningActiveUsers: p.previousPrimary,
+    previousConsentNet: p.previousSecondary,
   }));
 }
 
