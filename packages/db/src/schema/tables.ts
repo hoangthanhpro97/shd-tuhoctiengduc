@@ -438,6 +438,22 @@ export const visitors = pgTable(
     channelGroup: varchar('channel_group', { length: 32 }).notNull().default('direct'),
     deviceType: varchar('device_type', { length: 16 }),
     dataOrigin: varchar('data_origin', { length: 24 }).notNull().default('legacy_unclassified'),
+    learnerId: uuid('learner_id').references((): AnyPgColumn => learners.id, { onDelete: 'set null' }),
+    currentLevelCode: varchar('current_level_code', { length: 16 }).references(
+      () => levels.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    targetLevelCode: varchar('target_level_code', { length: 16 }).references(
+      () => levels.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    learningGoalCode: varchar('learning_goal_code', { length: 32 }).references(
+      () => learningGoals.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    preferredExamStandardCode: varchar('preferred_exam_standard_code', { length: 32 }),
+    expectedExamDate: date('expected_exam_date', { mode: 'string' }),
+    goalUpdatedAt: timestamp('goal_updated_at', { withTimezone: true, mode: 'date' }),
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
@@ -462,6 +478,17 @@ export const visitors = pgTable(
     index('idx_visitors_first_utm_campaign')
       .on(table.firstUtmCampaign, table.dataOrigin)
       .where(sql`${table.firstUtmCampaign} IS NOT NULL`),
+    check(
+      'chk_visitors_preferred_exam_standard',
+      sql`${table.preferredExamStandardCode} IS NULL OR ${table.preferredExamStandardCode} IN ('oesd', 'goethe', 'telc')`
+    ),
+    check(
+      'chk_visitors_expected_exam_date',
+      sql`${table.expectedExamDate} IS NULL OR (${table.expectedExamDate} >= DATE '2020-01-01' AND ${table.expectedExamDate} <= DATE '2040-12-31')`
+    ),
+    index('idx_visitors_learner_id')
+      .on(table.learnerId)
+      .where(sql`${table.learnerId} IS NOT NULL`),
   ]
 );
 
@@ -485,6 +512,12 @@ export const learners = pgTable(
       () => levels.code,
       { onUpdate: 'cascade', onDelete: 'set null' }
     ),
+    currentLevelCode: varchar('current_level_code', { length: 16 }).references(
+      () => levels.code,
+      { onUpdate: 'cascade', onDelete: 'set null' }
+    ),
+    preferredExamStandardCode: varchar('preferred_exam_standard_code', { length: 32 }),
+    expectedExamDate: date('expected_exam_date', { mode: 'string' }),
     academicNotes: text('academic_notes'),
     goalUpdatedAt: timestamp('goal_updated_at', { withTimezone: true, mode: 'date' }),
     goalUpdatedBy: varchar('goal_updated_by', { length: 160 }),
@@ -499,6 +532,14 @@ export const learners = pgTable(
     check(
       'chk_learner_under18_age',
       sql`(${table.isUnder18} = true AND ${table.ageGroup} = 'student_under18') OR (${table.isUnder18} = false AND ${table.ageGroup} != 'student_under18')`
+    ),
+    check(
+      'chk_learners_preferred_exam_standard',
+      sql`${table.preferredExamStandardCode} IS NULL OR ${table.preferredExamStandardCode} IN ('oesd', 'goethe', 'telc')`
+    ),
+    check(
+      'chk_learners_expected_exam_date',
+      sql`${table.expectedExamDate} IS NULL OR (${table.expectedExamDate} >= DATE '2020-01-01' AND ${table.expectedExamDate} <= DATE '2040-12-31')`
     ),
   ]
 );
@@ -1274,5 +1315,34 @@ export const marketingCostLedger = pgTable(
     index('idx_mcl_campaign_origin')
       .on(table.utmCampaign, table.dataOrigin)
       .where(sql`${table.utmCampaign} IS NOT NULL`),
+  ]
+);
+
+// 54. gift_code_redemptions (WP-WEB-01: Lịch sử/trạng thái kích hoạt Gift Code — INV-34)
+export const giftCodeRedemptions = pgTable(
+  'gift_code_redemptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    giftCode: varchar('gift_code', { length: 50 })
+      .notNull()
+      .references(() => giftCodes.code, { onUpdate: 'cascade', onDelete: 'restrict' }),
+    visitorId: uuid('visitor_id')
+      .notNull()
+      .references(() => visitors.id, { onDelete: 'cascade' }),
+    learnerId: uuid('learner_id').references(() => learners.id, { onDelete: 'set null' }),
+    daysGranted: integer('days_granted').notNull(),
+    status: varchar('status', { length: 24 }).notNull().default('active'),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (table) => [
+    check('chk_gcr_days_granted', sql`${table.daysGranted} > 0`),
+    check('chk_gcr_status', sql`${table.status} IN ('active', 'expired', 'revoked')`),
+    check('chk_gcr_dates', sql`${table.expiresAt} >= ${table.redeemedAt}`),
+    index('idx_gcr_visitor_redeemed').on(table.visitorId, table.redeemedAt),
+    index('idx_gcr_learner_redeemed')
+      .on(table.learnerId, table.redeemedAt)
+      .where(sql`${table.learnerId} IS NOT NULL`),
+    index('idx_gcr_code_redeemed').on(table.giftCode, table.redeemedAt),
   ]
 );

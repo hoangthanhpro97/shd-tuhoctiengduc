@@ -57,6 +57,7 @@ export const EXPECTED_SCHEMA_TABLES = [
   'gift_codes',
   'learning_lessons',
   'marketing_cost_ledger',
+  'gift_code_redemptions',
 ];
 
 export const BASELINE_VIEWS = [
@@ -123,6 +124,7 @@ export const PROTECTED_TABLES = [
   'content_reviews',
   'idempotency_keys',
   'marketing_cost_ledger',
+  'gift_code_redemptions',
 ];
 
 export function extractSchemaTablesFromSource(rootDir = process.cwd()) {
@@ -167,6 +169,7 @@ export async function checkDrift() {
   const require0045 = process.argv.includes('--require-0045');
   const require0046 = process.argv.includes('--require-0046');
   const require0047 = process.argv.includes('--require-0047');
+  const require0048 = process.argv.includes('--require-0048');
   const isTestTarget = process.argv.includes('--test');
   const connectionString = isTestTarget
     ? (
@@ -226,10 +229,24 @@ export async function checkDrift() {
     `,
       )
       .catch(() => ({ rows: [] }));
-    const effectiveExpectedTables =
-      require0047 || m0047AppliedRows.length > 0 || actualSet.has('marketing_cost_ledger')
-        ? EXPECTED_SCHEMA_TABLES
-        : EXPECTED_SCHEMA_TABLES.filter((t) => t !== 'marketing_cost_ledger');
+    const { rows: m0048AppliedRows } = await client
+      .query(
+        `
+      SELECT 1 FROM "__shd_migrations"
+      WHERE "name" = '0048_wp_web_01_student_hub_profile.sql'
+      LIMIT 1
+    `,
+      )
+      .catch(() => ({ rows: [] }));
+    const has0047Expected =
+      require0047 || m0047AppliedRows.length > 0 || actualSet.has('marketing_cost_ledger');
+    const has0048Expected =
+      require0048 || m0048AppliedRows.length > 0 || actualSet.has('gift_code_redemptions');
+    const effectiveExpectedTables = EXPECTED_SCHEMA_TABLES.filter((t) => {
+      if (t === 'marketing_cost_ledger' && !has0047Expected) return false;
+      if (t === 'gift_code_redemptions' && !has0048Expected) return false;
+      return true;
+    });
     const effectiveExpectedSet = new Set(effectiveExpectedTables);
     const missingTables = effectiveExpectedTables.filter((t) => !actualSet.has(t));
     const unexpectedTables = actualTables.filter((t) => !effectiveExpectedSet.has(t));
@@ -517,6 +534,69 @@ export async function checkDrift() {
       console.log('✓ Bất biến LI-BIZ-01B (0047): marketing_cost_ledger (INV-34 shd_ledger_admin), Dual-Touch UTM + data_origin trên visitors/leads/views & 4 RPC SECURITY DEFINER đạt chuẩn.');
     } else {
       console.log('ℹ️  Migration 0047 chưa áp dụng trên DB này; chạy với --require-0047 trên TEST_DATABASE_URL sau khi migrate 0047.');
+    }
+
+    const has0048Migration = m0048AppliedRows.length > 0;
+    if (require0048 && !has0048Migration) {
+      throw new Error('Drift detected: thiếu migration bắt buộc 0048_wp_web_01_student_hub_profile.sql (--require-0048).');
+    }
+
+    if (has0048Migration || require0048) {
+      const { rows: gcrOwnerRows } = await client.query(`
+        SELECT pg_get_userbyid(c.relowner) AS owner_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'gift_code_redemptions' AND c.relkind = 'r'
+      `);
+      if (gcrOwnerRows[0]?.owner_name !== 'shd_privacy_admin') {
+        throw new Error(`Drift detected: gift_code_redemptions phải thuộc owner shd_privacy_admin (thực tế: ${gcrOwnerRows[0]?.owner_name || 'none'}).`);
+      }
+
+      const appForbiddenSelect = await client.query(`
+        SELECT table_name, privilege_type
+        FROM information_schema.role_table_grants
+        WHERE table_schema = 'public'
+          AND grantee = 'shd_app'
+          AND privilege_type = 'SELECT'
+          AND table_name IN ('learners', 'guardians', 'learning_events', 'answer_keys', 'gift_code_redemptions')
+      `);
+      if ((appForbiddenSelect.rowCount ?? 0) > 0) {
+        throw new Error(
+          `Drift detected (0048): shd_app vẫn còn SELECT trực tiếp trên [${appForbiddenSelect.rows.map((r) => r.table_name).join(', ')}]`,
+        );
+      }
+
+      const { rows: rpc0048Rows } = await client.query(`
+        SELECT p.proname, pg_get_userbyid(p.proowner) AS owner_name, p.prosecdef
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+            'get_student_learning_hub',
+            'get_student_account_profile',
+            'update_student_account_goal',
+            'revoke_student_career_consent',
+            'redeem_gift_code_for_visitor'
+          )
+      `);
+      const rpc0048Map = new Map(rpc0048Rows.map((r) => [r.proname, r]));
+      const expected0048Owners = {
+        get_student_learning_hub: 'shd_auth_admin',
+        get_student_account_profile: 'shd_auth_admin',
+        update_student_account_goal: 'shd_auth_admin',
+        revoke_student_career_consent: 'shd_auth_admin',
+        redeem_gift_code_for_visitor: 'shd_privacy_admin',
+      };
+      for (const [fn, expectedOwner] of Object.entries(expected0048Owners)) {
+        const meta = rpc0048Map.get(fn);
+        if (!meta || !meta.prosecdef || meta.owner_name !== expectedOwner) {
+          throw new Error(`Drift detected (0048): RPC ${fn} thiếu hoặc sai SECURITY DEFINER/owner (${meta?.owner_name || 'missing'}).`);
+        }
+      }
+
+      console.log('✓ Bất biến WP-WEB-01 (0048): gift_code_redemptions (INV-34 shd_privacy_admin), zero direct SELECT (learners/guardians/learning_events/answer_keys) & 5 RPC SECURITY DEFINER đạt chuẩn.');
+    } else {
+      console.log('ℹ️  Migration 0048 chưa áp dụng trên DB này; chạy với --require-0048 trên TEST_DATABASE_URL sau khi migrate 0048.');
     }
 
     // 3. Kiểm tra Zero-Direct-Write trên 14 bảng bảo mật (INV-34)

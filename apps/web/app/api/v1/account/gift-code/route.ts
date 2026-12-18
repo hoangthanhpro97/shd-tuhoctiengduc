@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getAppPool } from '../../../../../lib/server/db';
+import {
+  getStudentAccountProfile,
+  redeemGiftCodeForVisitor,
+} from '../../../../../lib/server/student-account-service';
+import { mapDatabaseError, problemResponse } from '../../../../../lib/server/problems';
 import { ensureVisitor, getVisitorTokenHash } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -16,11 +20,47 @@ function withVisitorCookies(source: NextResponse, target: NextResponse): NextRes
   return target;
 }
 
+export async function GET(request: NextRequest) {
+  const tokenHash = getVisitorTokenHash(request);
+  if (!tokenHash) {
+    return NextResponse.json(
+      { activeGiftPass: null, items: [] },
+      { status: 200, headers: { 'cache-control': 'no-store' } },
+    );
+  }
+  try {
+    const profile = await getStudentAccountProfile(tokenHash);
+    return NextResponse.json(
+      {
+        activeGiftPass: profile.activeGiftPass,
+        items: profile.giftRedemptions,
+      },
+      { status: 200, headers: { 'cache-control': 'no-store' } },
+    );
+  } catch (error) {
+    console.error(
+      'gift-code GET failed:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+    return mapDatabaseError(error, '/api/v1/account/gift-code');
+  }
+}
+
 export async function POST(request: NextRequest) {
   const sessionResponse = new NextResponse();
-  const existingTokenHash = getVisitorTokenHash(request);
-  if (!existingTokenHash) {
-    await ensureVisitor(request, sessionResponse);
+  let tokenHash = getVisitorTokenHash(request);
+  try {
+    if (!tokenHash) {
+      tokenHash = await ensureVisitor(request, sessionResponse);
+    }
+  } catch {
+    return withVisitorCookies(
+      sessionResponse,
+      NextResponse.json(
+        { code: 'SERVICE_UNAVAILABLE', detail: 'Không thể khởi tạo phiên học tập.' },
+        { status: 503, headers: { 'cache-control': 'no-store' } },
+      ),
+    );
   }
 
   const body = GiftCodeSchema.safeParse(await request.json().catch(() => null));
@@ -35,48 +75,40 @@ export async function POST(request: NextRequest) {
   }
 
   const normalizedCode = body.data.code.toUpperCase();
-  const pool = getAppPool();
 
   try {
-    const updateRes = await pool.query<{ code: string; days_granted: number }>(
-      `UPDATE gift_codes
-          SET used_count = used_count + 1,
-              updated_at = NOW()
-        WHERE code = $1
-          AND is_active = true
-          AND (expires_at IS NULL OR expires_at > NOW())
-          AND used_count < max_uses
-        RETURNING code, days_granted`,
-      [normalizedCode],
-    );
-
-    const redeemed = updateRes.rows[0];
-    if (redeemed) {
+    const result = await redeemGiftCodeForVisitor(tokenHash, normalizedCode);
+    if (result.redeemed) {
       return withVisitorCookies(
         sessionResponse,
         NextResponse.json(
           {
             redeemed: true,
             code: 'GIFT_CODE_REDEEMED',
-            giftCode: redeemed.code,
-            daysGranted: redeemed.days_granted,
+            giftCode: result.giftCode,
+            daysGranted: result.daysGranted,
           },
           { status: 200, headers: { 'cache-control': 'no-store' } },
         ),
       );
     }
 
-    const existsRes = await pool.query<{ code: string }>(
-      `SELECT code FROM gift_codes WHERE code = $1`,
-      [normalizedCode],
-    );
-
-    if (existsRes.rows.length === 0) {
+    if (result.status === 'NOT_FOUND') {
       return withVisitorCookies(
         sessionResponse,
         NextResponse.json(
           { code: 'GIFT_CODE_NOT_FOUND', detail: 'Gift Code không tồn tại trên hệ thống.' },
           { status: 404, headers: { 'cache-control': 'no-store' } },
+        ),
+      );
+    }
+
+    if (result.status === 'INVALID') {
+      return withVisitorCookies(
+        sessionResponse,
+        NextResponse.json(
+          { code: 'VALIDATION_FAILED', detail: 'Gift Code không hợp lệ.' },
+          { status: 400, headers: { 'cache-control': 'no-store' } },
         ),
       );
     }
@@ -91,7 +123,13 @@ export async function POST(request: NextRequest) {
         { status: 410, headers: { 'cache-control': 'no-store' } },
       ),
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNAUTHORIZED')) {
+      return withVisitorCookies(
+        sessionResponse,
+        problemResponse(401, 'UNAUTHORIZED', 'Phiên không hợp lệ.', '/api/v1/account/gift-code') as NextResponse,
+      );
+    }
     return withVisitorCookies(
       sessionResponse,
       NextResponse.json(

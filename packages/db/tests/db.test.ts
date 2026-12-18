@@ -112,7 +112,7 @@ describe('DB Package', () => {
     expect(() => resolvePhoneHashPepper()).toThrow(/MISSING_OR_WEAK_PHONE_HASH_PEPPER/u);
   });
 
-  it('keeps scripts/check-drift.mjs EXPECTED_SCHEMA_TABLES synchronized with all 53 pgTable definitions', async () => {
+  it('keeps scripts/check-drift.mjs EXPECTED_SCHEMA_TABLES synchronized with all 54 pgTable definitions', async () => {
     const driftPath = resolve(repoRoot, 'scripts/check-drift.mjs');
     const driftMod = (await import(/* @vite-ignore */ driftPath)) as {
       EXPECTED_SCHEMA_TABLES: string[];
@@ -120,8 +120,8 @@ describe('DB Package', () => {
     };
 
     const schemaTables = driftMod.extractSchemaTablesFromSource(repoRoot);
-    expect(schemaTables).toHaveLength(53);
-    expect(driftMod.EXPECTED_SCHEMA_TABLES).toHaveLength(53);
+    expect(schemaTables).toHaveLength(54);
+    expect(driftMod.EXPECTED_SCHEMA_TABLES).toHaveLength(54);
     expect(new Set(driftMod.EXPECTED_SCHEMA_TABLES)).toEqual(new Set(schemaTables));
   });
 });

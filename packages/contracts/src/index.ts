@@ -1,3 +1,4 @@
+export * from './account.js';
 export * from './dialogue.js';
 export * from './exam.js';
 export * from './fixture.js';

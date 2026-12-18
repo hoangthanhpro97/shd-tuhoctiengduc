@@ -77,11 +77,19 @@ async function main() {
 
   const pgHost = env.POSTGRES_HOST && env.POSTGRES_HOST !== 'postgres' ? env.POSTGRES_HOST : '127.0.0.1';
   const pgPort = env.POSTGRES_PORT || '5432';
-  const baseParams = `${pgHost}:${pgPort}/shd_test?sslmode=disable`;
+  const buildLocalPgUri = (roleUser, rolePass) => {
+    const uri = new URL('postgresql://127.0.0.1:5432/shd_test');
+    uri.username = roleUser;
+    uri.password = rolePass;
+    uri.hostname = pgHost;
+    uri.port = String(pgPort);
+    uri.search = '?sslmode=disable';
+    return uri.toString();
+  };
 
-  const migratorUrl = `postgresql://shd_migrator:${migPw}@${baseParams}`;
-  const appUrl = `postgresql://shd_app:${appPw}@${baseParams}`;
-  const staffUrl = `postgresql://shd_staff_api:${staffPw}@${baseParams}`;
+  const migratorUrl = buildLocalPgUri('shd_migrator', migPw);
+  const appUrl = buildLocalPgUri('shd_app', appPw);
+  const staffUrl = buildLocalPgUri('shd_staff_api', staffPw);
 
   const migPool = new pg.Pool({ connectionString: migratorUrl });
   const appPool = new pg.Pool({ connectionString: appUrl });

@@ -26,9 +26,12 @@ export function AuthModal({ onClose, onAuthenticated, message }: { onClose: () =
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
 
-  function complete(emailAddress = email) {
+  function complete(emailAddress = email, initServerVisitor = true) {
     const firstPart = emailAddress.split('@')[0].replace(/[._-]+/g, ' ').trim();
     const name = firstPart ? firstPart.split(' ').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ') : undefined;
+    if (initServerVisitor && typeof window !== 'undefined') {
+      void fetch('/api/v1/account/profile?init=1', { cache: 'no-store' }).catch(() => undefined);
+    }
     signIn({ email: emailAddress || undefined, name });
     onAuthenticated?.();
     onClose();
@@ -40,7 +43,7 @@ export function AuthModal({ onClose, onAuthenticated, message }: { onClose: () =
     try {
       const response = await fetch('/api/auth/google?mode=mock', { redirect: 'manual' });
       if (!response.ok && response.status !== 302 && response.status !== 307) throw new Error('Không thể kết nối với Google.');
-      complete('minhanh@gmail.com');
+      complete('minhanh@gmail.com', false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể đăng nhập.');
       setBusy(false);

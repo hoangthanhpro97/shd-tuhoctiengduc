@@ -1,0 +1,20 @@
+# Báo cáo Triển khai `WP-WEB-01` — Không gian Học tập (`/hoc-tap`) & Tài khoản (`/tai-khoan`)
+
+## 1. Tóm tắt thay đổi theo tầng
+- **Database (`packages/db` — Migration `0048` + Rollback):**
+  - Thêm [0048_wp_web_01_student_hub_profile.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/0048_wp_web_01_student_hub_profile.sql) và rollback [0048_wp_web_01_student_hub_profile.down.sql](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/drizzle/rollback/0048_wp_web_01_student_hub_profile.down.sql).
+  - Mở rộng mục tiêu học tập trên `learners` & `visitors` (`current_level_code`, `target_level_code`, `learning_goal_code`, `preferred_exam_standard_code`, `expected_exam_date`, `visitors.learner_id`) trong [tables.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/db/src/schema/tables.ts).
+  - Bổ sung bảng `gift_code_redemptions` (`INV-34`, owner `shd_privacy_admin`) lưu lịch sử & hạn dùng kích hoạt Gift Code thực tế.
+  - Bổ sung 5 RPC `SECURITY DEFINER` cho `shd_app`: `get_student_learning_hub`, `get_student_account_profile`, `update_student_account_goal`, `revoke_student_career_consent`, `redeem_gift_code_for_visitor`; bảo toàn chặn `SELECT` trực tiếp của `shd_app` trên `learners`, `guardians`, `learning_events`, `answer_keys`, `gift_code_redemptions`.
+- **Contracts & Backend (`packages/contracts` + `@shd/web`):**
+  - Định nghĩa schema strict chống IDOR/mass-assignment tại [account.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/packages/contracts/src/account.ts).
+  - Triển khai [learning-analytics.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/lib/account/learning-analytics.ts) và [student-account-service.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/lib/server/student-account-service.ts): tính Streak (`Asia/Ho_Chi_Minh`) từ `exam_attempts` + `learning_events` lọc chuẩn `data_origin` theo `SHD_RUNTIME_STAGE`, tách `Full Test` vs `Luyện kỹ năng`, phân tích kỹ năng/`Teil` yếu nhất từ `results` & `result_section_scores` và gợi ý 2–3 đề thi/bài Diktat thật.
+  - API Routes chống IDOR (chỉ đọc định danh từ HttpOnly `shd_visitor` cookie): [learning-hub/route.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/app/api/v1/account/learning-hub/route.ts), [profile/route.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/app/api/v1/account/profile/route.ts), [consents/route.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/app/api/v1/account/consents/route.ts), [gift-code/route.ts](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/app/api/v1/account/gift-code/route.ts).
+- **Frontend UI (`@shd/web`):**
+  - Nối dữ liệu thật 100% lên `/hoc-tap` ([LearningDashboardClient.tsx](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/components/learning/LearningDashboardClient.tsx)) và `/tai-khoan` ([tai-khoan/page.tsx](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/app/(public)/tai-khoan/page.tsx), [AccountSecurityCard.tsx](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/components/account/AccountSecurityCard.tsx), [GiftCodeCard.tsx](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/apps/web/components/account/GiftCodeCard.tsx)), gỡ toàn bộ số mẫu giả và hiển thị Trung tâm Quyền riêng tư Luật 91/2025/QH15 + opt-out.
+
+## 2. Kết quả Kiểm định
+- **Docker `shd_test` Migration `0048`:** Áp dụng + Rollback `0048 → 0047` + Re-apply `0048` thành công; `check-drift.mjs --test --require-0046 --require-0047 --require-0048` PASS (`54/54` bảng, `17/17` views).
+- **DB Integration:** `SHD_RUN_DB_INTEGRATION=1` PASS (`8/8` files, `21/21` tests).
+- **E2E `verify-wp-web-01.mjs` dưới `shd_app LOGIN`:** PASS (`0` lỗi `42501`, cô lập Học viên A/B, chống IDOR `400/403/401`, Streak `3 ngày`, kỹ năng yếu `Hören`, `learning_goals`, Gift Code, Consent opt-out + `data_requests`/`audit_logs`, Playwright `390×844` và `1366×768` `0px` tràn ngang).
+- **Phòng thi đóng băng & Phạm vi:** `exam-ui-freeze-guard.test.ts` `9/9 PASS`; `apps/admin/**` nguyên vẹn; Neon DB vẫn ở `0047` (chưa migrate `0048`).
