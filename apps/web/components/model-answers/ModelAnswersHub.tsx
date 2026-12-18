@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Mic2, PenLine, RotateCcw, Search } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Mic2, PenLine, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { SpeakingTask, WritingTask } from '@shd/contracts';
@@ -112,6 +112,7 @@ export function ModelAnswersHub({
   const [levels, setLevels] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const toggleValue = (setter: React.Dispatch<React.SetStateAction<string[]>>, value: string) => {
     setPage(1);
@@ -139,13 +140,14 @@ export function ModelAnswersHub({
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const hasFilters = Boolean(query || levels.length || providers.length);
+  const activeFilterCount = levels.length + providers.length;
+  const hasFilters = Boolean(query || activeFilterCount);
 
   const speakingCount = allSampleItems.filter((item) => item.skill === 'speaking').length;
   const writingCount = allSampleItems.filter((item) => item.skill === 'writing').length;
 
   return (
-    <main className="bg-white">
+    <main className="overflow-x-clip bg-white">
       <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-12 pt-24 text-center sm:pt-28">
         <TopAnnouncementBar placement="hero" />
         <h1 className="text-3xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[48px]">
@@ -189,13 +191,13 @@ export function ModelAnswersHub({
               role="tab"
               aria-selected={tab === 'speaking'}
               onClick={() => { setTab('speaking'); setPage(1); }}
-              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all sm:flex-initial ${
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition-all sm:min-h-0 sm:flex-initial sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 tab === 'speaking'
                   ? 'bg-[#da2527] text-white shadow-xs'
                   : 'text-slate-600 hover:text-[#da2527]'
               }`}
             >
-              <Mic2 size={14} aria-hidden="true" />
+              <Mic2 size={14} aria-hidden="true" className="hidden shrink-0 sm:inline" />
               <span>Sprechen ({speakingCount})</span>
             </button>
             <button
@@ -203,13 +205,13 @@ export function ModelAnswersHub({
               role="tab"
               aria-selected={tab === 'writing'}
               onClick={() => { setTab('writing'); setPage(1); }}
-              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all sm:flex-initial ${
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition-all sm:min-h-0 sm:flex-initial sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 tab === 'writing'
                   ? 'bg-[#da2527] text-white shadow-xs'
                   : 'text-slate-600 hover:text-[#da2527]'
               }`}
             >
-              <PenLine size={14} aria-hidden="true" />
+              <PenLine size={14} aria-hidden="true" className="hidden shrink-0 sm:inline" />
               <span>Schreiben ({writingCount})</span>
             </button>
             <button
@@ -217,7 +219,7 @@ export function ModelAnswersHub({
               role="tab"
               aria-selected={tab === 'all'}
               onClick={() => { setTab('all'); setPage(1); }}
-              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all sm:flex-initial ${
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition-all sm:min-h-0 sm:flex-initial sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 tab === 'all'
                   ? 'bg-[#da2527] text-white shadow-xs'
                   : 'text-slate-600 hover:text-[#da2527]'
@@ -237,18 +239,36 @@ export function ModelAnswersHub({
                 value={query}
                 onChange={(event) => { setPage(1); setQuery(event.target.value); }}
                 placeholder="Tìm chủ đề, dạng bài hoặc từ khóa"
-                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition focus:border-[#da2527]"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-[#da2527] sm:text-xs"
               />
             </label>
 
-            <div className="mt-4 space-y-6 rounded-2xl border border-slate-200 bg-white p-5">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((value) => !value)}
+              aria-expanded={mobileFiltersOpen}
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:border-[#da2527] lg:hidden"
+            >
+              <span className="inline-flex items-center gap-2">
+                <SlidersHorizontal size={15} aria-hidden="true" className="text-[#da2527]" />
+                <span>Bộ lọc bài mẫu</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#da2527] px-1.5 text-[10px] font-extrabold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${mobileFiltersOpen ? 'rotate-180 text-[#da2527]' : ''}`} />
+            </button>
+
+            <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} mt-3 space-y-6 rounded-2xl border border-slate-200 bg-white p-5 lg:mt-4 lg:block`}>
               <fieldset className="space-y-2.5">
                 <legend className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-500">Trình độ CEFR</legend>
-                <div className="grid gap-2">
+                <div className="grid gap-1 sm:gap-2">
                   {levelOptions.map((choice) => {
                     const isDisabled = 'note' in choice && Boolean(choice.note);
                     return (
-                      <label key={choice.value} className={`flex items-center gap-2 text-sm ${isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                      <label key={choice.value} className={`flex min-h-[44px] items-center gap-2.5 text-sm sm:min-h-0 sm:gap-2 ${isDisabled ? 'text-slate-400' : 'cursor-pointer text-slate-700'}`}>
                         <input
                           type="checkbox"
                           checked={levels.includes(choice.value)}
@@ -266,11 +286,11 @@ export function ModelAnswersHub({
 
               <fieldset className="space-y-2.5">
                 <legend className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-500">Chuẩn khảo thí</legend>
-                <div className="grid gap-2">
+                <div className="grid gap-1 sm:gap-2">
                   {providerOptions.map((choice) => {
                     const isDisabled = 'note' in choice && Boolean(choice.note);
                     return (
-                      <label key={choice.value} className={`flex items-center gap-2 text-sm ${isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                      <label key={choice.value} className={`flex min-h-[44px] items-center gap-2.5 text-sm sm:min-h-0 sm:gap-2 ${isDisabled ? 'text-slate-400' : 'cursor-pointer text-slate-700'}`}>
                         <input
                           type="checkbox"
                           checked={providers.includes(choice.value)}
@@ -290,7 +310,7 @@ export function ModelAnswersHub({
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#da2527] hover:underline sm:min-h-0"
                 >
                   <RotateCcw size={13} aria-hidden="true" /> Đặt lại bộ lọc
                 </button>
@@ -330,13 +350,13 @@ export function ModelAnswersHub({
             )}
 
             {pageCount > 1 && (
-              <nav className="mt-10 flex items-center justify-center gap-1.5" aria-label="Phân trang bài mẫu">
+              <nav className="mt-10 flex flex-wrap items-center justify-center gap-2 sm:gap-1.5" aria-label="Phân trang bài mẫu">
                 <button
                   type="button"
                   disabled={currentPage === 1}
                   onClick={() => setPage(currentPage - 1)}
                   aria-label="Trang trước"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:w-8"
                 >
                   <ChevronLeft size={14} />
                 </button>
@@ -346,7 +366,7 @@ export function ModelAnswersHub({
                     type="button"
                     aria-current={itemPage === currentPage ? 'page' : undefined}
                     onClick={() => setPage(itemPage)}
-                    className={`h-8 min-w-8 rounded-lg border px-2 text-xs font-bold ${
+                    className={`h-11 min-w-11 rounded-lg border px-2 text-xs font-bold sm:h-8 sm:min-w-8 ${
                       itemPage === currentPage
                         ? 'border-[#da2527] bg-[#da2527] text-white'
                         : 'border-slate-200 bg-white text-slate-600 hover:border-[#da2527] hover:text-[#da2527]'
@@ -360,7 +380,7 @@ export function ModelAnswersHub({
                   disabled={currentPage === pageCount}
                   onClick={() => setPage(currentPage + 1)}
                   aria-label="Trang sau"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:w-8"
                 >
                   <ChevronRight size={14} />
                 </button>

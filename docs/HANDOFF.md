@@ -1,17 +1,27 @@
 # SHD TỰ HỌC TIẾNG ĐỨC — HANDOFF
 
-## 1. Mốc hiện tại
-- **Release mới nhất:** `WP-WEB-01` — Nối dữ liệu DB thật cho `/hoc-tap` & `/tai-khoan`.
-- **Commit code `WP-WEB-01`:** `fe9198f` (`main`, sau `LI-BIZ-01B` `15427df` / `900da2b`).
-- **Docker `shd_test`:** Đã áp dụng `0048_wp_web_01_student_hub_profile.sql` (`54/54` bảng, `17/17` views, `verify-wp-web-01.mjs` PASS).
-- **Neon DB (`shd_tuhoctiengduc`):** Đã nâng cấp từ `0047` lên `0048_wp_web_01_student_hub_profile.sql` và vượt qua toàn bộ postflight (`verify-seed`: `31/1678/1678`, `check-drift --require-0046 --require-0047 --require-0048`: `54/54` bảng & `17/17` views, `shd_app` gọi được `get_student_learning_hub` / `get_student_account_profile` và bị chặn `42501` trên `learners`, `guardians`, `learning_events`, `gift_code_redemptions`).
-- **Kho học liệu:** 31 bộ đề / 1.678 câu hỏi / 1.678 đáp án / 32 bài học.
+- **Branch / HEAD:** `main` @ `acef231` (đồng bộ `origin/main`).
+- **Database:** `0` migration mới. Docker `shd_test` & Neon cùng ở Migration `0048` (`54/54` bảng, `17/17` views).
 
-## 2. Phạm vi đã hoàn thành trong `WP-WEB-01`
-- **Database (`0048` + `.down.sql`):** Bảng `gift_code_redemptions` (`INV-34`), cột mục tiêu trên `learners`/`visitors`, 5 RPC `SECURITY DEFINER` cho `shd_app`.
-- **`@shd/web`:** Nối 100% `/hoc-tap` (Streak VN, thời gian học, kỹ năng/`Teil` tách `Full Test` vs `Luyện kỹ năng`, gợi ý ôn tiếp, lịch sử) và `/tai-khoan` (Mục tiêu CEFR/ngày thi, Gift Code + lịch sử DB, Trung tâm Quyền riêng tư Luật 91/2025/QH15 + opt-out) chống IDOR, responsive `390×844` & `1366×768` (`0px` tràn ngang).
-- **Báo cáo chi tiết:** [WP_WEB_01_STUDENT_HUB_REPORT.md](file:///c:/Users/Editer%20SHB/shd-tuhoctiengduc/docs/web/WP_WEB_01_STUDENT_HUB_REPORT.md).
+## Trạng thái hiện tại: `WP-SEO-01` (Working tree — chờ PO duyệt)
+- **Phạm vi:** Chỉ sửa `apps/web/**` + `docs/web/WP_SEO_01_GEO_MOBILE_REPORT.md` + `docs/HANDOFF.md`. Không chạm `apps/admin/**`, `packages/**`, hay 7 tệp phòng thi đóng băng.
+- **SEO nền tảng:**
+  - Thêm `apps/web/app/robots.ts` (chặn `/api/`, `/lam-bai/`, `/ket-qua/`, `/tai-khoan`, `/hoc-tap`).
+  - Thêm `apps/web/app/sitemap.ts` (`force-dynamic`) + `apps/web/lib/seo/sitemap-builder.ts` sinh động từ DB/catalog thật, lọc bỏ `draft`/`archived`/`is_active=false` qua `listNonPublishedExamSlugsFromDatabase` & `listNonPublishedLearningSlugsFromDatabase`.
+  - Thêm `apps/web/lib/seo/metadata.ts` (`canonical`, `hreflang="vi-VN"`, OG, Twitter, `NOINDEX_ROBOTS`, `OSD_STABILITY_NOTE`, `EXAM_TRADEMARK_DISCLAIMER`).
+- **GEO / AI Search (JSON-LD — Zero Answer-Key Leak):**
+  - Thêm `apps/web/lib/seo/structured-data.ts` & `apps/web/components/seo/JsonLd.tsx` (escape `</script>` XSS, allowlist-only + lọc khóa đáp án/lời giải khóa).
+  - Nhúng `Organization`/`EducationalOrganization`/`WebSite`, `BreadcrumbList`, `Quiz` + `FAQPage` (ÖSD/Goethe/telc & `/de-thi/[slug]`), `Course`/`LearningResource` (`isAccessibleForFree: true`, không niêm yết giá).
+  - Gắn `EXAM_TRADEMARK_DISCLAIMER` tại `SiteFooter.tsx` và `noindex` cho toàn bộ tuyến riêng tư/phòng thi/đáp án.
+- **Mobile-first (`390×844`):**
+  - Khóa `overflow-x-clip`, chuẩn hóa vùng chạm `>= 44px`, sửa sidebar `sticky` → `lg:sticky` trên `bai-mau-sprechen/[slug]`, gom bộ lọc di động (có bộ đếm), xếp `ExamSectionMatrix` 2 cột + CTA dính đáy trên `/de-thi/[slug]`, chỉnh `ShadowingWorkspace` & `.result-*` trong `globals.css`. Giữ nguyên desktop `1366×768`.
 
-## 3. Bước tiếp theo
-- Smoke test 3 bước trên Vercel live (`/hoc-tap`, `/tai-khoan` cập nhật mục tiêu & kiểm tra Trung tâm Quyền riêng tư).
-- Lưu ý cấu hình môi trường: giữ nguyên file `.env` local khi vận hành.
+## Kiểm định đã PASS
+- `git diff HEAD --name-only -- apps/admin packages`: rỗng.
+- `exam-ui-freeze-guard.test.ts`: `9/9 PASS`; `wp-seo-01-geo-mobile.test.tsx`: `7/7 PASS`.
+- `pnpm test`: `58 passed | 1 skipped (59)`, `319 passed | 2 skipped (321)`.
+- `pnpm lint` (`0` lỗi), `pnpm typecheck`, `pnpm check:deps`, `pnpm check:secrets` + scan tệp mới (`0` vi phạm), `pnpm --filter @shd/web build`.
+- Playwright trên Docker `shd_test` (`shd_app`, `0` fallback DB, `0` lỗi `42501`): `/robots.txt` `200`, `/sitemap.xml` `200` (`378` URL), 16/16 tuyến công khai `0px` tràn ngang (`390×844` & `1366×768`), JSON-LD/canonical/hreflang hợp lệ, 3/3 tuyến riêng tư có `noindex`.
+
+## Việc tiếp theo
+- Chờ PO duyệt báo cáo `docs/web/WP_SEO_01_GEO_MOBILE_REPORT.md` để chốt commit & push `WP-SEO-01` (không cần migrate Neon).

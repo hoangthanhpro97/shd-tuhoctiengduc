@@ -8,6 +8,7 @@ import {
   sanitizeContactHref,
   type NavigationFooterClientConfig,
 } from '../lib/public-site-settings';
+import { EXAM_TRADEMARK_DISCLAIMER } from '../lib/seo/metadata';
 
 export function SiteFooter({
   defaultHotline,
@@ -178,7 +179,11 @@ export function SiteFooter({
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-slate-800 pt-6 text-[11px] text-slate-500 sm:flex-row sm:items-center">
+        <p className="mt-10 border-t border-slate-800/80 pt-5 text-[11px] leading-relaxed text-slate-400">
+          {EXAM_TRADEMARK_DISCLAIMER}
+        </p>
+
+        <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-slate-800 pt-5 text-[11px] text-slate-500 sm:flex-row sm:items-center">
           <span>{activeConfig.copyrightText}</span>
           <div className="flex items-center gap-4">
             <Link href={privacyHref} className="hover:text-slate-300">

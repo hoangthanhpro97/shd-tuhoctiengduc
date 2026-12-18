@@ -1,8 +1,15 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ExamFullKeyView } from '../../../../../components/exam/ExamFullKeyView';
+import { NOINDEX_ROBOTS } from '../../../../../lib/seo/metadata';
 import { getExamStudyPayload, type StudySkill } from '../../../../../lib/server/exam-answer-key-loader';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Đề và đáp án ôn tập',
+  robots: NOINDEX_ROBOTS,
+};
 
 export default async function FullKeyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ skill?: string }> }) {
   const { slug } = await params;

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, Clock3, ListChecks } from 'lucide-react';
+import { OSD_STABILITY_NOTE } from '../../lib/seo/metadata';
 import type { PublicExamSummary } from '../../lib/server/exam-content-loader';
 import { ExamBookCover } from './ExamBookCover';
 
@@ -27,7 +28,7 @@ function SummaryExamCard({ exam, provider }: { exam: PublicExamSummary; provider
           title={exam.title}
         />
       </Link>
-      <div className="provider-exam-card-body">
+      <div className="provider-exam-card-body min-w-0">
         <div className="provider-exam-card-kicker">{providerNames[provider]} Zertifikat {exam.cefrLevel}</div>
         <h3>{exam.title}</h3>
         <div className="provider-exam-card-meta"><span><ListChecks size={14} /> {exam.questionCount} câu</span><span><Clock3 size={14} /> {exam.durationMinutes} phút</span></div>
@@ -53,12 +54,17 @@ function ComingSoonLevel({ provider, level }: { provider: Exclude<ProviderKey, '
 export function ExamProviderSummary({ provider, exams }: { provider: ProviderKey; exams: PublicExamSummary[] }) {
   const levels: Array<'B1' | 'B2'> = ['B1', 'B2'];
   return (
-    <main className="provider-summary-page">
+    <main className="provider-summary-page overflow-x-clip">
       <div className="container">
         <header className="provider-summary-hero">
           <p className="eyebrow">Chuẩn khảo thí · {providerNames[provider]}</p>
           <h1>{providerNames[provider]} Online-Test</h1>
           <p>Chọn cấp độ để xem cấu trúc bài thi, thời lượng và các bộ đề luyện tập được tổ chức theo chuẩn khảo thí.</p>
+          {provider === 'telc' && (
+            <p className="mt-3 max-w-2xl rounded-xl border border-slate-200 bg-white/90 px-4 py-3 text-xs leading-relaxed text-slate-600">
+              {OSD_STABILITY_NOTE}
+            </p>
+          )}
           <nav className="provider-summary-nav" aria-label={`Cấp độ ${providerNames[provider]}`}>
             {levels.map((level) => <a href={`#${level.toLowerCase()}`} key={level}>{providerNames[provider]} {level} <ArrowRight size={14} /></a>)}
           </nav>

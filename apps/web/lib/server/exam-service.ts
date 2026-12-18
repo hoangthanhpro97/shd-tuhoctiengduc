@@ -85,6 +85,22 @@ export async function listPublishedExamsFromDatabase(): Promise<PublicExamSummar
   }
 }
 
+export async function listNonPublishedExamSlugsFromDatabase(): Promise<Set<string>> {
+  try {
+    const result = await getAppPool().query<{ slug: string }>(
+      `SELECT DISTINCT e.slug
+         FROM exams e
+         LEFT JOIN exam_versions ev ON ev.exam_id = e.id AND ev.status = 'published'
+        WHERE e.is_active = false
+           OR ev.id IS NULL`,
+    );
+    return new Set(result.rows.map((row) => row.slug).filter(Boolean));
+  } catch (error) {
+    console.warn('Unable to query non-published exam slugs from DB:', error instanceof Error ? error.message : error);
+    return new Set();
+  }
+}
+
 export async function getPublicExamBySlug(slug: string) {
   try {
     const resolvedSlugs = examSlugCandidates(slug);

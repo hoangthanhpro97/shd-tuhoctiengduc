@@ -91,7 +91,7 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
       : `${title} với ${testCount} đề thi ÖSD Lesen & Hören được thiết kế chuẩn định dạng Viện Khảo thí ÖSD Áo dưới dạng bài thi thử Online-Test kèm Answer Key, giải thích chi tiết bằng phương pháp độc quyền SHD Kontext-Methode, danh sách từ vựng trọng tâm (Wortschatz) và Free PDF Download.`;
 
   return (
-    <main className="min-h-screen overflow-x-clip bg-gradient-to-b from-[#fde8e8]/70 via-[#fef2f2]/45 to-white pb-16">
+    <main className="min-h-screen overflow-x-clip bg-gradient-to-b from-[#fde8e8]/70 via-[#fef2f2]/45 to-white pb-24 sm:pb-16">
       <div className="mx-auto max-w-6xl px-4 pt-6 sm:pt-8">
         <nav className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
           <Link href="/" className="hover:text-[#da2527]">Trang chủ</Link>
@@ -126,10 +126,10 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
                 <p className="mt-3 text-xs font-bold leading-relaxed text-slate-600 sm:text-sm">{testCount} bài test · 2 kỹ năng Lesen &amp; Hören · {exam.examMetadata.passPercentage}% đạt</p>
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-500">Chia sẻ</span>
-                  <button type="button" onClick={share} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 transition-colors hover:border-[#da2527] hover:text-[#da2527]">
+                  <button type="button" onClick={share} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-600 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0 sm:h-8 sm:px-3">
                     {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />} {copied ? 'Đã sao chép' : 'Sao chép link'}
                   </button>
-                  <button type="button" onClick={downloadPdf} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-[#da2527] transition-colors hover:border-[#da2527] hover:bg-rose-50"><Download size={13} /> Free PDF Download {!user && <LockKeyhole size={11} />}</button>
+                  <button type="button" onClick={downloadPdf} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-bold text-[#da2527] transition-colors hover:border-[#da2527] hover:bg-rose-50 sm:min-h-0 sm:h-8 sm:px-3"><Download size={13} /> Free PDF Download {!user && <LockKeyhole size={11} />}</button>
                 </div>
                 <p className="mt-5 max-w-2xl text-sm leading-relaxed text-slate-600">{academicDescription}</p>
               </div>
@@ -166,6 +166,14 @@ export function ExamDetailView({ exam, requestedSlug, bookSet, tests, relatedBoo
         </section>
       )}
       {authOpen && <AuthModal message={pdfMessage ? 'Đăng ký miễn phí để tải trọn bộ đề PDF & danh sách từ vựng' : undefined} onClose={() => { setAuthOpen(false); setPdfMessage(false); }} />}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-2.5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-sm sm:hidden">
+        <a
+          href="#exam-tests-matrix"
+          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#da2527] px-5 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]"
+        >
+          Chọn bài test &amp; Bắt đầu làm bài
+        </a>
+      </div>
     </main>
   );
 }

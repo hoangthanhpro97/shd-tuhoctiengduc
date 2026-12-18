@@ -3,6 +3,14 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { FloatingSupportBar } from '../components/layout/FloatingSupportBar';
 import { WebAttributionTracker } from '../components/analytics/WebAttributionTracker';
+import {
+  DEFAULT_OG_IMAGE,
+  SITE_DEFAULT_DESCRIPTION,
+  SITE_DEFAULT_TITLE,
+  SITE_NAME,
+  getSiteUrl,
+  toAbsoluteUrl,
+} from '../lib/seo/metadata';
 
 const montserrat = localFont({
   src: [
@@ -16,8 +24,39 @@ const montserrat = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'SHD Tự học tiếng Đức',
-  description: 'Luyện tiếng Đức miễn phí với đề thi mô phỏng Lesen và Hören.',
+  metadataBase: new URL(getSiteUrl()),
+  title: {
+    default: SITE_DEFAULT_TITLE,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DEFAULT_DESCRIPTION,
+  applicationName: SITE_NAME,
+  alternates: {
+    canonical: getSiteUrl(),
+    languages: {
+      'vi-VN': getSiteUrl(),
+      'x-default': getSiteUrl(),
+    },
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'vi_VN',
+    siteName: SITE_NAME,
+    title: SITE_DEFAULT_TITLE,
+    description: SITE_DEFAULT_DESCRIPTION,
+    url: getSiteUrl(),
+    images: [{ url: toAbsoluteUrl(DEFAULT_OG_IMAGE), alt: SITE_NAME }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_DEFAULT_TITLE,
+    description: SITE_DEFAULT_DESCRIPTION,
+    images: [toAbsoluteUrl(DEFAULT_OG_IMAGE)],
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

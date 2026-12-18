@@ -1,6 +1,6 @@
 'use client';
 
-import { RotateCcw, Search } from 'lucide-react';
+import { ChevronDown, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { importedDiktatPackages } from '../../data/diktat-imported';
@@ -56,6 +56,7 @@ export function DiktatCatalogView({
   const [query, setQuery] = useState('');
   const [levels, setLevels] = useState<string[]>([]);
   const [modes, setModes] = useState<string[]>([]);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const sourcePackages = useMemo(
     () =>
       packagesProp && packagesProp.length > 0
@@ -90,10 +91,11 @@ export function DiktatCatalogView({
     });
   }, [sourcePackages, query, levels, modes]);
 
-  const hasFilters = Boolean(query || levels.length || modes.length);
+  const activeFilterCount = levels.length + modes.length;
+  const hasFilters = Boolean(query || activeFilterCount);
 
   return (
-    <main className="bg-white">
+    <main className="overflow-x-clip bg-white">
       <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-12 pt-12 text-center sm:pt-16">
         <h1 className="text-3xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[48px]">
           <span className="block">
@@ -102,13 +104,13 @@ export function DiktatCatalogView({
           <span className="mt-1.5 block font-normal text-[22px] sm:text-[40px] lg:text-[40px]">SHD Tự Học Tiếng Đức</span>
         </h1>
         <p className="mx-auto mt-4 max-w-3xl text-sm leading-relaxed text-slate-600 sm:text-base">
-          Phương pháp nghe – chép kết hợp Shadowing
-          <br />
-          giúp nâng cao phản xạ nghe và chính tả
-          <br />
-          Chấm từng ký tự tức thì, hiển thị bản dịch đối chiếu
-          <br />
-          và lưu tiến độ hoàn toàn miễn phí
+          Phương pháp nghe – chép kết hợp Shadowing{' '}
+          <br className="hidden sm:inline" />
+          giúp nâng cao phản xạ nghe và chính tả.{' '}
+          <br className="hidden sm:inline" />
+          Chấm từng ký tự tức thì, hiển thị bản dịch đối chiếu{' '}
+          <br className="hidden sm:inline" />
+          và lưu tiến độ hoàn toàn miễn phí.
         </p>
         <a
           href="https://shdeducation.vn"
@@ -139,18 +141,36 @@ export function DiktatCatalogView({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Tìm tên bài hoặc chủ đề"
-                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition focus:border-[#da2527]"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-[#da2527] sm:text-xs"
               />
             </label>
 
-            <div className="mt-4 space-y-6 rounded-2xl border border-slate-200 bg-white p-5">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((value) => !value)}
+              aria-expanded={mobileFiltersOpen}
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:border-[#da2527] lg:hidden"
+            >
+              <span className="inline-flex items-center gap-2">
+                <SlidersHorizontal size={15} aria-hidden="true" className="text-[#da2527]" />
+                <span>Bộ lọc bài luyện</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#da2527] px-1.5 text-[10px] font-extrabold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </span>
+              <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${mobileFiltersOpen ? 'rotate-180 text-[#da2527]' : ''}`} />
+            </button>
+
+            <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} mt-3 space-y-6 rounded-2xl border border-slate-200 bg-white p-5 lg:mt-4 lg:block`}>
               <fieldset className="space-y-2.5">
                 <legend className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-500">Trình độ CEFR</legend>
-                <div className="grid gap-2">
+                <div className="grid gap-1 sm:gap-2">
                   {levelOptions.map((choice) => {
                     const isDisabled = 'note' in choice && Boolean(choice.note);
                     return (
-                      <label key={choice.value} className={`flex items-center gap-2 text-sm ${isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                      <label key={choice.value} className={`flex min-h-[44px] items-center gap-2.5 text-sm sm:min-h-0 sm:gap-2 ${isDisabled ? 'text-slate-400' : 'cursor-pointer text-slate-700'}`}>
                         <input
                           type="checkbox"
                           checked={levels.includes(choice.value)}
@@ -168,9 +188,9 @@ export function DiktatCatalogView({
 
               <fieldset className="space-y-2.5">
                 <legend className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-500">Chế độ luyện tập</legend>
-                <div className="grid gap-2">
+                <div className="grid gap-1 sm:gap-2">
                   {modeOptions.map((choice) => (
-                    <label key={choice.value} className="flex items-center gap-2 text-sm text-slate-700">
+                    <label key={choice.value} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-slate-700 sm:min-h-0 sm:gap-2">
                       <input
                         type="checkbox"
                         checked={modes.includes(choice.value)}
@@ -187,7 +207,7 @@ export function DiktatCatalogView({
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#da2527] hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#da2527] hover:underline sm:min-h-0"
                 >
                   <RotateCcw size={13} aria-hidden="true" /> Đặt lại bộ lọc
                 </button>

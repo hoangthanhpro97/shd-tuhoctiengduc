@@ -60,7 +60,7 @@ export function GoetheAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Pu
   const recent = [...b1, ...b2].slice(0, 6);
 
   return (
-    <main className="bg-white">
+    <main className="overflow-x-clip bg-white">
       <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-12 pt-24 text-center sm:pt-28">
         <TopAnnouncementBar placement="hero" />
         <h1 className="text-4xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[50px]">

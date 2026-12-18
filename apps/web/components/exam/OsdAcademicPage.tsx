@@ -101,7 +101,7 @@ export function OsdAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Publi
   }, [b1, b2]);
 
   return (
-    <main className="bg-white">
+    <main className="overflow-x-clip bg-white">
       <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-12 pt-24 text-center sm:pt-28">
         <TopAnnouncementBar placement="hero" />
         <h1 className="text-4xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[52px]">
@@ -127,12 +127,12 @@ export function OsdAcademicPage({ b1, b2 }: { b1: PublicExamSummary[]; b2: Publi
       </section>}
       <RecentAttemptsSection exams={recent.map((exam) => ({ ...exam, provider: 'osd' as const }))} />
 
-      <nav className="mx-auto mt-12 mb-7 flex max-w-6xl flex-wrap items-center gap-2.5 px-4" aria-label="Phân loại cấp độ ÖSD">
-        <Link href="#osd-catalog" className="rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white">Tất cả cấp độ ({b1.length + b2.length})</Link>
-        <Link href="#b1" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B1 ({b1.length})</Link>
-        <Link href="#b2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B2 ({b2.length})</Link>
-        <Link href="#a1" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD A1 · Sắp ra mắt</Link>
-        <Link href="#a2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD A2 · Sắp ra mắt</Link>
+      <nav className="mx-auto mt-12 mb-7 flex max-w-6xl flex-nowrap items-center gap-2.5 overflow-x-auto px-4 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Phân loại cấp độ ÖSD">
+        <Link href="#osd-catalog" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white sm:min-h-0">Tất cả cấp độ ({b1.length + b2.length})</Link>
+        <Link href="#b1" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD B1 ({b1.length})</Link>
+        <Link href="#b2" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD B2 ({b2.length})</Link>
+        <Link href="#a1" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD A1 · Sắp ra mắt</Link>
+        <Link href="#a2" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD A2 · Sắp ra mắt</Link>
       </nav>
 
       <section className="mx-auto max-w-6xl px-4">

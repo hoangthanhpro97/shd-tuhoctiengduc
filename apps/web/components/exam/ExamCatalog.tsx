@@ -206,7 +206,7 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
     .filter((entry) => !normalizedQuery || entry.matchedExams.length > 0);
 
   return (
-    <main className="exam-catalog-shd-page bg-white">
+    <main className="exam-catalog-shd-page overflow-x-clip bg-white">
       <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-14 pt-24 text-center sm:pt-28">
         <TopAnnouncementBar placement="hero" />
         <h1 className="text-4xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[52px]">
@@ -292,12 +292,12 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
 
       {(!normalizedQuery || osdExams.length > 0) && (
         <section id="osd" className="mx-auto mt-14 max-w-6xl scroll-mt-24 px-4">
-          <nav className="mb-7 flex flex-wrap items-center gap-2.5" aria-label="Lọc bộ đề thi">
-            <Link href="#osd" className="rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white">Tất cả ({sorted.length})</Link>
-            <Link href="#osd-b1" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B1 ({b1.length})</Link>
-            <Link href="#osd-b2" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">ÖSD B2 ({b2.length})</Link>
-            <Link href="#goethe" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#16a34a] hover:text-[#16a34a]">{goetheExams.length ? `Goethe (${goetheExams.length})` : 'Goethe · Sắp ra mắt'}</Link>
-            <Link href="#telc" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527]">{telcExams.length ? `telc (${telcExams.length})` : 'telc · Sắp ra mắt'}</Link>
+          <nav className="mb-7 flex flex-nowrap items-center gap-2.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Lọc bộ đề thi">
+            <Link href="#osd" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-[#da2527] bg-[#da2527] px-4 py-2 text-xs font-bold text-white sm:min-h-0">Tất cả ({sorted.length})</Link>
+            <Link href="#osd-b1" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD B1 ({b1.length})</Link>
+            <Link href="#osd-b2" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">ÖSD B2 ({b2.length})</Link>
+            <Link href="#goethe" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#16a34a] hover:text-[#16a34a] sm:min-h-0">{goetheExams.length ? `Goethe (${goetheExams.length})` : 'Goethe · Sắp ra mắt'}</Link>
+            <Link href="#telc" className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-[#da2527] hover:text-[#da2527] sm:min-h-0">{telcExams.length ? `telc (${telcExams.length})` : 'telc · Sắp ra mắt'}</Link>
           </nav>
           <SectionHeading
             title="Bài test từ ÖSD Zertifikat"
@@ -396,7 +396,7 @@ export function ExamCatalog({ exams, initialQuery = '' }: { exams: PublicExamLis
             <h2 className="text-xl font-extrabold text-slate-900">Đăng ký tài khoản miễn phí</h2>
             <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">Lưu lịch sử làm bài thi thử, theo dõi tiến độ B1–B2 và mở khóa toàn bộ giải thích chi tiết.</p>
           </div>
-          <button type="button" onClick={() => setAuthOpen(true)} aria-haspopup="dialog" className="inline-flex shrink-0 items-center justify-center rounded-xl bg-[#da2527] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]">Đăng ký miễn phí ngay</button>
+          <button type="button" onClick={() => setAuthOpen(true)} aria-haspopup="dialog" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-[#da2527] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#b81e20]">Đăng ký miễn phí ngay</button>
         </div>
       </section>
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}

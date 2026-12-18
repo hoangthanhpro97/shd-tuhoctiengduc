@@ -217,7 +217,7 @@ export function SiteHeader() {
               role="region"
               aria-label="Danh sách thông báo"
               data-testid="notifications-popover"
-              className="absolute right-0 top-[calc(100%+10px)] z-50 w-[340px] sm:w-[376px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:w-[376px]"
             >
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
                 <div className="flex items-center gap-2">
@@ -332,7 +332,7 @@ export function SiteHeader() {
       </> : ready ? <button className="button button-primary header-login" type="button" onClick={() => setAuthOpen(true)}><UserRound size={15} /> Đăng nhập</button> : <span className="header-placeholder" />}</div>
       </div>
       <button className="menu-button" type="button" aria-label={open ? 'Đóng menu' : 'Mở menu'} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? <X /> : <Menu />}</button>
-      {open && <div className="absolute right-4 left-4 top-[calc(100%-4px)] z-50 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl lg:hidden"><MobileNavigation onNavigate={navigate} pathname={pathname} visibleItems={menuItems} /></div>}
+      {open && <div className="absolute right-4 left-4 top-[calc(100%-4px)] z-50 max-h-[calc(100dvh-80px)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl lg:hidden"><MobileNavigation onNavigate={navigate} pathname={pathname} visibleItems={menuItems} /></div>}
     </div></header>
     {shouldShowGlobalAnnouncementBar(pathname) && <TopAnnouncementBar />}
     {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}

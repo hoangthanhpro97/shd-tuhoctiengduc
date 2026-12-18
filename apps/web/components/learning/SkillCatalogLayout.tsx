@@ -31,7 +31,7 @@ export function SkillCatalogLayout({ skill, exercises }: { skill: LearningSkill;
       return { ...current, [key]: next };
     });
   };
-  return <main className="bg-white">
+  return <main className="overflow-x-clip bg-white">
     <header className="relative bg-gradient-to-b from-[#fde8e8]/85 via-[#fef2f2]/75 to-white px-4 pb-12 pt-24 text-center sm:pt-28">
       <TopAnnouncementBar placement="hero" />
       <h1 className="text-3xl font-black leading-[1.18] tracking-tight text-slate-900 sm:text-5xl lg:text-[48px]">
@@ -45,18 +45,18 @@ export function SkillCatalogLayout({ skill, exercises }: { skill: LearningSkill;
       <p className="mx-auto mt-4 max-w-4xl text-sm leading-relaxed text-slate-600 sm:text-base">
         {isReading ? (
           <>
-            Luyện Goethe &amp; ÖSD Modelltests Lesen miễn phí với nguồn đề sát với đề thi thực tế
-            <br />
-            kèm answer key, giải thích chi tiết, từ vựng đi kèm và trải nghiệm làm bài
-            <br />
+            Luyện Goethe &amp; ÖSD Modelltests Lesen miễn phí với nguồn đề sát với đề thi thực tế{' '}
+            <br className="hidden sm:inline" />
+            kèm answer key, giải thích chi tiết, từ vựng đi kèm và trải nghiệm làm bài{' '}
+            <br className="hidden sm:inline" />
             thi thử như trên máy.
           </>
         ) : (
           <>
-            Goethe &amp; ÖSD Modelltests Hören miễn phí tại SHD Tự Học Tiếng Đức
-            <br />
-            đề thi, audio, transcript, answer key, giải thích chi tiết từ vựng
-            <br />
+            Goethe &amp; ÖSD Modelltests Hören miễn phí tại SHD Tự Học Tiếng Đức{' '}
+            <br className="hidden sm:inline" />
+            đề thi, audio, transcript, answer key, giải thích chi tiết từ vựng{' '}
+            <br className="hidden sm:inline" />
             đi kèm và trải nghiệm làm bài thi thử như trên máy.
           </>
         )}

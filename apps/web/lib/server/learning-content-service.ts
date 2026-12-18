@@ -103,6 +103,29 @@ async function queryPublishedLearningLessons(): Promise<PublishedDbSnapshot> {
   }
 }
 
+export async function listNonPublishedLearningSlugsFromDatabase(): Promise<Set<string>> {
+  try {
+    const res = await getAppPool().query<{ slug: string }>(
+      `SELECT DISTINCT ll.slug
+         FROM learning_lessons ll
+        WHERE ll.status IN ('draft', 'archived')
+          AND NOT EXISTS (
+            SELECT 1
+              FROM learning_lessons pub
+             WHERE pub.slug = ll.slug
+               AND pub.status = 'published'
+          )`,
+    );
+    return new Set(res.rows.map((row) => row.slug).filter(Boolean));
+  } catch (error) {
+    console.warn(
+      'Unable to query non-published learning_lessons slugs from DB:',
+      error instanceof Error ? error.message : error,
+    );
+    return new Set();
+  }
+}
+
 function mapRowToWritingTask(row: DbLearningLessonRow): WritingTask | null {
   try {
     const p = row.payload ?? {};

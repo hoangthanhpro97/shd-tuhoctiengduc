@@ -104,7 +104,7 @@ function GuestHome({
   return (
     <>
       <FloatingLibraryProvider>
-        <main className="guest-home bg-white">
+        <main className="guest-home overflow-x-clip bg-white">
           {/* ================= 1. CENTERED HERO + 3-LAYER FLOATING IMAGE GALLERY ================= */}
           <section
             ref={heroRef}

@@ -400,3 +400,156 @@ body { margin: 0; color: var(--color-navy); background: var(--color-surface); ov
 @media (max-width: 760px) { .deep-learning-layout { display: flex; flex-direction: column; }.deep-learning-source, .deep-learning-review { width: 100%; }.evidence-reader, .audio-transcript, .transcript-note, .shadowing-panel, .vocabulary-practice-panel { padding: 16px; }.vocabulary-summary-grid, .vocabulary-practice-grid { grid-template-columns: 1fr; }.diktat-mode-tabs { overflow-x: auto; }.diktat-mode-tabs button { min-width: 125px; white-space: nowrap; }.shadowing-row { grid-template-columns: 1fr; }.shadowing-actions { justify-content: start; }.shadowing-actions audio { width: 100%; }.model-filter-bar { align-items: stretch; flex-direction: column; }.model-filter-bar label, .model-filter-bar select { width: 100%; }.model-filter-bar .badge { margin-left: 0; }.model-detail-tabs { overflow-x: auto; }.model-detail-tabs button { min-width: max-content; white-space: nowrap; }.model-sample-grid .bilingual-panel { min-height: 0; }.exercise-row { grid-template-columns: 20px 1fr; }.exercise-row select, .exercise-row em { grid-column: 2; }.gift-code-card { padding: 16px; }.gift-code-form { flex-direction: column; }.gift-code-form .button { width: 100%; }.paraphrase-row { grid-template-columns: 1fr; gap: 3px; }.paraphrase-row b { display: none; }.paraphrase-row small { grid-column: auto; }.exam-mode-options { grid-template-columns: 1fr; } }
 @media (max-width: 1023px) { .exam-header-tools { gap: 4px; }.exam-progress-label, .exam-save-label { display: none; }.exam-font-controls button, .exam-bookmark { min-width: 29px; padding-inline: 5px; }.exam-bookmark { font-size: 0; }.exam-bookmark svg { margin: 0; }.dashboard-stat-row { grid-template-columns: repeat(2, 1fr); }.dashboard-book-row { grid-template-columns: repeat(2, 1fr); }.dashboard-book-card { grid-row: span 2; }.pro-hero { grid-template-columns: 1fr; gap: 25px; }.pro-price-card { max-width: 360px; }.pro-consultation { grid-template-columns: 1fr; gap: 25px; }.pro-benefit-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 700px) { .exam-room-header-inner { gap: 6px; }.exam-header-title { min-width: 0; }.exam-header-title h1 { max-width: 120px; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }.exam-header-tools { margin-left: auto; }.exam-font-controls { display: none; }.dashboard-page > .container, .pro-page > .container { padding-top: 28px; }.dashboard-profile-header { align-items: stretch; flex-direction: column; }.dashboard-profile { align-items: flex-start; }.dashboard-profile h1 { font-size: 28px; }.dashboard-profile p:not(.eyebrow) { font-size: 10px; }.dashboard-goal-card { align-self: stretch; }.dashboard-stat-row { gap: 8px; }.dashboard-stat-row > div { padding: 11px 9px; }.dashboard-stat-row strong { font-size: 15px; }.dashboard-stat-row em { font-size: 8px; }.dashboard-expiry-banner { align-items: flex-start; flex-wrap: wrap; }.dashboard-expiry-actions { width: 100%; }.dashboard-expiry-actions .button { flex: 1; }.recent-lesson-grid { grid-template-columns: 1fr; }.dashboard-book-row { grid-template-columns: 1fr 1fr; }.dashboard-book-card { grid-column: 1 / -1; grid-row: auto; }.dashboard-pro-banner { align-items: flex-start; flex-direction: column; padding: 18px; }.dashboard-habits { display: grid; gap: 8px; }.pro-hero { min-height: 0; }.pro-hero h1 { font-size: 37px; }.pro-price-card { max-width: none; }.pro-comparison-head, .pro-comparison-row { grid-template-columns: 1.35fr .75fr 1fr; gap: 7px; padding: 11px 9px; font-size: 9px; }.pro-comparison-table { overflow-x: auto; }.pro-comparison-head, .pro-comparison-row { min-width: 460px; }.pro-benefit-grid { grid-template-columns: 1fr; }.pro-trust-strip { align-items: flex-start; }.pro-consultation { padding: 20px 15px; }.pro-consultation-copy h2 { font-size: 25px; }.academic-book-cover { min-height: 175px; }.lesson-thumbnail { min-height: 125px; }.card-quick-actions a { flex: 1; justify-content: center; }.diktat-sidebar { width: 100%; }.diktat-workspace.deep-diktat-workspace { display: block; }.diktat-shortcuts { display: grid; gap: 4px; }.diktat-speed { margin-left: auto; }.exam-reading-text { font-size: calc(14px * var(--stimulus-scale, 1)); } }
+
+/* WP-SEO-01 Mobile-first touch targets (>= 44px) & 0px overflow guards (desktop untouched) */
+@media (max-width: 1023px) {
+  .menu-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 10px;
+  }
+  .header-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .header-login {
+    min-height: 44px;
+    padding-inline: 14px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 760px) {
+  .result-page {
+    padding: 36px 0 64px;
+    overflow-x: clip;
+  }
+  .result-shell {
+    min-width: 0;
+  }
+  .result-score-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 20px 16px;
+    margin: 20px 0 14px;
+  }
+  .result-score-card strong {
+    font-size: 44px;
+  }
+  .result-sections {
+    grid-template-columns: 1fr;
+  }
+  .result-section {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .result-section span {
+    min-width: 0;
+    word-break: break-word;
+  }
+  .review-card {
+    padding: 18px 16px;
+  }
+  .review-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .review-heading .button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .review-item > div {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .shadowing-panel {
+    overflow-x: clip;
+  }
+  .shadowing-row > div:first-child,
+  .shadowing-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+  }
+  .shadowing-row strong {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 14px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .shadowing-row small {
+    font-size: 12px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .shadowing-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .shadowing-actions .button {
+    min-height: 44px;
+    flex: 1 1 130px;
+    justify-content: center;
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+  .shadowing-actions audio {
+    width: 100%;
+    min-height: 40px;
+  }
+  .provider-summary-page {
+    padding: 56px 0 64px;
+    overflow-x: clip;
+  }
+  .provider-summary-nav a {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+  .provider-summary-section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .provider-exam-grid {
+    grid-template-columns: 1fr;
+  }
+  .provider-coming-soon {
+    padding: 18px 16px;
+    gap: 16px;
+  }
+  .provider-coming-soon .button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .detail-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .learning-question-palette button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .cookie {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .cookie .button {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+  }
+}

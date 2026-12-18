@@ -1,5 +1,7 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { LearningEventTracker } from '../../../../../components/analytics/LearningEventTracker';
+import { NOINDEX_ROBOTS } from '../../../../../lib/seo/metadata';
 import { getPublicExamBySlug } from '../../../../../lib/server/exam-service';
 import { getPublishedSkillExercise } from '../../../../../lib/server/learning-content-service';
 import { ExamWorkstationCore } from '../../../../../components/exam-room/core/ExamWorkstationCore';
@@ -8,11 +10,12 @@ import { convertSkillExerciseToWorkstationPayload } from '../../../../../compone
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const item = await getPublishedSkillExercise('Lesen', slug);
   return {
-    title: item ? `Luyện đọc: ${item.title} | SHD Tự học tiếng Đức` : 'Luyện đọc Lesen',
+    title: item ? `Luyện đọc: ${item.title}` : 'Luyện đọc Lesen',
+    robots: NOINDEX_ROBOTS,
   };
 }
 
