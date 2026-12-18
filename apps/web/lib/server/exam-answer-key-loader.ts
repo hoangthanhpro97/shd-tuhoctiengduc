@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseExamFixture, type ExamPublicPayload, type QuestionKeyDetail } from '@shd/contracts';
 import { buildGoetheBookSets, examBookSets, getBookSetExamSlugs, getExamBookSet, type ExamBookSet } from '../../data/exam-book-sets';
-import { getPublicExamsByProviderLevel } from './exam-content-loader';
+import { listPublicExamsByProviderLevel } from './catalog-service';
 import { getPublicExamBySlug } from './exam-service';
 
 export type StudySkill = 'lesen' | 'hoeren';
@@ -75,7 +75,7 @@ function answerText(question: ExamPublicPayload['sections'][number]['questions']
 }
 
 export async function getExamStudyPayload(requestedSlug: string, skill: StudySkill): Promise<ExamStudyPayload | null> {
-  const goetheB1 = await getPublicExamsByProviderLevel('goethe', 'B1');
+  const goetheB1 = await listPublicExamsByProviderLevel('goethe', 'B1');
   const goetheBookSets = buildGoetheBookSets(goetheB1);
   const bookSet = getExamBookSet(requestedSlug, goetheBookSets);
   const bookSetSlugs = bookSet ? getBookSetExamSlugs(bookSet) : [];

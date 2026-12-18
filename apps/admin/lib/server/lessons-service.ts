@@ -97,13 +97,19 @@ function mapLessonRow(row: LessonRow): LearningLessonRecord {
 }
 
 function extractAudioUrlFromPayload(payload: Record<string, unknown>): string | null {
-  if (typeof payload.audioUrl === 'string' && payload.audioUrl.trim()) {
-    return payload.audioUrl.trim();
+  for (const key of ['audioUrl', 'audio_url', 'storagePath', 'storage_path', 'storageKey', 'storage_key']) {
+    const val = payload[key];
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
   }
   if (Array.isArray(payload.items)) {
     for (const item of payload.items as Array<Record<string, unknown>>) {
-      if (typeof item?.audioUrl === 'string' && item.audioUrl.trim()) {
-        return item.audioUrl.trim();
+      for (const field of ['audioUrl', 'audioUrlMale', 'audioUrlFemale', 'storageKey', 'storage_key']) {
+        const val = item?.[field];
+        if (typeof val === 'string' && val.trim()) {
+          return val.trim();
+        }
       }
     }
   }
@@ -121,19 +127,43 @@ async function resolveAudioAssetId(
   if (!audioUrl) return null;
 
   const candidates = new Set<string>([audioUrl]);
+  const addNormalized = (rawPath: string) => {
+    let decoded = rawPath;
+    try {
+      decoded = decodeURIComponent(rawPath);
+    } catch {
+      // Keep rawPath
+    }
+    const clean = decoded.split(/[?#]/u)[0]?.replace(/^\/+/u, '') ?? '';
+    if (!clean || clean.includes('..') || clean.includes('\\')) return;
+    candidates.add(`/${clean}`);
+    if (!clean.startsWith('audio/') && !clean.startsWith('media/')) {
+      candidates.add(`/audio/${clean}`);
+    }
+  };
+
   if (/^https?:\/\//iu.test(audioUrl)) {
     try {
       const parsed = new URL(audioUrl);
-      const clean = decodeURIComponent(parsed.pathname).replace(/^\/+/u, '');
-      if (clean) {
-        candidates.add(`/${clean}`);
-        if (!clean.startsWith('audio/') && !clean.startsWith('media/')) {
-          candidates.add(`/audio/${clean}`);
-        }
+      const streamPath = parsed.searchParams.get('path');
+      if (parsed.pathname.includes('/api/v1/media/stream') && streamPath) {
+        addNormalized(streamPath);
+      } else {
+        addNormalized(parsed.pathname);
       }
     } catch {
       // Ignore invalid URL parsing
     }
+  } else if (audioUrl.startsWith('/api/v1/media/stream')) {
+    try {
+      const parsed = new URL(audioUrl, 'http://localhost');
+      const streamPath = parsed.searchParams.get('path');
+      if (streamPath) addNormalized(streamPath);
+    } catch {
+      // Ignore invalid query parsing
+    }
+  } else {
+    addNormalized(audioUrl);
   }
 
   const res = await getAdminPool().query<{ id: string }>(

@@ -390,7 +390,7 @@ export async function listMediaVault(filters?: {
     ? { audioStorageBaseUrl: r2Check.config.audioStorageBaseUrl }
     : { audioStorageBaseUrl: process.env.AUDIO_STORAGE_BASE_URL?.trim() ?? '' };
 
-  const [assetsRes, stimuliRefsRes, draftRefsRes, recentLogs] = await Promise.all([
+  const [assetsRes, stimuliRefsRes, draftRefsRes, lessonRefsRes, recentLogs] = await Promise.all([
     pool.query<{
       id: string;
       asset_type: MediaAssetDbType;
@@ -423,6 +423,11 @@ export async function listMediaVault(filters?: {
     pool.query<{ id: string; slug: string; title: string; payload_text: string }>(
       `SELECT id, slug, title, payload::text AS payload_text FROM admin_exam_drafts`,
     ),
+    pool.query<{ audio_asset_id: string; id: string; slug: string; lesson_type: string }>(
+      `SELECT audio_asset_id, id, slug, lesson_type
+         FROM learning_lessons
+        WHERE audio_asset_id IS NOT NULL`,
+    ),
     listAdminAuditLogs(40),
   ]);
 
@@ -435,6 +440,15 @@ export async function listMediaVault(filters?: {
       label: `${sRef.exam_slug} · ${sRef.section_title}`,
     });
     refMap.set(sRef.asset_id, list);
+  }
+  for (const lRef of lessonRefsRes.rows) {
+    const list = refMap.get(lRef.audio_asset_id) ?? [];
+    list.push({
+      kind: 'exam_draft',
+      id: lRef.id,
+      label: `Bài học (${lRef.lesson_type}): ${lRef.slug}`,
+    });
+    refMap.set(lRef.audio_asset_id, list);
   }
 
   const allItems: MediaAssetItem[] = assetsRes.rows.map((row) => {

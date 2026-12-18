@@ -69,8 +69,8 @@ describe('@shd/web Phase 3 Learning Event Tracking & Zero-PII Telemetry', () => 
       if (norm.includes('INSERT INTO learning_events')) {
         return { rows: [{ id: '22222222-2222-4222-8222-222222222222' }] };
       }
-      if (norm.includes('FROM exam_versions ev')) {
-        return { rows: [{ id: '33333333-3333-4333-8333-333333333333' }] };
+      if (norm.includes('FROM exam_versions ev') || norm.includes('JOIN exam_versions ev')) {
+        return { rows: [{ id: '33333333-3333-4333-8333-333333333333', is_active: true }] };
       }
       return { rows: [] };
     });

@@ -472,7 +472,8 @@
               "text": "Falsch"
             }
           ],
-          "taskType": "binary"
+          "taskType": "binary",
+          "publicExplanation": "Đáp án Falsch đúng theo khóa đáp án S. 156 (Aufgabe 1: 1 F). Nhận định 1 sai."
         },
         {
           "id": "OSD_B2_T9_H_Q02",
@@ -489,7 +490,8 @@
               "text": "Falsch"
             }
           ],
-          "taskType": "binary"
+          "taskType": "binary",
+          "publicExplanation": "Đáp án Richtig đúng theo khóa đáp án S. 156 (Aufgabe 1: 2 R). Nhận định 2 đúng."
         },
         {
           "id": "OSD_B2_T9_H_Q03",

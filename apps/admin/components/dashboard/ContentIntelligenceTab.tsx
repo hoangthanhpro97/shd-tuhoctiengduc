@@ -139,7 +139,9 @@ export function ContentIntelligenceTab({
             subLabel={
               hasAudioSizePartial
                 ? `${analytics.audioMissingSizeCount} tệp thiếu metadata byte · ${analytics.lessonsMissingAudioFkCount} bài thiếu liên kết FK`
-                : `Dung lượng xác minh: ${analytics.verifiedAudioMb} MB`
+                : analytics.lessonsMissingAudioFkCount > 0
+                  ? `Dung lượng xác minh: ${analytics.verifiedAudioMb} MB · ${analytics.lessonsMissingAudioFkCount} bài thiếu liên kết FK`
+                  : `Dung lượng xác minh: ${analytics.verifiedAudioMb} MB`
             }
             tooltipText="Số tệp âm thanh có trạng thái verified trên kho lưu trữ R2 đối chiếu mốc 300 tệp, kèm mức độ đầy đủ metadata dung lượng và liên kết bài học."
           />

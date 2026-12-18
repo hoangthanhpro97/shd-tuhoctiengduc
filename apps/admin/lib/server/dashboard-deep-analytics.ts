@@ -1724,7 +1724,7 @@ export async function fetchContentIntelligenceData(input: {
          COUNT(*) FILTER (WHERE status = 'published')::int AS published_lessons,
          COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_lessons,
          COUNT(*) FILTER (WHERE status = 'archived')::int AS archived_lessons,
-         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'sprechen') AND audio_asset_id IS NULL)::int AS audio_lessons_missing_fk
+         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'shadowing', 'sprechen') AND audio_asset_id IS NULL)::int AS audio_lessons_missing_fk
        FROM learning_lessons`,
     ),
     executor.query<{
@@ -1815,7 +1815,7 @@ export async function fetchContentIntelligenceData(input: {
          lesson_type,
          COUNT(*)::int AS total_cnt,
          COUNT(*) FILTER (WHERE status = 'published')::int AS published_cnt,
-         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'sprechen') AND audio_asset_id IS NULL)::int AS missing_audio_fk_cnt
+         COUNT(*) FILTER (WHERE lesson_type IN ('diktat', 'hoeren', 'shadowing', 'sprechen') AND audio_asset_id IS NULL)::int AS missing_audio_fk_cnt
        FROM learning_lessons
        GROUP BY lesson_type
        ORDER BY published_cnt DESC, total_cnt DESC, lesson_type ASC`,

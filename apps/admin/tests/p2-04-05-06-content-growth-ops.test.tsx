@@ -569,6 +569,23 @@ describe('P2-04 (Content), P2-05 (Growth) & P2-06 (System Operations)', () => {
     expect(contentHtml).toContain('117/300');
     expect(contentHtml).toContain('Chờ Phase 3');
 
+    // Verify shadowing is counted in missing audio FK SQL and KPI subLabel stays honest after R2 sizes are synced
+    expect(
+      capturedQueries.some((q) => q.sql.includes("'shadowing'") && q.sql.includes('audio_lessons_missing_fk')),
+    ).toBe(true);
+    const syncedContentHtml = renderToStaticMarkup(
+      <ContentIntelligenceTab
+        analytics={{
+          ...content,
+          audioMissingSizeCount: 0,
+          verifiedAudioMb: 412.5,
+          lessonsMissingAudioFkCount: 9,
+        }}
+      />,
+    );
+    expect(syncedContentHtml).toContain('412.5 MB');
+    expect(syncedContentHtml).toContain('9 bài thiếu liên kết FK');
+
     const growthHtml = renderToStaticMarkup(
       <GrowthAnalyticsTab analytics={growth} range="30d" isTeacher={false} />,
     );

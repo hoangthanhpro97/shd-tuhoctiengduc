@@ -1,7 +1,10 @@
 import 'server-only';
 import type { ExamPublicPayload } from '@shd/contracts';
 import { getAllPublicExams, type PublicExamSummary } from './exam-content-loader';
-import { listPublishedExamsFromDatabase } from './exam-service';
+import {
+  isStaticExamFallbackDisabled,
+  queryExamCatalogFromDatabase,
+} from './exam-service';
 
 function providerSortRank(providerFormat: string) {
   const lower = providerFormat.normalize('NFKD').replace(/[\u0300-\u036f]/gu, '').toLowerCase();
@@ -15,16 +18,21 @@ function normalizeText(value: string) {
 }
 
 export async function listPublicExams(): Promise<PublicExamSummary[]> {
-  const [dbExams, staticExams] = await Promise.all([
-    listPublishedExamsFromDatabase(),
-    getAllPublicExams(),
-  ]);
-
+  const snapshot = await queryExamCatalogFromDatabase();
   const bySlug = new Map<string, PublicExamSummary>();
-  for (const exam of staticExams) {
-    bySlug.set(exam.slug, exam);
+
+  if (!isStaticExamFallbackDisabled()) {
+    const staticExams = await getAllPublicExams();
+    for (const exam of staticExams) {
+      // Never resurrect an exam from static JSON if DB explicitly tracks it as inactive/unpublished.
+      if (snapshot.reachable && snapshot.nonPublishedSlugs.has(exam.slug)) {
+        continue;
+      }
+      bySlug.set(exam.slug, exam);
+    }
   }
-  for (const dbExam of dbExams) {
+
+  for (const dbExam of snapshot.published) {
     bySlug.set(dbExam.slug, dbExam);
   }
 

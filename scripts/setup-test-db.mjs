@@ -109,14 +109,21 @@ async function main() {
     TEST_DATABASE_URL: dockerTestMigratorUrl,
   });
 
-  const seedArgs = seedBaseline8 ? ['--test', '--baseline-8'] : ['--test'];
-  runNode('packages/db/dist/seed/seed-runner.js', seedArgs, {
+  const profileFlag = seedBaseline8 ? '--baseline-8' : '--full';
+  runNode('packages/db/dist/seed/seed-runner.js', ['--test', profileFlag], {
+    TEST_DATABASE_URL: dockerTestSeedUrl,
+  });
+  runNode('scripts/verify-seed.mjs', ['--test', profileFlag], {
     TEST_DATABASE_URL: dockerTestSeedUrl,
   });
   runNode('scripts/verify-roles.mjs', ['--test']);
-  runNode('scripts/check-drift.mjs', ['--test', ...(untilArg ? [] : ['--require-0044', '--require-0045', '--require-0046'])], {
-    TEST_DATABASE_URL: dockerTestMigratorUrl,
-  });
+  runNode(
+    'scripts/check-drift.mjs',
+    ['--test', ...(untilArg ? [] : ['--require-0046', '--require-0047', '--require-0048'])],
+    {
+      TEST_DATABASE_URL: dockerTestMigratorUrl,
+    },
+  );
 
   console.log('\n✅ Isolated Docker test database shd_test is ready!');
   console.log('   Suggested Vitest DB integration command:');

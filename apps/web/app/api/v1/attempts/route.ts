@@ -18,12 +18,22 @@ export async function POST(request: import('next/server').NextRequest) {
   try {
     const body = StartAttemptSchema.parse(await request.json());
     const tokenHash = await ensureVisitor(request, response);
+    let examManagedInDatabase = false;
     try {
-      const version = await getAppPool().query<{ id: string }>(
-        `SELECT ev.id FROM exam_versions ev JOIN exams e ON e.id = ev.exam_id WHERE e.slug = ANY($1::text[]) AND ev.status = 'published' ORDER BY array_position($1::text[], e.slug), ev.version_number DESC LIMIT 1`,
+      const version = await getAppPool().query<{ id: string | null; is_active: boolean }>(
+        `SELECT ev.id, e.is_active
+           FROM exams e
+           LEFT JOIN exam_versions ev ON ev.exam_id = e.id AND ev.status = 'published'
+          WHERE e.slug = ANY($1::text[])
+          ORDER BY (e.is_active = true AND ev.id IS NOT NULL) DESC, array_position($1::text[], e.slug), ev.version_number DESC
+          LIMIT 1`,
         [examSlugCandidates(body.slug)],
       );
-      const versionId = version.rows[0]?.id;
+      const examRow = version.rows[0];
+      if (examRow) {
+        examManagedInDatabase = true;
+      }
+      const versionId = examRow && examRow.is_active !== false ? examRow.id : null;
       if (!versionId) throw new Error('CONTENT_NOT_PUBLISHED');
       const state = await startAttempt(tokenHash, versionId, body.mode, body.sectionFilter);
       await recordServerLearningEvent({
@@ -48,7 +58,7 @@ export async function POST(request: import('next/server').NextRequest) {
       for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
       return result;
     } catch (dbError) {
-      if (isLocalFallbackAllowed()) {
+      if (isLocalFallbackAllowed() && !examManagedInDatabase) {
         const local = await createLocalAttempt({
           slug: body.slug,
           mode: body.mode,
